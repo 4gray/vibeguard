@@ -66,6 +66,14 @@ Only failing gates count as blockers. The list shows "Готов", the single fa
 
 **Rules** (`src/main/rules/loader.ts`) — `.cursor/rules/**/*.mdc`, every `AGENTS.md` (nested too, top-level bullets become rules) and `.agents/**` Markdown except `.agents/skills/`. Duplicates by meaning are hidden; the `.mdc` copy wins, then `.agents/`, then the deepest `AGENTS.md`.
 
+## App icon
+
+- `build/icon.icns` — macOS bundle icon (all sizes 16–1024, used by electron-builder).
+- `build/icon.ico` — Windows (16–256, PNG-in-ICO), `build/icon.png` — Linux and source (1024×1024).
+- `resources/icon.png` — runtime: window icon on Windows/Linux and the Dock icon during `pnpm dev` on macOS.
+
+Packaging config is in `electron-builder.yml`; electron-builder itself is not installed yet.
+
 ## Layout
 
 ```

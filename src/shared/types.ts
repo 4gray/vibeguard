@@ -1,0 +1,293 @@
+// Domain types shared by main and renderer. No Electron or Node imports here.
+
+export type PrState = 'OPEN' | 'MERGED' | 'DECLINED'
+export type PrRole = 'author' | 'reviewer'
+
+export interface UserRef {
+  id: string
+  displayName: string
+  nickname?: string
+}
+
+export interface Reviewer {
+  user: UserRef
+  /** approved / changes_requested / none */
+  state: 'approved' | 'changes_requested' | 'none'
+}
+
+export interface PullRequest {
+  /** "<workspace>/<repo>#<id>" — unique across repos */
+  key: string
+  workspace: string
+  repo: string
+  id: number
+  title: string
+  description: string
+  state: PrState
+  draft: boolean
+  author: UserRef
+  sourceBranch: string
+  destinationBranch: string
+  headCommit: string
+  createdOn: string
+  updatedOn: string
+  url: string
+  reviewers: Reviewer[]
+  commentCount: number
+}
+
+export interface DiffFile {
+  path: string
+  status: 'added' | 'removed' | 'modified' | 'renamed' | 'conflict'
+  linesAdded: number
+  linesRemoved: number
+}
+
+export interface DiffStat {
+  files: DiffFile[]
+  linesAdded: number
+  linesRemoved: number
+}
+
+export interface PrComment {
+  id: number
+  author: UserRef
+  body: string
+  createdOn: string
+  parentId?: number
+  resolved: boolean
+  deleted: boolean
+  inline?: { path: string; line?: number }
+}
+
+export type PipelineStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped'
+
+export interface PipelineStep {
+  name: string
+  status: PipelineStatus
+  durationSec?: number
+  /** short failure excerpt for failed steps */
+  failureExcerpt?: string
+}
+
+export interface Pipeline {
+  id: string
+  buildNumber: number
+  status: PipelineStatus
+  commit: string
+  durationSec?: number
+  createdOn: string
+  steps: PipelineStep[]
+}
+
+export interface MergeChecks {
+  requiredApprovals: number
+  hasConflicts: boolean
+  conflictedFiles: string[]
+}
+
+// ---------- Bugbot ----------
+
+export type Severity = 'critical' | 'high' | 'medium' | 'low'
+export const SEVERITIES: readonly Severity[] = ['critical', 'high', 'medium', 'low']
+
+export interface BugbotNote {
+  commentId: number
+  severity: Severity | null
+  title: string
+  path?: string
+  line?: number
+  open: boolean
+}
+
+// ---------- rules ----------
+
+export type RuleLevel = 'company' | 'team' | 'repo'
+export type RuleSourceKind = 'cursor-mdc' | 'agents-md' | 'agents-dir'
+
+export interface RepoRule {
+  id: string
+  title: string
+  body: string
+  source: { kind: RuleSourceKind; path: string }
+  globs?: string[]
+  alwaysApply?: boolean
+  /** other files that contained the same rule and were hidden as duplicates */
+  duplicateSources: string[]
+}
+
+export interface RulesLoadResult {
+  rules: RepoRule[]
+  duplicatesHidden: number
+  skills: string[]
+}
+
+// ---------- assessment (produced by the agent) ----------
+
+export type RuleVerdict = 'pass' | 'warn' | 'fail'
+
+export interface RuleResult {
+  title: string
+  verdict: RuleVerdict
+  /** human-readable source, e.g. ".cursor/rules/db.mdc" or "ADR-017 · Confluence" */
+  source: string
+  level: RuleLevel
+  evidence?: string
+}
+
+export interface AcceptanceCriterion {
+  text: string
+  met: boolean
+  note?: string
+}
+
+export interface AgentRiskFactor {
+  points: number
+  text: string
+}
+
+export interface ContextLink {
+  label: string
+  meta?: string
+  kind: 'jira' | 'epic' | 'doc'
+}
+
+export interface Assessment {
+  prKey: string
+  commit: string
+  model: string
+  createdOn: string
+  summary: string
+  rules: RuleResult[]
+  jiraKey?: string
+  acceptance: AcceptanceCriterion[]
+  riskFactors: AgentRiskFactor[]
+  context: ContextLink[]
+  epic?: { key: string; title: string; done: number; total: number }
+  tokens: number
+  costUsd: number
+}
+
+// ---------- readiness ----------
+
+export type GateId = 'pipeline' | 'review' | 'bugbot' | 'rules' | 'merge'
+export const GATE_ORDER: readonly GateId[] = ['pipeline', 'review', 'bugbot', 'rules', 'merge']
+export type GateState = 'pass' | 'warn' | 'fail' | 'pending'
+
+export type GateDetail =
+  | { gate: 'pipeline'; status: PipelineStatus | 'none'; failedStep?: string }
+  | { gate: 'review'; approved: number; required: number; changesRequested: boolean }
+  | { gate: 'bugbot'; reviewed: boolean; open: Partial<Record<Severity, number>>; blocking: number; worst: Severity | null }
+  | { gate: 'rules'; assessed: boolean; stale: boolean; fail: number; warn: number }
+  | { gate: 'merge'; hasConflicts: boolean; files: string[] }
+
+export interface Gate {
+  id: GateId
+  state: GateState
+  detail: GateDetail
+}
+
+export type ReadinessSummary =
+  | { kind: 'ready' }
+  | { kind: 'blockers'; count: number }
+  | { kind: 'gate'; gate: GateId; state: 'fail' | 'pending' }
+
+export interface Readiness {
+  ready: boolean
+  blockers: number
+  gates: Gate[]
+  summary: ReadinessSummary
+}
+
+// ---------- risk ----------
+
+export type RiskLevel = 'low' | 'medium' | 'high'
+
+export type RiskFactor =
+  | { kind: 'critical-path'; points: number; label: string; files: string[] }
+  | { kind: 'bugbot'; points: number; severity: Severity }
+  | { kind: 'diff-size'; points: number; lines: number; files: number; size: 'small' | 'medium' | 'large' | 'huge' }
+  | { kind: 'stacked-above'; points: number; count: number }
+  | { kind: 'migrations'; points: number; files: string[] }
+  | { kind: 'no-migrations'; points: 0 }
+  | { kind: 'agent'; points: number; text: string }
+
+export interface Risk {
+  score: number
+  level: RiskLevel
+  factors: RiskFactor[]
+}
+
+// ---------- stacks ----------
+
+export interface Stack {
+  id: string
+  /** bottom → top */
+  prKeys: string[]
+  title?: string
+  planPath?: string
+}
+
+// ---------- settings ----------
+
+export type EvalTrigger = 'commit-no-draft' | 'commit' | 'manual'
+
+export interface RuleLayer {
+  level: 'company' | 'team' | 'repo' | 'skills'
+  source: string
+  enabled: boolean
+}
+
+export interface CriticalPath {
+  glob: string
+  label: string
+}
+
+export interface RepoSettings {
+  /** "<workspace>/<repo>" */
+  id: string
+  workspace: string
+  slug: string
+  localPath: string
+  reviewModel: string
+  chatModel: string
+  evalTrigger: EvalTrigger
+  dailyBudgetUsd: number
+  ruleLayers: RuleLayer[]
+  bugbotAuthor: string
+  bugbotBlocking: Severity[]
+  jiraKeyPattern: string
+  criticalPaths: CriticalPath[]
+  migrationGlobs: string[]
+  plansGlob: string
+}
+
+export interface ConnectionStatus {
+  bitbucket: { configured: boolean; email?: string; workspace?: string }
+  cursor: { configured: boolean }
+  secureStorage: boolean
+}
+
+export interface AccountState {
+  demoMode: boolean
+  connections: ConnectionStatus
+  me: UserRef
+}
+
+// ---------- chat ----------
+
+export interface ChatMessage {
+  id: string
+  role: 'user' | 'agent'
+  text: string
+  model?: string
+  createdOn: string
+  /** follow-up actions the agent offers */
+  offers?: string[]
+}
+
+export interface Usage {
+  date: string
+  tokens: number
+  usd: number
+}

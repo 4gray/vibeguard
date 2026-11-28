@@ -41,7 +41,10 @@ export class FakeAgentProvider implements AgentProvider {
   async chat(input: ChatInput): Promise<ChatReply> {
     await this.wait()
     const flagged = input.assessment?.rules.filter((r) => r.verdict !== 'pass') ?? []
-    const text = flagged.length
+    const about = /^About `([^`]+)` (lines? [\d-]+)/.exec(input.message)
+    const text = about
+      ? `Demo mode: with Cursor connected, the agent answers about \`${about[1]}\` ${about[2]} here, with exactly those lines as context. Try **Change this** on the same lines to have it rewrite them.`
+      : flagged.length
       ? [
           'Demo mode: the real agent answers once Cursor is connected. From the latest assessment:',
           '',

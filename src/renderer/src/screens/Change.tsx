@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { ApplyTarget, ChangeFile, ChangeProposal, DiffHunk, DiffLine } from '@shared/types'
-import { changedSpan } from '@shared/domain/diff'
+import type { ApplyTarget, ChangeFile, ChangeProposal, LineRef } from '@shared/types'
+import { DiffFileView, notesFrom, type LineNote, type Selection } from '../components/DiffView'
 import { t } from '../i18n'
 import { api, errorText, useApplyTarget, useChange, usePr } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
@@ -114,7 +114,12 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
   const q = useChange(prKey, id)
   const c = q.data
   const [picked, setPicked] = useState<Set<string> | null>(null)
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [sel, setSel] = useState<Selection | null>(null)
+  const ask = useLineAsk(prKey, c, pr?.settings.chatModel ?? c?.model ?? '')
+  const notes = useMemo(() => {
+    const list = c && pr ? notesFrom(pr.chat, (r) => r.changeId === c.id) : []
+    return ask.pending ? [...list, ask.pending] : list
+  }, [c, pr, ask.pending])
   const selected = useMemo(() => picked ?? new Set(c?.files.map((f) => f.path) ?? []), [picked, c])
 
   useEffect(() => {
@@ -179,6 +184,12 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
                     <span className={`fs ${f.status}`}>{t.change.letter[f.status]}</span>
                     <span className="mono">{split(f.path).base}</span>
                   </button>
+                  {notes.some((n) => n.ref.path === f.path) && (
+                    <span className="nc" title={t.lines.hint}>
+                      <Icon name="chat" />
+                      {notes.filter((n) => n.ref.path === f.path).length}
+                    </span>
+                  )}
                   <Counts add={f.additions} del={f.deletions} />
                 </div>
               ))}
@@ -200,24 +211,42 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
             <Header c={c} prTitle={pr.pr.title} prId={pr.pr.id} />
             <ApplyBand c={c} selected={[...selected]} head={pr.pr.headCommit} branch={pr.pr.sourceBranch} />
             <div className="diffs">
-              {c.files.map((f) => (
-                <FileDiff
-                  key={f.path}
-                  file={f}
-                  selectable={c.state === 'ready'}
-                  skipped={c.state === 'applied' && !c.applied?.files.includes(f.path)}
-                  included={selected.has(f.path)}
-                  onToggle={() => toggle(f.path)}
-                  collapsed={collapsed.has(f.path)}
-                  onCollapse={() => {
-                    const next = new Set(collapsed)
-                    if (next.has(f.path)) next.delete(f.path)
-                    else next.add(f.path)
-                    setCollapsed(next)
-                  }}
-                />
-              ))}
+              {c.files.map((f) => {
+                const skipped = c.state === 'applied' && !c.applied?.files.includes(f.path)
+                const live = c.state === 'ready'
+                const { dir, base } = split(f.path)
+                return (
+                  <DiffFileView
+                    key={f.path}
+                    file={f}
+                    changeId={c.id}
+                    anchor={fileAnchor(f.path)}
+                    {...((live && !selected.has(f.path)) || skipped ? { className: 'off' } : {})}
+                    header={
+                      <>
+                        {live && <input type="checkbox" checked={selected.has(f.path)} onChange={() => toggle(f.path)} aria-label={f.path} />}
+                        <span className={`fs ${f.status}`}>{t.change.status[f.status]}</span>
+                        <span className="mono path">
+                          <span className="dir">{dir}</span>
+                          <b>{base}</b>
+                        </span>
+                        {f.oldPath && <span className="quiet mono">{t.change.renamedFrom(f.oldPath)}</span>}
+                        {skipped && <span className="quiet">{t.change.notApplied}</span>}
+                        <Counts add={f.additions} del={f.deletions} />
+                      </>
+                    }
+                    notes={notes.filter((n) => n.ref.path === f.path)}
+                    sel={sel}
+                    setSel={setSel}
+                    canChange={live}
+                    busy={ask.busy}
+                    onAsk={ask.run}
+                    onOpenNote={(n) => n.answer?.changeId && go({ screen: 'change', key: prKey, id: n.answer.changeId })}
+                  />
+                )
+              })}
             </div>
+            {ask.error && <p className="bad pad-x">{errorText(ask.error)}</p>}
             {c.state === 'ready' && <Revise c={c} />}
           </div>
         )}
@@ -332,138 +361,37 @@ function ApplyBand({ c, selected, head, branch }: { c: ChangeProposal; selected:
   )
 }
 
-// ---------- diff ----------
+// ---------- questions about lines ----------
 
-/** Pairs a run of deleted lines with the added lines right after it, for word highlight. */
-function pairs(lines: DiffLine[]): Map<number, [number, number]> {
-  const out = new Map<number, [number, number]>()
-  for (let i = 0; i < lines.length; ) {
-    if (lines[i]?.kind !== 'del') {
-      i++
-      continue
+/** Asks about selected lines (chat with a line ref) or revises the change for just those lines. */
+function useLineAsk(prKey: string, c: ChangeProposal | undefined, chatModel: string) {
+  const qc = useQueryClient()
+  const streamed = useLive((s) => s.chat[prKey] ?? '')
+  const [pending, setPending] = useState<Omit<LineNote, 'streamed'> | null>(null)
+  const m = useMutation({
+    mutationFn: async (v: { ref: LineRef; text: string; kind: 'ask' | 'change' }) => {
+      clearChatStream(prKey)
+      setPending({ id: 'pending', ref: v.ref, question: v.text, kind: v.kind, pending: true })
+      if (v.kind === 'ask') return { change: null, chat: await api.sendChat(prKey, v.text, chatModel, v.ref) }
+      return api.proposeChange(prKey, v.text, c?.model ?? chatModel, c?.id, v.ref)
+    },
+    onSettled: () => {
+      clearChatStream(prKey)
+      setPending(null)
+      void qc.invalidateQueries({ queryKey: ['pr', prKey] })
+      void qc.invalidateQueries({ queryKey: ['change', prKey] })
+      void qc.invalidateQueries({ queryKey: ['usage'] })
+    },
+    onSuccess: (r) => {
+      if (r.change) go({ screen: 'change', key: prKey, id: r.change.id })
     }
-    let d = i
-    while (lines[d]?.kind === 'del') d++
-    let a = d
-    while (lines[a]?.kind === 'add') a++
-    const n = Math.min(d - i, a - d)
-    for (let k = 0; k < n; k++) {
-      const del = lines[i + k] as DiffLine
-      const add = lines[d + k] as DiffLine
-      const [s, ed, ea] = changedSpan(del.text, add.text)
-      // highlight only lines that are mostly the same; a rewritten line would only get noise
-      const kept = s + (del.text.length - ed)
-      if (kept < 3 || kept < 0.4 * Math.max(del.text.length, add.text.length)) continue
-      out.set(i + k, [s, ed])
-      out.set(d + k, [s, ea])
-    }
-    i = a
+  })
+  return {
+    pending: pending ? { ...pending, streamed } : null,
+    busy: m.isPending,
+    error: m.error,
+    run: (ref: LineRef, text: string, kind: 'ask' | 'change') => m.mutate({ ref, text, kind })
   }
-  return out
-}
-
-function Code({ text, span }: { text: string; span?: [number, number] }) {
-  if (!span || span[1] <= span[0]) return <>{text || ' '}</>
-  return (
-    <>
-      {text.slice(0, span[0])}
-      <mark>{text.slice(span[0], span[1])}</mark>
-      {text.slice(span[1])}
-    </>
-  )
-}
-
-function Hunk({ h, first }: { h: DiffHunk; first: boolean }) {
-  const spans = useMemo(() => pairs(h.lines), [h])
-  const showHead = !first || h.oldStart > 1 || h.header
-  return (
-    <>
-      {showHead && (
-        <tr className="hunk">
-          <td className="ln" />
-          <td className="ln" />
-          <td colSpan={2}>
-            <span className="mono">
-              @@ {h.oldStart} → {h.newStart}
-            </span>
-            {h.header && <span className="mono ctx"> {h.header}</span>}
-          </td>
-        </tr>
-      )}
-      {h.lines.map((l, i) => (
-        <tr key={i} className={l.kind}>
-          <td className="ln">{l.old ?? ''}</td>
-          <td className="ln">{l.new ?? ''}</td>
-          <td className="sg">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ''}</td>
-          <td className="tx">
-            <Code text={l.text} {...(spans.has(i) ? { span: spans.get(i) } : {})} />
-          </td>
-        </tr>
-      ))}
-    </>
-  )
-}
-
-function FileDiff({
-  file: f,
-  selectable,
-  skipped,
-  included,
-  onToggle,
-  collapsed,
-  onCollapse
-}: {
-  file: ChangeFile
-  selectable: boolean
-  skipped: boolean
-  included: boolean
-  onToggle: () => void
-  collapsed: boolean
-  onCollapse: () => void
-}) {
-  const { dir, base } = split(f.path)
-  return (
-    <section className={`df${(selectable && !included) || skipped ? ' off' : ''}`} id={fileAnchor(f.path)}>
-      <header>
-        {selectable && <input type="checkbox" checked={included} onChange={onToggle} aria-label={f.path} />}
-        <span className={`fs ${f.status}`}>{t.change.status[f.status]}</span>
-        <span className="mono path">
-          <span className="dir">{dir}</span>
-          <b>{base}</b>
-        </span>
-        {f.oldPath && <span className="quiet mono">{t.change.renamedFrom(f.oldPath)}</span>}
-        {skipped && <span className="quiet">{t.change.notApplied}</span>}
-        <Counts add={f.additions} del={f.deletions} />
-        <button type="button" className="btn ghost small fold" onClick={onCollapse} aria-expanded={!collapsed}>
-          {collapsed ? t.change.expand : t.change.collapse}
-        </button>
-      </header>
-      {!collapsed &&
-        (f.binary ? (
-          <p className="placeholder pad">{t.change.binary}</p>
-        ) : !f.hunks.length ? (
-          <p className="placeholder pad">{t.change.noLines}</p>
-        ) : (
-          <div className="dfbody selectable">
-            <table className="code">
-              <colgroup>
-                <col className="ln" />
-                <col className="ln" />
-                <col className="sg" />
-                <col />
-              </colgroup>
-              <tbody>
-                {f.hunks.map((h, i) => (
-                  <Fragment key={i}>
-                    <Hunk h={h} first={i === 0} />
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
-    </section>
-  )
 }
 
 // ---------- ask for changes ----------

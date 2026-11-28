@@ -376,6 +376,16 @@ export const en: Strings = {
   },
 
 
+
+  chat: {
+    resize: 'Resize the chat',
+    show: 'Show the chat',
+    hide: 'Hide the chat',
+    toFull: 'Full screen',
+    toPanel: 'Back to the side panel',
+    emptyTitle: 'Ask the agent about this PR, or switch to Change and describe a fix.',
+    suggestions: ['What blocks this PR from merging?', 'Explain the Bugbot findings', 'Which rules does it break, and why?']
+  },
   change: {
     modeAsk: 'Ask',
     modeChange: 'Change',

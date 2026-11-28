@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApplyTarget, ChangeFile, ChangeProposal } from '@shared/types'
-import { DiffFileView, notesFrom, type Selection } from '../components/DiffView'
+import { countByPath, DiffFileView, notesFrom, type Selection } from '../components/DiffView'
+import { FileTree } from '../components/FileTree'
+import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 import { t } from '../i18n'
 import { api, errorText, useApplyTarget, useChange, usePr } from '../lib/api'
@@ -123,22 +125,29 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
   }, [c, pr, ask.pending])
   const selected = useMemo(() => picked ?? new Set(c?.files.map((f) => f.path) ?? []), [picked, c])
 
+  const toggle = (path: string) => setMany([path], !selected.has(path))
+  const setMany = (paths: string[], on: boolean) => {
+    const next = new Set(selected)
+    for (const p of paths) {
+      if (on) next.add(p)
+      else next.delete(p)
+    }
+    setPicked(next)
+  }
+  const paths = useMemo(() => c?.files.map((f) => f.path) ?? [], [c])
+  const inView = useFileInView(paths, fileAnchor, '.chscroll')
+  const noteCounts = useMemo(() => countByPath(notes), [notes])
+
+  const jump = inView.jump
   useEffect(() => {
     if (!c || !focusOnOpen) return
     const target = focusOnOpen
     focusOnOpen = null
-    requestAnimationFrame(() => document.getElementById(fileAnchor(target))?.scrollIntoView({ block: 'start' }))
-  }, [c])
-
-  const toggle = (path: string) => {
-    const next = new Set(selected)
-    if (next.has(path)) next.delete(path)
-    else next.add(path)
-    setPicked(next)
-  }
+    requestAnimationFrame(() => jump(target))
+  }, [c, jump])
 
   return (
-    <div className="screen">
+    <div className="screen tree-rail">
       <TitleBar
         center={
           <Crumb
@@ -153,48 +162,14 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
       <nav className="rail">
         <div className="scroll">
           {c && (
-            <>
-              <h6 className="files-h">
-                {t.change.files(c.files.length)}
-                {c.state === 'ready' && (
-                  <span className="pick">
-                    <button type="button" className="linkish" onClick={() => setPicked(null)}>
-                      {t.change.selectAll}
-                    </button>
-                    <button type="button" className="linkish" onClick={() => setPicked(new Set())}>
-                      {t.change.selectNone}
-                    </button>
-                  </span>
-                )}
-              </h6>
-              {c.files.map((f) => (
-                <div className="item cf" key={f.path} title={f.path}>
-                  {c.state === 'ready' && (
-                    <input
-                      type="checkbox"
-                      checked={selected.has(f.path)}
-                      onChange={() => toggle(f.path)}
-                      aria-label={f.path}
-                    />
-                  )}
-                  <button
-                    type="button"
-                    className="cf-name"
-                    onClick={() => document.getElementById(fileAnchor(f.path))?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
-                  >
-                    <span className={`fs ${f.status}`}>{t.change.letter[f.status]}</span>
-                    <span className="mono">{split(f.path).base}</span>
-                  </button>
-                  {notes.some((n) => n.ref.path === f.path) && (
-                    <span className="nc" title={t.lines.hint}>
-                      <Icon name="chat" />
-                      {notes.filter((n) => n.ref.path === f.path).length}
-                    </span>
-                  )}
-                  <Counts add={f.additions} del={f.deletions} />
-                </div>
-              ))}
-            </>
+            <FileTree
+              files={c.files}
+              title={t.change.files(c.files.length)}
+              current={inView.current}
+              onPick={inView.jump}
+              notes={noteCounts}
+              {...(c.state === 'ready' ? { check: { selected, set: setMany } } : {})}
+            />
           )}
         </div>
         {c && (

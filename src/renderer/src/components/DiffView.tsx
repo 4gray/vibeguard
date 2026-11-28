@@ -394,3 +394,10 @@ export function notesFrom(chat: ChatMessage[], match: (ref: LineRef) => boolean)
   })
   return out
 }
+
+/** How many line notes each file has, for the file tree. */
+export function countByPath(notes: readonly LineNote[]): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const n of notes) m.set(n.ref.path, (m.get(n.ref.path) ?? 0) + 1)
+  return m
+}

@@ -434,6 +434,15 @@ export const en: Strings = {
   },
 
 
+  tree: {
+    filter: 'Filter files',
+    none: 'No file matches',
+    collapse: 'Collapse',
+    expand: 'Expand',
+    collapseAll: 'Collapse all folders',
+    expandAll: 'Expand all folders',
+    questions: (n: number) => `${n} ${pl(n, 'question', 'questions')} on lines`
+  },
   prDiff: {
     overview: 'Overview',
     files: 'Files changed',

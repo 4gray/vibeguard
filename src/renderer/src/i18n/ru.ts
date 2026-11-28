@@ -445,6 +445,15 @@ export const ru = {
   },
 
 
+  tree: {
+    filter: 'Фильтр файлов',
+    none: 'Нет таких файлов',
+    collapse: 'Свернуть',
+    expand: 'Развернуть',
+    collapseAll: 'Свернуть все папки',
+    expandAll: 'Развернуть все папки',
+    questions: (n: number) => `${n} ${plural(n, 'вопрос', 'вопроса', 'вопросов')} по строкам`
+  },
   prDiff: {
     overview: 'Обзор',
     files: 'Изменения',

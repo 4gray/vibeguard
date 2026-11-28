@@ -1,0 +1,9 @@
++ pnpm test:integration
+ RUN  v3.2.4 /opt/atlassian/pipelines/agent/build
+
+ ✓ test/refunds/refund.repo.test.ts (6 tests) 210ms
+ ✕ RefundService › retries with same key
+   expected 1 refund, received 2
+   at test/refunds/refund.integration.test.ts:41:23
+
+ Test Files  1 failed | 5 passed (6)

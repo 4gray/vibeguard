@@ -1,0 +1,7 @@
+{
+  "values": [
+    { "type": "branchrestriction", "kind": "require_approvals_to_merge", "value": 2, "pattern": "*", "branch_match_kind": "glob" },
+    { "type": "branchrestriction", "kind": "require_approvals_to_merge", "value": 1, "pattern": "release/*", "branch_match_kind": "glob" },
+    { "type": "branchrestriction", "kind": "push", "value": null, "pattern": "main", "branch_match_kind": "glob" }
+  ]
+}

@@ -1,4 +1,5 @@
 import type {
+  UiLanguage,
   AccountState,
   AgentKind,
   CursorTestResult,
@@ -149,6 +150,9 @@ export interface VibeApi {
   cursorLoginCancel(): Promise<void>
   testCursor(): Promise<CursorTestResult>
   setDemoWithCursor(on: boolean): Promise<AccountState>
+  setLanguage(lang: UiLanguage): Promise<AccountState>
+  /** spend per day, newest first */
+  getUsageHistory(days: number): Promise<Usage[]>
   /** creates/updates the PR worktree and opens it in the Cursor app */
   openInCursor(key: string): Promise<{ path: string }>
 
@@ -179,6 +183,8 @@ export const API_METHODS = [
   'testCursor',
   'setDemoWithCursor',
   'openInCursor',
+  'setLanguage',
+  'getUsageHistory',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

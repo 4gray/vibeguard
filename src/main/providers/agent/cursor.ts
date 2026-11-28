@@ -2,7 +2,7 @@ import type { Assessment, ChatMessage, UiLanguage } from '@shared/types'
 import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
-import { LANGUAGE_NAME, REPAIR_PROMPT, assessSystemPrompt, buildAssessPrompt, parseAssessment, rulesHash } from './assessPrompt'
+import { LANGUAGE_NAME, REPAIR_PROMPT, assessInstructions, buildAssessPrompt, parseAssessment, rulesHash } from './assessPrompt'
 
 /** Assessment and chat only read the worktree. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
@@ -14,7 +14,7 @@ export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
  */
 export const EDIT_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls', 'edit', 'delete']
 
-export function changeSystemPrompt(language: UiLanguage): string {
+function changeInstructions(language: UiLanguage): string {
   return [
     'You change code in a pull request on request.',
     'The working folder is a scratch copy of the repository at the PR head. Edit files there directly.',
@@ -25,7 +25,7 @@ export function changeSystemPrompt(language: UiLanguage): string {
   ].join('\n')
 }
 
-export function chatSystemPrompt(language: UiLanguage): string {
+function chatInstructions(language: UiLanguage): string {
   return [
     'You help the author get a pull request ready to merge.',
     'The working folder is a copy of the repository at the PR head commit. You may only read files; change nothing.',
@@ -94,12 +94,12 @@ export class CursorAgentProvider implements AgentProvider {
     return this.models
   }
 
-  private options(model: string, cwd: string, name: string, systemPrompt: string, tools = READ_ONLY_TOOLS): SdkAgentOptions {
+  // Cursor gates systemPrompt per account, so VibeGuard sends its instructions in each message.
+  private options(model: string, cwd: string, name: string, tools = READ_ONLY_TOOLS): SdkAgentOptions {
     return {
       apiKey: this.d.apiKey,
       model: { id: model },
       name,
-      systemPrompt,
       tools,
       // rules come from our own loader (it also reads .agents/, which Cursor does not), so the
       // agent loads none itself: no double rules and no hooks from an untrusted branch
@@ -112,19 +112,21 @@ export class CursorAgentProvider implements AgentProvider {
     const ref = `${input.pr.repo}#${input.pr.id}`
     let agent: SdkAgent | null = null
     try {
-      agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · assess ${ref}`, assessSystemPrompt(this.lang())))
+      agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · assess ${ref}`))
+      const language = this.lang()
+      const instructions = assessInstructions(language)
       const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: input.rules, patch: input.patch })
-      let result = await finished(await agent.send(prompt))
+      let result = await finished(await agent.send(`${instructions}\n\n${prompt}`))
       let tokens = result.usage?.totalTokens ?? 0
       let parsed
       try {
-        parsed = parseAssessment(result.result ?? '', input.rules, this.lang())
+        parsed = parseAssessment(result.result ?? '', input.rules, language)
       } catch (e) {
         if (!(e instanceof AgentError) || e.code !== 'cursor-bad-output') throw e
         // one repair turn on the same conversation; the model still has the full context
-        result = await finished(await agent.send(REPAIR_PROMPT))
+        result = await finished(await agent.send(`${instructions}\n\n${REPAIR_PROMPT}`))
         tokens += result.usage?.totalTokens ?? 0
-        parsed = parseAssessment(result.result ?? '', input.rules, this.lang())
+        parsed = parseAssessment(result.result ?? '', input.rules, language)
       }
       const usage = await agent.getUsage().catch(() => null)
       return {
@@ -154,7 +156,7 @@ export class CursorAgentProvider implements AgentProvider {
     const cached = this.chats.get(key)
     if (cached && cached.cwd === cwd) return { s: cached, fresh: false }
     if (cached) this.resetChat(key)
-    const opts = this.options(input.model, cwd, `VibeGuard · chat ${input.pr.repo}#${input.pr.id}`, chatSystemPrompt(this.lang()))
+    const opts = this.options(input.model, cwd, `VibeGuard · chat ${input.pr.repo}#${input.pr.id}`)
     const known = this.d.chatIds.get(key)
     let agent: SdkAgent | null = null
     if (known) agent = await this.d.sdk.resumeAgent(known, opts).catch(() => null)
@@ -177,7 +179,7 @@ export class CursorAgentProvider implements AgentProvider {
     try {
       const { s, fresh } = await this.session(input, input.cwd)
       const text = fresh || !input.history.length ? `${chatPreamble(input)}\n\n${input.message}` : input.message
-      const run = await s.agent.send(text, { model: { id: input.model } })
+      const run = await s.agent.send(`${chatInstructions(this.lang())}\n\n${text}`, { model: { id: input.model } })
       if (input.onText) await pipeText(run, input.onText)
       const result = await finished(run)
       const usage = await s.agent.getUsage().catch(() => null)
@@ -212,7 +214,6 @@ export class CursorAgentProvider implements AgentProvider {
           input.model,
           input.cwd,
           `VibeGuard · change ${input.pr.repo}#${input.pr.id}`,
-          changeSystemPrompt(this.lang()),
           EDIT_TOOLS
         )
         s = { agent: await this.d.sdk.createAgent(opts), cwd: input.cwd, lastChange: input.id }
@@ -221,7 +222,7 @@ export class CursorAgentProvider implements AgentProvider {
       const session = s as EditSession
       const before = cont ? await session.agent.getUsage().catch(() => null) : null
       const text = cont ? input.request : changePrompt(input)
-      const run = await session.agent.send(text, { model: { id: input.model } })
+      const run = await session.agent.send(`${changeInstructions(this.lang())}\n\n${text}`, { model: { id: input.model } })
       if (input.onText) await pipeText(run, input.onText)
       const result = await finished(run)
       session.lastChange = input.id

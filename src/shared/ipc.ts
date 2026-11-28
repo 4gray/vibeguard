@@ -1,5 +1,7 @@
 import type {
   AccountState,
+  AgentKind,
+  CursorTestResult,
   Assessment,
   BugbotNote,
   ChatMessage,
@@ -104,6 +106,7 @@ export interface PrDetail {
   models: string[]
   settings: RepoSettings
   agentAvailable: boolean
+  agentKind: AgentKind
 }
 
 export interface RulesOverview {
@@ -122,7 +125,8 @@ export interface ListArgs {
 export interface VibeApi {
   listPrs(args: ListArgs & { refresh?: boolean }): Promise<PrListResult>
   getPr(key: string): Promise<PrDetail>
-  assess(keys: string[]): Promise<{ assessed: string[]; errors: string[] }>
+  /** force: re-run even when the head commit, rules and model are unchanged */
+  assess(keys: string[], opts?: { force?: boolean }): Promise<{ assessed: string[]; cached: string[]; errors: string[] }>
   sendChat(key: string, text: string, model: string): Promise<ChatMessage[]>
   listModels(): Promise<string[]>
 
@@ -140,6 +144,13 @@ export interface VibeApi {
   saveCursorKey(key: string): Promise<AccountState>
   clearConnection(kind: 'bitbucket' | 'cursor'): Promise<AccountState>
   testBitbucket(): Promise<{ ok: boolean; user?: string; error?: string }>
+  /** browser sign-in via Cursor.auth.login; the minted key goes to safeStorage */
+  cursorLogin(): Promise<AccountState>
+  cursorLoginCancel(): Promise<void>
+  testCursor(): Promise<CursorTestResult>
+  setDemoWithCursor(on: boolean): Promise<AccountState>
+  /** creates/updates the PR worktree and opens it in the Cursor app */
+  openInCursor(key: string): Promise<{ path: string }>
 
   openExternal(url: string): Promise<void>
 }
@@ -163,6 +174,11 @@ export const API_METHODS = [
   'saveCursorKey',
   'clearConnection',
   'testBitbucket',
+  'cursorLogin',
+  'cursorLoginCancel',
+  'testCursor',
+  'setDemoWithCursor',
+  'openInCursor',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 
@@ -171,3 +187,5 @@ type Missing = Exclude<keyof VibeApi, (typeof API_METHODS)[number]>
 export const _allMethodsListed: Missing extends never ? true : Missing = true
 
 export const IPC_PREFIX = 'vg:'
+/** main → renderer push channel, carries VibeEvent */
+export const IPC_EVENT = 'vg:event'

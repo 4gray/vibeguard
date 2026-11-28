@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RulesOverview, VibeApi } from '@shared/ipc'
-import type { AccountState, RepoSettings, RuleLayer, Severity, UserRef } from '@shared/types'
+import { homedir } from 'node:os'
+import type { AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { HARNESS_PATH, toHarnessYaml, triggerFromYaml } from '@shared/domain/harness'
 import type { BitbucketProvider } from './providers/bitbucket/types'
@@ -11,6 +12,10 @@ import { CloudBitbucketProvider } from './providers/bitbucket/cloud'
 import type { AgentProvider } from './providers/agent/types'
 import { UnavailableAgentProvider } from './providers/agent/types'
 import { FakeAgentProvider } from './providers/agent/fake'
+import { CursorAgentProvider } from './providers/agent/cursor'
+import { AgentError, classifyAgentError } from './providers/agent/errors'
+import { loadCursorSdk, type CursorSdk } from './providers/agent/sdk'
+import { WorktreeManager } from './worktree'
 import { LocalGitProvider } from './providers/git/local'
 import { loadRepoRules } from './rules/loader'
 import { MemoryStore } from './store/memory'
@@ -25,6 +30,8 @@ export interface Platform {
   pickFolder(): Promise<string | null>
   saveFile(defaultPath: string, content: string): Promise<string | null>
   openExternal(url: string): Promise<void>
+  /** opens a folder in the Cursor app */
+  openInCursor(path: string): Promise<void>
 }
 
 export interface AppDeps {
@@ -34,6 +41,13 @@ export interface AppDeps {
   /** folder with fixtures/sample-repos */
   fixturesDir: string
   agentDelayMs?: number
+  /** @cursor/sdk or the mock; loaded on first use */
+  cursorSdk?: () => Promise<CursorSdk>
+  /** where PR worktrees go, default ~/.vibeguard/wt */
+  worktreeBase?: string
+  /** fetch before creating a worktree; off in tests */
+  gitFetch?: boolean
+  emit?: (e: VibeEvent) => void
 }
 
 const K = {
@@ -41,7 +55,32 @@ const K = {
   email: 'bitbucket.email',
   workspace: 'bitbucket.workspace',
   repos: 'repos',
-  demoRepos: 'demo.repos'
+  demoRepos: 'demo.repos',
+  demoCursor: 'demo.withCursor',
+  cursorMeta: 'cursor.meta'
+}
+
+interface CursorMeta {
+  via: 'login' | 'key'
+  email?: string
+  expiresAt?: number
+}
+
+/** Calls the loader once, on the first SDK call, so the 20 MB SDK never loads in the fake demo. */
+function lazySdk(load: () => Promise<CursorSdk>): CursorSdk {
+  let p: Promise<CursorSdk> | null = null
+  const get = () => (p ??= load().catch((e: unknown) => {
+    p = null
+    throw e
+  }))
+  return {
+    kind: 'real',
+    createAgent: async (o) => (await get()).createAgent(o),
+    resumeAgent: async (id, o) => (await get()).resumeAgent(id, o),
+    listModels: async (k) => (await get()).listModels(k),
+    me: async (k) => (await get()).me(k),
+    login: async (o) => (await get()).login(o)
+  }
 }
 
 export function defaultRepoSettings(workspace: string, slug: string, localPath: string): RepoSettings {
@@ -55,8 +94,8 @@ export function defaultRepoSettings(workspace: string, slug: string, localPath: 
     evalTrigger: 'commit-no-draft',
     dailyBudgetUsd: 2,
     ruleLayers: [
-      { level: 'company', source: 'Confluence (фаза 2)', enabled: false },
-      { level: 'team', source: 'Confluence (фаза 2)', enabled: false },
+      { level: 'company', source: 'Confluence (позже)', enabled: false },
+      { level: 'team', source: 'Confluence (позже)', enabled: false },
       { level: 'repo', source: '.cursor/rules/*.mdc · AGENTS.md · .agents/', enabled: true },
       { level: 'skills', source: '.agents/skills/ · .cursor/skills/', enabled: false }
     ],
@@ -110,9 +149,34 @@ export class AppController {
   private bitbucket!: BitbucketProvider
   private agent!: AgentProvider
   private me: UserRef | null = null
+  private readonly sdk: CursorSdk
+  private readonly worktrees: WorktreeManager
+  private login: AbortController | null = null
 
   constructor(private readonly d: AppDeps) {
+    this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
+    this.worktrees = new WorktreeManager({
+      baseDir: d.worktreeBase ?? join(homedir(), '.vibeguard', 'wt'),
+      fetch: d.gitFetch ?? true
+    })
     this.rebuild()
+  }
+
+  private get demoWithCursor(): boolean {
+    return this.d.store.getJson<boolean>(K.demoCursor) ?? false
+  }
+
+  private cursorAgent(snapshots: Store): AgentProvider | null {
+    const apiKey = this.d.vault.get('cursor.apiKey')
+    if (!apiKey) return null
+    return new CursorAgentProvider({
+      sdk: this.sdk,
+      apiKey,
+      chatIds: {
+        get: (k) => snapshots.getJson<string>(`chatAgent:${k}`) ?? undefined,
+        set: (k, id) => snapshots.setJson(`chatAgent:${k}`, id)
+      }
+    })
   }
 
   get demoMode(): boolean {
@@ -130,13 +194,14 @@ export class AppController {
 
   private rebuild(): void {
     this.me = null
+    this.agent?.dispose?.()
     let snapshots: Store
     if (this.demoMode) {
       const data = buildDemoDataset()
       this.bitbucket = new FixtureBitbucketProvider(data)
-      this.agent = new FakeAgentProvider(this.d.agentDelayMs ?? 0)
       // demo snapshots live in memory so demo assessments never mix with real ones
       snapshots = new MemoryStore()
+      this.agent = (this.demoWithCursor && this.cursorAgent(snapshots)) || new FakeAgentProvider(this.d.agentDelayMs ?? 0)
       const repos = this.repos()
       for (const { pr } of data) {
         const ref = `${pr.repo}#${pr.id}`
@@ -155,8 +220,8 @@ export class AppController {
       const email = this.d.store.getJson<string>(K.email)
       const token = this.d.vault.get('bitbucket.token')
       this.bitbucket = email && token ? new CloudBitbucketProvider({ email, token }) : new NotConfiguredBitbucket()
-      this.agent = new UnavailableAgentProvider()
       snapshots = this.d.store
+      this.agent = this.cursorAgent(snapshots) ?? new UnavailableAgentProvider()
     }
     this.service = new PrService({
       bitbucket: this.bitbucket,
@@ -164,8 +229,35 @@ export class AppController {
       git: new LocalGitProvider(),
       snapshots,
       repos: () => this.repos(),
-      loadRules: loadRepoRules
+      loadRules: loadRepoRules,
+      workspaces: this.worktrees,
+      ...(this.d.emit ? { emit: this.d.emit } : {})
     })
+  }
+
+  private cursorMeta(): CursorMeta | undefined {
+    return this.d.store.getJson<CursorMeta>(K.cursorMeta) ?? undefined
+  }
+
+  private saveCursor(apiKey: string | null, meta: CursorMeta | null): void {
+    this.d.vault.set('cursor.apiKey', apiKey)
+    this.d.store.setJson(K.cursorMeta, meta)
+    this.rebuild()
+  }
+
+  private async testCursor(): Promise<CursorTestResult> {
+    const apiKey = this.d.vault.get('cursor.apiKey')
+    if (!apiKey) return { ok: false, error: 'not-configured' }
+    try {
+      const me = await this.sdk.me(apiKey)
+      // models.list is what a Free plan is refused on, so it is the real test
+      const models = await this.sdk.listModels(apiKey)
+      const name = [me.userFirstName, me.userLastName].filter(Boolean).join(' ') || me.userEmail || me.apiKeyName || ''
+      return { ok: true, user: name, models: models.length }
+    } catch (e) {
+      const err = classifyAgentError(e)
+      return { ok: false, error: err.message }
+    }
   }
 
   private async account(): Promise<AccountState> {
@@ -185,9 +277,16 @@ export class AppController {
           ...(email ? { email } : {}),
           ...(workspace ? { workspace } : {})
         },
-        cursor: { configured: this.d.vault.has('cursor.apiKey') },
+        cursor: {
+          configured: this.d.vault.has('cursor.apiKey'),
+          ...(this.cursorMeta()?.via ? { via: this.cursorMeta()?.via } : {}),
+          ...(this.cursorMeta()?.email ? { email: this.cursorMeta()?.email } : {}),
+          ...(this.cursorMeta()?.expiresAt ? { expiresAt: this.cursorMeta()?.expiresAt } : {})
+        },
         secureStorage: this.d.vault.available()
-      }
+      },
+      demoWithCursor: this.demoWithCursor,
+      agent: this.agent.kind as AgentKind
     }
   }
 
@@ -199,7 +298,7 @@ export class AppController {
         return { ...l, available: true, found: `${loaded.rules.length}|${loaded.duplicatesHidden}` }
       }
       if (l.level === 'skills') return { ...l, available: true, found: `skills|${loaded.skills.length}` }
-      // Confluence layers: demo shows what the mockup shows; real mode has no Confluence until phase 2
+      // Confluence layers: demo shows what the mockup shows; real mode has no Confluence yet
       if (this.demoMode) return { ...l, available: true, found: l.level === 'company' ? 'pages|23' : 'pages|1' }
       return { ...l, available: false, found: 'phase2' }
     })
@@ -217,9 +316,9 @@ export class AppController {
     return {
       listPrs: (args) => this.service.listPrs(args),
       getPr: (key) => this.service.getPr(key),
-      assess: (keys) => this.service.assess(keys),
+      assess: (keys, opts) => this.service.assess(keys, opts),
       sendChat: (key, text, model) => this.service.sendChat(key, text, model),
-      listModels: () => this.agent.listModels(),
+      listModels: () => this.agent.listModels().catch(() => []),
 
       getRepos: async () => this.repos(),
       saveRepo: async (settings) => {
@@ -265,17 +364,52 @@ export class AppController {
         return this.account()
       },
       saveCursorKey: async (key) => {
-        this.d.vault.set('cursor.apiKey', key.trim())
+        this.saveCursor(key.trim(), { via: 'key' })
         return this.account()
       },
       clearConnection: async (kind) => {
         if (kind === 'bitbucket') {
           this.d.vault.set('bitbucket.token', null)
+          this.rebuild()
         } else {
-          this.d.vault.set('cursor.apiKey', null)
+          this.saveCursor(null, null)
         }
+        return this.account()
+      },
+      cursorLogin: async () => {
+        if (!this.d.vault.available()) throw new Error('secure-storage-unavailable')
+        this.login?.abort()
+        const ctrl = new AbortController()
+        this.login = ctrl
+        try {
+          const r = await this.sdk.login({
+            openBrowser: (url) => this.d.platform.openExternal(url),
+            onLoginUrl: (url) => this.d.emit?.({ type: 'login-url', url }),
+            signal: ctrl.signal,
+            store: null,
+            apiKeyName: 'VibeGuard'
+          })
+          this.saveCursor(r.apiKey, { via: 'login', ...(r.email ? { email: r.email } : {}), expiresAt: r.apiKeyExpiresAtMs })
+          return this.account()
+        } catch (e) {
+          throw ctrl.signal.aborted ? new AgentError('cursor-login-cancelled') : classifyAgentError(e)
+        } finally {
+          if (this.login === ctrl) this.login = null
+        }
+      },
+      cursorLoginCancel: async () => {
+        this.login?.abort()
+      },
+      testCursor: () => this.testCursor(),
+      setDemoWithCursor: async (on) => {
+        this.d.store.setJson(K.demoCursor, on)
         this.rebuild()
         return this.account()
+      },
+      openInCursor: async (key) => {
+        const path = await this.service.prepareWorkspace(key)
+        await this.d.platform.openInCursor(path)
+        return { path }
       },
       testBitbucket: async () => {
         const email = this.d.store.getJson<string>(K.email)

@@ -166,6 +166,10 @@ export interface Assessment {
   epic?: { key: string; title: string; done: number; total: number }
   tokens: number
   costUsd: number
+  /** hash of the rule set the agent saw; with commit and model it is the cache key */
+  rulesHash?: string
+  /** rules the agent did not return a verdict for (shown as warn) */
+  missingVerdicts?: number
 }
 
 // ---------- readiness ----------
@@ -264,17 +268,62 @@ export interface RepoSettings {
   plansGlob: string
 }
 
+export interface CursorConnection {
+  configured: boolean
+  /** how the key got here: browser sign-in or pasted */
+  via?: 'login' | 'key'
+  email?: string
+  /** epoch ms; keys minted by sign-in expire after 90 days */
+  expiresAt?: number
+}
+
 export interface ConnectionStatus {
   bitbucket: { configured: boolean; email?: string; workspace?: string }
-  cursor: { configured: boolean }
+  cursor: CursorConnection
   secureStorage: boolean
 }
 
+/** Which agent answers right now; shown next to the model everywhere. */
+export type AgentKind = 'fake' | 'cursor' | 'unavailable'
+
 export interface AccountState {
   demoMode: boolean
+  /** demo PRs, but assessed and discussed by the real Cursor agent */
+  demoWithCursor: boolean
+  agent: AgentKind
   connections: ConnectionStatus
   me: UserRef
 }
+
+/** Stable error codes the main process throws; the renderer turns them into text. */
+export type AgentErrorCode =
+  | 'agent-unavailable'
+  | 'cursor-plan-required'
+  | 'cursor-auth'
+  | 'cursor-rate-limit'
+  | 'cursor-network'
+  | 'cursor-model'
+  | 'cursor-bad-output'
+  | 'cursor-busy'
+  | 'cursor-login-cancelled'
+  | 'budget-exceeded'
+  | 'no-local-clone'
+  | 'commit-missing'
+  | 'worktree-dirty'
+
+export interface CursorTestResult {
+  ok: boolean
+  user?: string
+  models?: number
+  error?: string
+}
+
+/** Main → renderer push events. */
+export type VibeEvent =
+  | { type: 'chat-delta'; prKey: string; text: string }
+  | { type: 'assessed'; prKeys: string[] }
+  | { type: 'auto-assess'; running: boolean; queued: number }
+  | { type: 'login-url'; url: string }
 
 // ---------- chat ----------
 

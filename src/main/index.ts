@@ -1,7 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron'
+import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { API_METHODS, IPC_PREFIX, type VibeApi } from '@shared/ipc'
+import { API_METHODS, IPC_EVENT, IPC_PREFIX, type VibeApi } from '@shared/ipc'
 import { AppController, type Platform } from './app'
 import { MemoryStore } from './store/memory'
 import { SqliteStore } from './store/sqlite'
@@ -19,6 +20,17 @@ async function openStore(): Promise<Store> {
     console.error('[vibeguard] SQLite unavailable, using in-memory store:', e)
     return new MemoryStore()
   }
+}
+
+/** Opens a folder in the Cursor app: `open -a Cursor` on macOS, the `cursor` CLI elsewhere. */
+function openInCursor(path: string): Promise<void> {
+  const [cmd, args] = process.platform === 'darwin' ? ['open', ['-a', 'Cursor', path]] : ['cursor', [path]]
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true })
+    child.once('error', () => reject(new Error('cursor-not-installed')))
+    child.once('exit', (code) => (code === 0 || code === null ? resolve() : reject(new Error('cursor-not-installed'))))
+    child.unref()
+  })
 }
 
 /** Runtime icon: window icon on Windows/Linux, Dock icon while running unpackaged on macOS. */
@@ -90,7 +102,8 @@ app.whenReady().then(async () => {
       await writeFile(r.filePath, content, 'utf8')
       return r.filePath
     },
-    openExternal: (url) => shell.openExternal(url)
+    openExternal: (url) => shell.openExternal(url),
+    openInCursor: (path) => openInCursor(path)
   }
   const controller = new AppController({
     store,
@@ -99,7 +112,10 @@ app.whenReady().then(async () => {
     fixturesDir: app.isPackaged
       ? join(process.resourcesPath, 'fixtures/sample-repos')
       : join(app.getAppPath(), 'fixtures/sample-repos'),
-    agentDelayMs: 600
+    agentDelayMs: 600,
+    emit: (e) => {
+      for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC_EVENT, e)
+    }
   })
   const api = controller.api()
   for (const name of API_METHODS) {

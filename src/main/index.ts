@@ -21,6 +21,9 @@ async function openStore(): Promise<Store> {
   }
 }
 
+/** Runtime icon: window icon on Windows/Linux, Dock icon while running unpackaged on macOS. */
+const ICON_PATH = join(app.getAppPath(), 'resources/icon.png')
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
@@ -30,6 +33,7 @@ function createWindow(): BrowserWindow {
     show: false,
     title: 'VibeGuard',
     backgroundColor: '#f4f3ef',
+    ...(process.platform !== 'darwin' ? { icon: ICON_PATH } : {}),
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 17 } }
       : {}),
@@ -72,6 +76,8 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  // packaged macOS builds take the icon from build/icon.icns in the bundle
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(ICON_PATH)
   const store = await openStore()
   const platform: Platform = {
     pickFolder: async () => {
@@ -90,7 +96,9 @@ app.whenReady().then(async () => {
     store,
     vault: new SecretVault(store, safeStorage),
     platform,
-    fixturesDir: join(app.getAppPath(), 'fixtures/sample-repos'),
+    fixturesDir: app.isPackaged
+      ? join(process.resourcesPath, 'fixtures/sample-repos')
+      : join(app.getAppPath(), 'fixtures/sample-repos'),
     agentDelayMs: 600
   })
   const api = controller.api()

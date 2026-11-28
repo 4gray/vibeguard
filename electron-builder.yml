@@ -1,0 +1,22 @@
+# Packaging config for electron-builder (not installed in phase 1: `pnpm add -D electron-builder`, then `pnpm exec electron-builder --mac`).
+appId: com.fourgray.vibeguard
+productName: VibeGuard
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - resources/**
+  - package.json
+asarUnpack:
+  - resources/**
+extraResources:
+  - from: fixtures/sample-repos
+    to: fixtures/sample-repos
+mac:
+  icon: build/icon.icns
+  category: public.app-category.developer-tools
+win:
+  icon: build/icon.ico
+linux:
+  icon: build/icon.png

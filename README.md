@@ -24,9 +24,9 @@ Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode) and [phase 2](docs/PHASE2
 
 ## Install
 
-Download the DMG for your Mac (Apple Silicon `arm64` or Intel `x64`) from [Releases](https://github.com/4gray/vibeguard/releases). Builds are not signed yet, so on first launch right-click the app → **Open**, or run `xattr -cr /Applications/VibeGuard.app`.
+Download the DMG for your Mac (Apple Silicon `arm64` or Intel `x64`) from [Releases](https://github.com/4gray/vibeguard/releases). If a build is not signed (no Apple secrets in the repo yet), right-click the app → **Open** on first launch, or run `xattr -cr /Applications/VibeGuard.app`.
 
-To cut a release: **Actions → Release → Run workflow** (optionally enter a version). It runs the checks, builds both DMGs and attaches them to a **draft** release; publish the draft when it looks right.
+To cut a release: **Actions → Release → Run workflow** (optionally enter a version). It runs the checks, builds both DMGs and attaches them to a **draft** release; publish the draft when it looks right. With the Apple secrets set, the DMGs are signed and notarized: see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Develop
 
@@ -125,5 +125,5 @@ build/                 app icons (icns, ico, png) used by electron-builder
 - The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket.
 - No Confluence or Jira yet: company and team rule layers and acceptance criteria are demo-only.
 - Chat is read-only: the agent describes fixes but does not apply them.
-- Builds are unsigned and not notarized; there is no auto-update.
+- Signing needs the Apple secrets in the repo ([docs/RELEASING.md](docs/RELEASING.md)); there is no auto-update.
 - Screenshots still show the Russian UI.

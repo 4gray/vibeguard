@@ -386,6 +386,18 @@ export const en: Strings = {
     emptyTitle: 'Ask the agent about this PR, or switch to Change and describe a fix.',
     suggestions: ['What blocks this PR from merging?', 'Explain the Bugbot findings', 'Which rules does it break, and why?']
   },
+
+  lines: {
+    askAbout: 'Ask about this line (drag or shift-click for more)',
+    hint: 'Ask, or change just these lines',
+    placeholder: 'Why is this here? What breaks if…?',
+    ask: 'Ask',
+    change: 'Change this',
+    changeTag: 'change',
+    cancel: 'Cancel',
+    openRevision: 'Open the new revision',
+    inChat: (path: string, label: string) => `${path} ${label}`
+  },
   change: {
     modeAsk: 'Ask',
     modeChange: 'Change',

@@ -4,6 +4,7 @@ import type {
   Assessment,
   ChangeProposal,
   ChatMessage,
+  LineRef,
   PrRole,
   PrState,
   PullRequest,
@@ -511,17 +512,23 @@ export class PrService {
     while (this.autoRunning) await new Promise((r) => setTimeout(r, 5))
   }
 
-  async sendChat(key: string, text: string, model: string): Promise<ChatMessage[]> {
+  async sendChat(key: string, text: string, model: string, ref?: LineRef): Promise<ChatMessage[]> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
     const history = this.d.snapshots.getChat(key)
-    const userMsg: ChatMessage = { id: `u-${this.now()}`, role: 'user', text, createdOn: new Date(this.now()).toISOString() }
+    const userMsg: ChatMessage = {
+      id: `u-${this.now()}`,
+      role: 'user',
+      text,
+      createdOn: new Date(this.now()).toISOString(),
+      ...(ref ? { ref } : {})
+    }
     const { cwd } = await this.workspace(pr, settings)
     const reply = await this.d.agent.chat({
       pr,
       assessment: this.assessment(key),
       history,
-      message: text,
+      message: withRef(text, ref, ref?.changeId ? this.change(ref.changeId) : undefined),
       model,
       cwd,
       onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
@@ -557,7 +564,8 @@ export class PrService {
     key: string,
     request: string,
     model: string,
-    revises?: string
+    revises?: string,
+    ref?: LineRef
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
@@ -567,7 +575,13 @@ export class PrService {
     if (base && base.state !== 'ready') throw new AgentError('change-closed')
 
     const history = this.d.snapshots.getChat(key)
-    const userMsg: ChatMessage = { id: `u-${this.now()}`, role: 'user', text: request, createdOn: new Date(this.now()).toISOString() }
+    const userMsg: ChatMessage = {
+      id: `u-${this.now()}`,
+      role: 'user',
+      text: request,
+      createdOn: new Date(this.now()).toISOString(),
+      ...(ref ? { ref } : {})
+    }
     const cwd = await this.d.workspaces.sandbox(pr, settings.localPath, base?.patch)
     const id = `ch-${this.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
     const reply = await this.d.agent.propose({
@@ -575,7 +589,7 @@ export class PrService {
       pr,
       assessment: this.assessment(key),
       history,
-      request,
+      request: withRef(request, ref, base),
       model,
       cwd,
       ...(base ? { revises: { id: base.id, request: base.request, summary: base.summary } } : {}),
@@ -655,6 +669,17 @@ export class PrService {
     if (c.state !== 'ready') return c
     return this.saveChange({ ...c, state: 'discarded' })
   }
+}
+
+/** Puts the selected diff lines in front of the user's words, so the agent knows exactly what they point at. */
+export function withRef(text: string, ref: LineRef | undefined, change?: ChangeProposal): string {
+  if (!ref) return text
+  const where = ref.from === ref.to ? `line ${ref.from}` : `lines ${ref.from}-${ref.to}`
+  const of = ref.changeId
+    ? `of the change you proposed${change ? ` for "${change.request.slice(0, 120)}"` : ''} (not applied yet; the PR files do not contain it)`
+    : 'of the PR diff'
+  const side = ref.side === 'old' ? ' (old file, removed lines)' : ''
+  return [`About \`${ref.path}\` ${where}${side} ${of}:`, '```diff', ref.snippet.slice(0, 6000), '```', '', text].join('\n')
 }
 
 export function parseKey(key: string): { repoId: string; id: number } {

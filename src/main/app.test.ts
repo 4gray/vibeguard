@@ -149,6 +149,18 @@ describe('changes proposed by the agent (demo)', () => {
     expect(fixture).toContain('this.redis.lock(key, 5000)')
   })
 
+  it('asks about selected diff lines and revises only those lines', async () => {
+    const { api } = controller()
+    const { change } = await api.proposeChange(key, 'Fix the race', 'composer-2.5')
+    const ref = { path: 'src/refunds/refund.errors.ts', side: 'new' as const, from: 1, to: 2, changeId: change!.id, snippet: "+import { DomainError } from '../shared/domain-error'\n+" }
+    const chat = await api.sendChat(key, 'Why this import?', 'composer-2.5', ref)
+    expect(chat.at(-2)).toMatchObject({ role: 'user', text: 'Why this import?', ref })
+    expect(chat.at(-1)?.text).toContain('`src/refunds/refund.errors.ts` lines 1-2')
+    const rev = await api.proposeChange(key, 'Use a relative alias', 'composer-2.5', change!.id, ref)
+    expect(rev.chat.at(-2)).toMatchObject({ text: 'Use a relative alias', ref })
+    expect(rev.change?.request).toBe('Use a relative alias')
+  })
+
   it('says so in the chat when the agent changed nothing, and discards a change', async () => {
     const { api } = controller()
     const none = await api.proposeChange('acme/payments-api#414', 'Rename the module', 'composer-2.5')
@@ -281,6 +293,10 @@ describe('Cursor agent (mock SDK)', () => {
     expect(sdk.calls.filter((x) => x.kind === 'create').at(-1)).toBe(create)
     expect(rev.patch).toContain('+- Note this')
     expect(rev.patch).toContain('+- And this')
+    // a line reference reaches the agent as a diff block in front of the request
+    await api.sendChat('acme/payments-api#413', 'Why?', 'grok-4.20', { path: 'a.ts', side: 'new', from: 3, to: 3, snippet: '+x' })
+    const last = sdk.calls.filter((x) => x.kind === 'send').at(-1)
+    expect(last?.message).toContain('About `a.ts` line 3 of the PR diff:\n```diff\n+x\n```\n\nWhy?')
   })
 
   it('answers in the UI language, English by default', async () => {

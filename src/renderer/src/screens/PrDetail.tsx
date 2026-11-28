@@ -11,6 +11,7 @@ import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
+import { linesLabel } from '../components/DiffView'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
@@ -667,6 +668,17 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
           if (m.role === 'user') {
             return (
               <div className="msg me" key={m.id}>
+                {m.ref && (
+                  <button
+                    type="button"
+                    className="refchip mono"
+                    title={m.ref.snippet}
+                    disabled={!m.ref.changeId || !d.changes[m.ref.changeId]}
+                    onClick={() => m.ref?.changeId && go({ screen: 'change', key: d.row.key, id: m.ref.changeId })}
+                  >
+                    {m.ref.path.split('/').pop()} {linesLabel(m.ref)}
+                  </button>
+                )}
                 <p>{m.text}</p>
               </div>
             )

@@ -346,6 +346,21 @@ export interface ChatMessage {
   offers?: string[]
   /** the change this agent message proposes (see ChangeProposal) */
   changeId?: string
+  /** lines of a diff the user's message is about */
+  ref?: LineRef
+}
+
+/** A range of diff lines a question or a change request points at. */
+export interface LineRef {
+  path: string
+  /** line numbers in the new file, or in the old one for deleted lines only */
+  side: 'new' | 'old'
+  from: number
+  to: number
+  /** the change these lines belong to; absent for the PR's own diff */
+  changeId?: string
+  /** the selected lines as diff text (+, -, space prefixes), what the agent sees */
+  snippet: string
 }
 
 // ---------- changes the agent proposes ----------

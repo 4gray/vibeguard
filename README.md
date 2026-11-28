@@ -2,7 +2,7 @@
 
 A desktop app (Electron) that acts as a per-repo agent harness over **your** Bitbucket Cloud pull requests: it collects pipeline, review, Bugbot and merge facts, checks PRs against the repo's own rules, and shows one deterministic readiness answer plus an explained merge risk. UI is in Russian.
 
-Phase 1 brief: [docs/PHASE1.md](docs/PHASE1.md). Visual source of truth: [docs/design/mockups-v2.html](docs/design/mockups-v2.html). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent). Visual source of truth: [docs/design/mockups-v2.html](docs/design/mockups-v2.html). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ![PR list](docs/screenshots/1-pr-list.png)
 
@@ -23,12 +23,13 @@ Requires Node 22+ and pnpm 10 (`corepack enable`). The app opens in **demo mode*
 | `pnpm typecheck` | `tsc` for main/preload and renderer (strict) |
 | `pnpm lint` | ESLint |
 | `VG_SCREENSHOTS=docs/screenshots pnpm dev` | Capture the main screens to PNG and quit |
+| `VG_CURSOR_SDK=mock pnpm dev` | Use the scripted mock instead of `@cursor/sdk` (no Cursor account needed) |
 
 If SQLite fails to load after an Electron upgrade, run `pnpm rebuild:native`. Without it the app still runs, but nothing persists between launches.
 
 ## Demo mode
 
-Default on. Everything comes from fixtures; Bitbucket and Cursor are never called.
+Default on. PRs, pipelines and comments come from fixtures and Bitbucket is never called. Cursor is called only if you switch on **Оценивать демо-PR настоящим Cursor** (see below).
 
 - PRs, pipelines, comments and merge checks: `src/main/demo/data.ts` (mirrors the mockups: the Refunds v2 stack #412–#414, plus #866, #409, #871, #97; 37 merged, 3 declined; 4 PRs waiting for your review).
 - Agent assessments and chat: `src/main/demo/assessments.ts`, served by `FakeAgentProvider`.
@@ -46,7 +47,20 @@ Turn it off in **Настройки → Подключения → Демо-ре
 
 The token is encrypted with Electron `safeStorage` (macOS Keychain) and stored in the app's SQLite file; it is never written in plain text, and the app refuses to save it if encryption is unavailable. Required approvals come from branch restrictions; if your token cannot read them (needs admin), the requirement is treated as 0.
 
-Cursor: the API key can be saved now, but assessments and chat outside demo mode wait for the Cursor SDK integration (phase 2). Until then real PRs show the "rules" gate as pending.
+## Connecting Cursor
+
+Assessments and chat run through [`@cursor/sdk`](https://cursor.com/docs/api/sdk/typescript) 1.5.2 as a local agent that only reads a git worktree of the PR (`~/.vibeguard/wt/…`). **A Pro, Business or Teams plan is required**: on Free the SDK answers `403 plan_required`, and the app says so.
+
+1. Avatar → **Подключения** → **Войти через Cursor**. The browser opens, you sign in, and the app gets a 90-day API key (named "VibeGuard" in Cursor Dashboard → API Keys). Or paste an API key from the dashboard.
+2. **Проверить** shows your name and how many models your plan has.
+3. To try the agent before Bitbucket: keep demo mode on and switch on **Оценивать демо-PR настоящим Cursor**, then open a PR and click **переоценить**.
+4. Pick models per repo in the repo settings (Grok is the default for assessment). Assessments are cached per head commit, rule set and model; new commits are assessed automatically within the repo's daily budget (trigger "На новый коммит, кроме draft" by default).
+
+The key is stored with `safeStorage` like the Bitbucket token; the SDK's own `~/.cursor/sdk/auth.json` is not used. Without a key, real PRs show the "rules" gate as pending.
+
+No paid Cursor account at hand? `VG_CURSOR_SDK=mock pnpm dev` runs the same code path on a scripted SDK: any key works, keys starting with `free` behave like a Free plan, `bad` like a revoked key.
+
+![Cursor connection](docs/screenshots/5-cursor-connection.png)
 
 ## How readiness and risk work
 
@@ -80,18 +94,19 @@ Packaging config is in `electron-builder.yml`; electron-builder itself is not in
 src/shared/        domain (pure, tested), types, IPC contract
 src/main/          Electron main: providers, rules loader, store, service, IPC
   providers/bitbucket  BitbucketProvider, FixtureBitbucketProvider, CloudBitbucketProvider (+ mapping)
-  providers/agent      AgentProvider, FakeAgentProvider, UnavailableAgentProvider
+  providers/agent      AgentProvider, FakeAgentProvider, CursorAgentProvider (+ SDK port, mock SDK, prompt/JSON)
+  worktree.ts          one git worktree per PR for the agent
   providers/git        GitProvider (stack detection, plan lookup)
 src/preload/       contextBridge exposing the typed API as window.vibe
 src/renderer/      React + TanStack Query; all strings in src/renderer/src/i18n/ru.ts
 fixtures/          recorded Bitbucket JSON, sample repos for the rules loader
 ```
 
-## Known gaps (phase 1)
+## Known gaps
 
-- No Cursor SDK: assessment and chat work only in demo mode.
+- The Cursor agent has run only against the mock SDK so far: the live check on a Teams plan is listed in [docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here).
+- The real Bitbucket provider has not been run against live Bitbucket yet; it is tested on recorded JSON only.
 - No Confluence/Jira: company/team rule layers and acceptance criteria are demo-only.
-- "Открыть в Cursor" is disabled; the worktree path is shown but not created.
+- Chat is read-only: the agent describes fixes but does not apply them.
 - "Модели и бюджет" and "Правила компании" settings pages are placeholders.
-- The real provider has not been run against live Bitbucket yet; it is tested on recorded JSON only.
-- No packaging/signing config yet.
+- No packaging/signing yet (electron-builder config exists, the tool is not installed).

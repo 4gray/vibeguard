@@ -1,5 +1,5 @@
 ---
-description: Внешние вызовы только через клиентов из src/clients
+description: External calls only through clients from src/clients
 globs: [src/**/*.ts]
 ---
-Прямой `fetch` к провайдерам запрещён: у клиентов есть ретраи и метрики.
+No direct `fetch` to providers: the clients have retries and metrics.

@@ -13,7 +13,7 @@ const PR: PullRequest = {
   description: '',
   state: 'OPEN',
   draft: false,
-  author: { id: 'u1', displayName: 'Сергей' },
+  author: { id: 'u1', displayName: 'Sergey' },
   sourceBranch: 'refunds/2-service',
   destinationBranch: 'refunds/1-model',
   headCommit: 'abc1234def56',
@@ -25,8 +25,8 @@ const PR: PullRequest = {
 }
 
 const RULES: RepoRule[] = [
-  { id: 'r1', title: 'Миграции только аддитивные', body: 'Только ADD COLUMN', source: { kind: 'cursor-mdc', path: '.cursor/rules/db.mdc' }, duplicateSources: [] },
-  { id: 'r2', title: 'Время в UTC', body: 'UTC', source: { kind: 'agents-dir', path: '.agents/rules/time.md' }, duplicateSources: [] }
+  { id: 'r1', title: 'Migrations are additive only', body: 'Only ADD COLUMN', source: { kind: 'cursor-mdc', path: '.cursor/rules/db.mdc' }, duplicateSources: [] },
+  { id: 'r2', title: 'Time in UTC', body: 'UTC', source: { kind: 'agents-dir', path: '.agents/rules/time.md' }, duplicateSources: [] }
 ]
 
 const input = (over: Partial<AssessInput> = {}): AssessInput => ({
@@ -69,15 +69,15 @@ describe('CursorAgentProvider.assess', () => {
       script: {
         reply: (_m, { turn }) =>
           turn === 1
-            ? 'Конечно! Вот мой анализ PR…'
-            : JSON.stringify({ summary: 'Нарушение', rules: [{ id: 'r1', verdict: 'fail', evidence: 'db/1.sql:2 DROP' }], riskFactors: [{ points: 8, text: 'Трогает refund-логику' }] })
+            ? 'Sure! Here is my analysis of the PR…'
+            : JSON.stringify({ summary: 'Violation', rules: [{ id: 'r1', verdict: 'fail', evidence: 'db/1.sql:2 DROP' }], riskFactors: [{ points: 8, text: 'Touches refund logic' }] })
       }
     })
     const a = await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() }).assess(input())
     expect(sdk.calls.filter((c) => c.kind === 'send')).toHaveLength(2)
     expect(a.rules.map((r) => r.verdict)).toEqual(['fail', 'warn'])
     expect(a.missingVerdicts).toBe(1)
-    expect(a.riskFactors).toEqual([{ points: 8, text: 'Трогает refund-логику' }])
+    expect(a.riskFactors).toEqual([{ points: 8, text: 'Touches refund logic' }])
   })
 
   it('needs a local folder', async () => {
@@ -112,15 +112,15 @@ describe('CursorAgentProvider.chat', () => {
     const store = ids()
     const p = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store })
     const chunks: string[] = []
-    const r1 = await p.chat({ ...chatInput('Почему падает тест?'), onText: (c) => chunks.push(c) })
+    const r1 = await p.chat({ ...chatInput('Why does the test fail?'), onText: (c) => chunks.push(c) })
     expect(chunks.join('')).toBe(r1.message.text)
     expect(r1.message).toMatchObject({ role: 'agent', model: 'grok-4.20' })
-    const r2 = await p.chat({ ...chatInput('А как починить?', 2), model: 'composer-2.5' })
+    const r2 = await p.chat({ ...chatInput('How do I fix it?', 2), model: 'composer-2.5' })
     expect(r2.tokens).toBeGreaterThan(0)
     const sends = sdk.calls.filter((c) => c.kind === 'send')
     expect(sdk.calls.filter((c) => c.kind === 'create')).toHaveLength(1)
-    expect(sends[0]?.message).toContain('Контекст: PR #413')
-    expect(sends[1]?.message).toBe('А как починить?')
+    expect(sends[0]?.message).toContain('Context: PR #413')
+    expect(sends[1]?.message).toBe('How do I fix it?')
     expect(sends[1]?.model).toBe('composer-2.5')
     expect(store.map.get(PR.key)).toBe(sends[0]?.agentId)
   })
@@ -128,9 +128,9 @@ describe('CursorAgentProvider.chat', () => {
   it('resumes the saved agent after a restart', async () => {
     const sdk = new MockCursorSdk()
     const store = ids()
-    await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store }).chat(chatInput('Привет'))
-    await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store }).chat(chatInput('Ещё вопрос', 2))
+    await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store }).chat(chatInput('Hello'))
+    await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store }).chat(chatInput('One more question', 2))
     expect(sdk.calls.filter((c) => c.kind === 'resume')).toHaveLength(1)
-    expect(sdk.calls.filter((c) => c.kind === 'send').at(-1)?.message).toBe('Ещё вопрос')
+    expect(sdk.calls.filter((c) => c.kind === 'send').at(-1)?.message).toBe('One more question')
   })
 })

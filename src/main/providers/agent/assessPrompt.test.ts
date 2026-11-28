@@ -6,12 +6,12 @@ import { buildAssessPrompt, extractJson, parseAssessment, rulesHash } from './as
 const rule = (id: string, title: string, path = '.cursor/rules/db.mdc'): RepoRule => ({
   id,
   title,
-  body: `${title}. Подробности правила.`,
+  body: `${title}. Rule details.`,
   source: { kind: 'cursor-mdc', path },
   duplicateSources: []
 })
 
-const RULES = [rule('r1', 'Миграции только аддитивные'), rule('r2', 'Время только в UTC', '.agents/rules/time.md')]
+const RULES = [rule('r1', 'Migrations are additive only'), rule('r2', 'Time only in UTC', '.agents/rules/time.md')]
 
 const PR: PullRequest = {
   key: 'acme/payments-api#413',
@@ -19,10 +19,10 @@ const PR: PullRequest = {
   repo: 'payments-api',
   id: 413,
   title: 'Refund service',
-  description: 'Сервис возвратов',
+  description: 'Refund service',
   state: 'OPEN',
   draft: false,
-  author: { id: 'u1', displayName: 'Сергей' },
+  author: { id: 'u1', displayName: 'Sergey' },
   sourceBranch: 'refunds/2-service',
   destinationBranch: 'refunds/1-model',
   headCommit: 'abc1234def56',
@@ -42,16 +42,16 @@ describe('assessment prompt', () => {
       rules: RULES,
       patch: '+const x = 1'
     })
-    expect(p).toContain('### id=r1 · Миграции только аддитивные')
-    expect(p).toContain('Источник: .agents/rules/time.md')
+    expect(p).toContain('### id=r1 · Migrations are additive only')
+    expect(p).toContain('Source: .agents/rules/time.md')
     expect(p).toContain('- modified src/refund.ts (+10 −2)')
     expect(p).toContain('```diff\n+const x = 1')
-    expect(p).toContain('## Формат ответа')
+    expect(p).toContain('## Response format')
   })
 
   it('says so when there is no patch', () => {
     const p = buildAssessPrompt({ pr: PR, diff: { files: [], linesAdded: 0, linesRemoved: 0 }, comments: [], rules: [], patch: null })
-    expect(p).toContain('Полного диффа нет')
+    expect(p).toContain('No full diff available')
   })
 
   it('hashes rules independent of order', () => {
@@ -64,26 +64,26 @@ describe('parsing the agent reply', () => {
   it('maps ids back to rules and keeps evidence only for warn/fail', () => {
     const a = parseAssessment(
       JSON.stringify({
-        summary: 'Есть нарушение',
+        summary: 'One violation',
         rules: [
           { id: 'r1', verdict: 'fail', evidence: 'db/001.sql:3  DROP COLUMN' },
           { id: 'r2', verdict: 'pass', evidence: 'ignored' }
         ],
-        riskFactors: [{ points: 35, text: 'Меняет расчёт сумм' }]
+        riskFactors: [{ points: 35, text: 'Changes how amounts are calculated' }]
       }),
       RULES
     )
     expect(a.rules).toEqual([
-      { title: 'Миграции только аддитивные', verdict: 'fail', source: '.cursor/rules/db.mdc', level: 'repo', evidence: 'db/001.sql:3  DROP COLUMN' },
-      { title: 'Время только в UTC', verdict: 'pass', source: '.agents/rules/time.md', level: 'repo' }
+      { title: 'Migrations are additive only', verdict: 'fail', source: '.cursor/rules/db.mdc', level: 'repo', evidence: 'db/001.sql:3  DROP COLUMN' },
+      { title: 'Time only in UTC', verdict: 'pass', source: '.agents/rules/time.md', level: 'repo' }
     ])
-    expect(a.riskFactors).toEqual([{ points: 20, text: 'Меняет расчёт сумм' }])
+    expect(a.riskFactors).toEqual([{ points: 20, text: 'Changes how amounts are calculated' }])
     expect(a.missingVerdicts).toBe(0)
   })
 
   it('reads JSON inside a fence or a sentence', () => {
-    expect(extractJson('Вот ответ:\n```json\n{"summary":"ok"}\n```')).toEqual({ summary: 'ok' })
-    expect(extractJson('Ответ: {"summary":"ok"} конец')).toEqual({ summary: 'ok' })
+    expect(extractJson('Here is the answer:\n```json\n{"summary":"ok"}\n```')).toEqual({ summary: 'ok' })
+    expect(extractJson('Answer: {"summary":"ok"} end')).toEqual({ summary: 'ok' })
   })
 
   it('turns missing verdicts into warn and drops unknown ids', () => {
@@ -99,7 +99,7 @@ describe('parsing the agent reply', () => {
   })
 
   it('fails with cursor-bad-output on prose or a wrong shape', () => {
-    expect(() => parseAssessment('Всё хорошо!', RULES)).toThrowError('cursor-bad-output')
+    expect(() => parseAssessment('All good!', RULES)).toThrowError('cursor-bad-output')
     expect(() => parseAssessment('{"rules":[{"id":"r1","verdict":"ok"}]}', RULES)).toThrowError('cursor-bad-output')
   })
 })

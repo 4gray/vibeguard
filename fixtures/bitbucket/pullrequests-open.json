@@ -2,8 +2,8 @@
   "pagelen": 50, "size": 2, "page": 1,
   "values": [
     {
-      "type": "pullrequest", "id": 413, "title": "Refund service и идемпотентность",
-      "description": "PAY-1202. Шаг 2 плана plans/refunds-v2.md.",
+      "type": "pullrequest", "id": 413, "title": "Refund service and idempotency",
+      "description": "PAY-1202. Step 2 of plans/refunds-v2.md.",
       "state": "OPEN", "draft": false,
       "author": { "display_name": "Sam B.", "uuid": "{8c1f6f4e-1d0b-4a39-9f62-2f3a0e0b7c11}", "nickname": "sbrook" },
       "source": { "branch": { "name": "refunds/2-service" }, "commit": { "hash": "a91f3c2d7e5b" }, "repository": { "full_name": "acme/payments-api" } },
@@ -18,7 +18,7 @@
       "links": { "html": { "href": "https://bitbucket.org/acme/payments-api/pull-requests/413" } }
     },
     {
-      "type": "pullrequest", "id": 412, "title": "Refund domain model и миграция",
+      "type": "pullrequest", "id": 412, "title": "Refund domain model and migration",
       "description": "PAY-1201",
       "state": "OPEN",
       "author": { "display_name": "Sam B.", "uuid": "{8c1f6f4e-1d0b-4a39-9f62-2f3a0e0b7c11}", "nickname": "sbrook" },

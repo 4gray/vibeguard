@@ -1,5 +1,5 @@
 ---
-description: Деньги храним в минорных единицах, не во float
+description: Money is stored in minor units, never as float
 alwaysApply: true
 ---
-Суммы — integer в копейках/центах плюс код валюты.
+Amounts are integers in cents plus a currency code.

@@ -10,6 +10,7 @@ import type {
   SdkStreamMessage,
   SdkUser
 } from './sdk'
+import { RESPONSE_FORMAT_HEADING } from './assessPrompt'
 
 /**
  * Scripted stand-in for @cursor/sdk. Used by tests and by `VG_CURSOR_SDK=mock pnpm dev`,
@@ -69,7 +70,7 @@ export class MockCursorSdk implements CursorSdk {
 
   async me(apiKey: string): Promise<SdkUser> {
     this.check(apiKey)
-    return { apiKeyName: 'VibeGuard', userEmail: 'you@example.com', userFirstName: 'Мок', userLastName: 'Cursor' }
+    return { apiKeyName: 'VibeGuard', userEmail: 'you@example.com', userFirstName: 'Mock', userLastName: 'Cursor' }
   }
 
   async login(o: SdkLoginOptions): Promise<SdkLoginResult> {
@@ -145,14 +146,14 @@ export class MockCursorSdk implements CursorSdk {
 
 /** Valid JSON for every `### id=…` rule in an assessment prompt; a short echo for chat. */
 function defaultReply(message: string): string {
-  if (message.includes('## Формат ответа')) {
+  if (message.includes(RESPONSE_FORMAT_HEADING)) {
     const ids = [...message.matchAll(/^### id=(\S+) · /gm)].map((m) => m[1] as string)
     return JSON.stringify({
-      summary: 'Мок Cursor: правила репозитория соблюдены, явных рисков в диффе нет.',
+      summary: 'Mock Cursor: the repository rules hold and the diff shows no obvious risk.',
       rules: ids.map((id) => ({ id, verdict: 'pass' })),
       riskFactors: []
     })
   }
   const asked = message.split('\n').filter(Boolean).pop() ?? ''
-  return `Мок Cursor на месте настоящего агента. Вопрос «${asked.slice(0, 120)}» дошёл; на рабочем Mac здесь ответит выбранная модель.`
+  return `Mock Cursor standing in for the real agent. Your question "${asked.slice(0, 120)}" arrived; with a real Cursor key the selected model answers here.`
 }

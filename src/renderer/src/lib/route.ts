@@ -1,0 +1,76 @@
+import { useEffect, useState } from 'react'
+import type { PrFilter } from '@shared/ipc'
+
+export type Route =
+  | { screen: 'list'; filter: PrFilter }
+  | { screen: 'pr'; key: string }
+  | { screen: 'settings'; repoId: string }
+  | { screen: 'add-repo' }
+  | { screen: 'account' }
+
+const list = (filter: PrFilter): Route => ({ screen: 'list', filter })
+
+export function parseRoute(hash: string): Route {
+  const parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
+  switch (parts[0]) {
+    case 'pr':
+      return parts[1] ? { screen: 'pr', key: parts[1] } : list({ kind: 'mine' })
+    case 'settings':
+      return { screen: 'settings', repoId: parts[1] ?? '' }
+    case 'add-repo':
+      return { screen: 'add-repo' }
+    case 'account':
+      return { screen: 'account' }
+    default:
+      switch (parts[1]) {
+        case 'review':
+          return list({ kind: 'review' })
+        case 'blocking':
+          return list({ kind: 'blocking' })
+        case 'repo':
+          return list({ kind: 'repo', repoId: parts[2] ?? '' })
+        case 'epic':
+          return list({ kind: 'epic', key: parts[2] ?? '' })
+        default:
+          return list({ kind: 'mine' })
+      }
+  }
+}
+
+export function href(r: Route): string {
+  const e = encodeURIComponent
+  switch (r.screen) {
+    case 'pr':
+      return `#/pr/${e(r.key)}`
+    case 'settings':
+      return `#/settings/${e(r.repoId)}`
+    case 'add-repo':
+      return '#/add-repo'
+    case 'account':
+      return '#/account'
+    case 'list': {
+      const f = r.filter
+      if (f.kind === 'repo') return `#/list/repo/${e(f.repoId)}`
+      if (f.kind === 'epic') return `#/list/epic/${e(f.key)}`
+      return f.kind === 'mine' ? '#/list' : `#/list/${f.kind}`
+    }
+  }
+}
+
+export function go(r: Route): void {
+  window.location.hash = href(r)
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(() => parseRoute(window.location.hash))
+  useEffect(() => {
+    const onChange = () => setRoute(parseRoute(window.location.hash))
+    window.addEventListener('hashchange', onChange)
+    return () => window.removeEventListener('hashchange', onChange)
+  }, [])
+  return route
+}
+
+export function sameFilter(a: PrFilter, b: PrFilter): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}

@@ -22,6 +22,15 @@ export function usePr(key: string) {
   return useQuery({ queryKey: keys.pr(key), queryFn: () => api.getPr(key) })
 }
 
+export function useChange(key: string, id: string) {
+  return useQuery({ queryKey: ['change', key, id], queryFn: () => api.getChange(key, id) })
+}
+
+/** The checkout "Apply" writes into; re-read on focus, since the user switches branches outside the app. */
+export function useApplyTarget(key: string) {
+  return useQuery({ queryKey: ['apply-target', key], queryFn: () => api.applyTarget(key), refetchOnWindowFocus: true, staleTime: 0 })
+}
+
 export function useRepos() {
   return useQuery({ queryKey: keys.repos, queryFn: () => api.getRepos() })
 }

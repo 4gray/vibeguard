@@ -4,6 +4,7 @@ import type { PrFilter } from '@shared/ipc'
 export type Route =
   | { screen: 'list'; filter: PrFilter }
   | { screen: 'pr'; key: string }
+  | { screen: 'change'; key: string; id: string }
   | { screen: 'settings'; repoId: string }
   | { screen: 'add-repo' }
   | { screen: 'account' }
@@ -15,6 +16,7 @@ export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent)
   switch (parts[0]) {
     case 'pr':
+      if (parts[1] && parts[2] === 'change' && parts[3]) return { screen: 'change', key: parts[1], id: parts[3] }
       return parts[1] ? { screen: 'pr', key: parts[1] } : list({ kind: 'mine' })
     case 'settings':
       return { screen: 'settings', repoId: parts[1] ?? '' }
@@ -45,6 +47,8 @@ export function href(r: Route): string {
   switch (r.screen) {
     case 'pr':
       return `#/pr/${e(r.key)}`
+    case 'change':
+      return `#/pr/${e(r.key)}/change/${e(r.id)}`
     case 'settings':
       return `#/settings/${e(r.repoId)}`
     case 'add-repo':

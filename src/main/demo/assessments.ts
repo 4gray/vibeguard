@@ -150,14 +150,14 @@ export function demoChat(prRef: string, now = Date.now()): ChatMessage[] {
       createdOn: t(20),
       text: 'The test fails because of the same race Bugbot found on line 88: the lock is released before the transaction commits. Moving to a keys table per ADR-017 closes both findings.'
     },
-    { id: 'demo-2', role: 'user', createdOn: t(12), text: 'Is the outbox from the criteria in this PR or in #414?' },
+    { id: 'demo-2', role: 'user', createdOn: t(12), text: 'What is the smallest fix that unblocks the merge?' },
     {
       id: 'demo-3',
       role: 'agent',
       model: 'composer-2.5',
       createdOn: t(11),
-      text: 'Per `plans/refunds-v2.md` the outbox belongs to step 2, so this PR. #414 does not have it either, so no PR in the stack covers that criterion yet.',
-      offers: ['Suggest a patch in the worktree', 'Draft a reply to Bugbot']
+      text: 'Claim the idempotency key in a keys table inside the refund transaction, as ADR-017 says, instead of `redis.lock` in `refund.service.ts`. That fixes the failing test and the Bugbot finding. While there, `RefundFailed` should extend `DomainError` for the warning.',
+      offers: ['Draft a reply to Bugbot']
     }
   ]
 }

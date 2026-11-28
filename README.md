@@ -18,6 +18,7 @@ VibeGuard is a desktop app (Electron) for the PRs you author and review. It coll
 - **Readiness, not vibes**: five gates in fixed order (pipeline, review, Bugbot, repo rules, merge conflicts), computed without an LLM.
 - **Merge risk 0–100**: a sum of listed factors (critical paths, Bugbot severity, diff size, PRs stacked on top, migrations, and the agent’s own factors).
 - **Cursor agent**: assesses each new commit against your rules with strict JSON output, cached per commit; per-PR chat in a read-only git worktree; models from your Cursor catalog (Grok by default).
+- **Changes you review first**: in **Change** mode the agent edits a scratch copy of the PR head; you read the diff, pick files, ask for another revision, and apply it to your checkout as uncommitted edits.
 - **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
 
 Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode) and [phase 2](docs/PHASE2.md) (Cursor agent, packaging). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
@@ -85,6 +86,17 @@ The key is stored with `safeStorage` like the Bitbucket token; the SDK’s own `
 
 ![Cursor connection](docs/screenshots/5-cursor-connection.png)
 
+## Changes from the chat
+
+Switch the chat composer to **Change** (or click **Make this change** under the agent’s latest answer) and describe what to do.
+
+1. The agent edits a scratch copy of the PR head (`~/.vibeguard/wt/…-edit`, a second git worktree). It may read and edit files there but cannot run commands, and it never touches your checkout.
+2. The diff appears in the chat as a card: files, lines added and removed. **Review and apply** opens the full diff with line numbers and word-level highlights.
+3. Untick files you don’t want, or **Ask for changes**: the agent revises the same change and you get revision 2.
+4. **Apply** writes the selected files into your local clone as uncommitted edits (plain `git apply`, nothing staged or committed). The clone must be on the PR branch or a GitButler workspace; if a file doesn’t apply cleanly nothing is written. **Copy patch** is always there.
+
+Changes count toward the daily budget like assessments and chat. In demo mode, #413, #866 and #97 have canned changes, and Apply only marks them as applied.
+
 ## How readiness and risk work
 
 **Readiness** (`src/shared/domain/readiness.ts`): five gates in fixed order, no LLM.
@@ -124,6 +136,5 @@ build/                 app icons (icns, ico, png) used by electron-builder
 - The Cursor agent has run only against the mock SDK so far; the live check on a Teams plan is in [docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here).
 - The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket.
 - No Confluence or Jira yet: company and team rule layers and acceptance criteria are demo-only.
-- Chat is read-only: the agent describes fixes but does not apply them.
 - Signing needs the Apple secrets in the repo ([docs/RELEASING.md](docs/RELEASING.md)); there is no auto-update.
 - Screenshots still show the Russian UI.

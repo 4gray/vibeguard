@@ -255,7 +255,7 @@ export const ru = {
     notes: (n: number) => `${n} ${plural(n, 'замечание', 'замечания', 'замечаний')}`,
     bugbotWaiting: 'Bugbot ещё не смотрел этот коммит',
     bugbotClean: 'Замечаний нет',
-    rules: 'Правила репозитория',
+    rules: 'Правила',
     rulesSummary: (pass: number, warn: number, fail: number) =>
       [
         `${pass} ${plural(pass, 'соблюдено', 'соблюдены', 'соблюдены')}`,
@@ -271,6 +271,12 @@ export const ru = {
     acceptance: (key?: string) => (key ? `Критерии приёмки ${key}` : 'Критерии приёмки'),
     acceptanceCount: (met: number, total: number) => `${met} из ${total}`,
     noAcceptance: 'Критериев приёмки в тикете не найдено',
+    noTicket: 'В ветке, названии и описании нет ключа Jira',
+    ticketUnread: (key: string) => `${key}: подключите Jira и Confluence в настройках, чтобы прочитать тикет`,
+    acceptanceUnchecked: 'Агент проверит их при оценке PR',
+    openJira: 'Открыть в Jira',
+    openPage: 'Открыть в Confluence',
+    skipped: (what: string) => `${what} не прочитался, его правила в этот раз не проверены`,
     chatTitle: (id: number) => `Вопрос по #${id}`,
     agent: 'Агент',
     you: 'Вы',
@@ -308,8 +314,19 @@ export const ru = {
     foundRules: (n: number, dup: number) =>
       `${n} ${plural(n, 'правило', 'правила', 'правил')}${dup ? `, ${dup} ${plural(dup, 'дубль скрыт', 'дубля скрыты', 'дублей скрыто')}` : ''}`,
     foundSkills: (n: number) => `${n} ${plural(n, 'скилл', 'скилла', 'скиллов')}`,
-    foundPages: (n: number) => `${n} ${plural(n, 'страница', 'страницы', 'страниц')} · 18:02`,
+    foundPages: (n: number) => `${n} ${plural(n, 'страница', 'страницы', 'страниц')}`,
     phase2: 'Confluence — в следующей фазе',
+    noAtlassian: 'Подключите Jira и Confluence',
+    noSources: 'Источников компании пока нет',
+    noRef: 'Укажите пространство',
+    readError: 'Не прочиталось',
+    companySource: 'Правила компании',
+    companySourceHelp: 'Одни для всех репозиториев',
+    teamRefLabel: 'Пространство Confluence для слоя команды',
+    teamRefPlaceholder: 'SPACE или SPACE/label:guidelines',
+    jiraAcceptanceField: 'Поле с критериями приёмки',
+    jiraAcceptancePlaceholder: 'раздел описания',
+    jiraAcceptanceHelp: 'Пусто: раздел «Acceptance criteria» или «Критерии приёмки» в описании. Или id поля, например customfield_10042.',
     layersHelp: 'Правило нижнего уровня перекрывает верхнее с тем же смыслом. В оценке у каждого правила виден источник.',
     signals: 'Сигналы статуса',
     bugbotAccount: 'Аккаунт Bugbot',
@@ -334,6 +351,7 @@ export const ru = {
     meterBitbucket: 'Bitbucket Cloud',
     meterCursor: 'Cursor',
     meterAgent: 'Агент',
+    meterAtlassian: 'Jira и Confluence',
     connected: 'подключён',
     notConnected: 'не подключён',
     keySet: 'задан',
@@ -383,10 +401,38 @@ export const ru = {
     demoWithCursorHelp:
       'PR и сборки остаются из фикстур, а оценку и чат делает Cursor SDK с вашим ключом. Так можно проверить агента до подключения Bitbucket. Расход идёт из вашей подписки.',
     secureOff: 'Шифрование недоступно: сохранять токены нельзя.',
+    atlassian: 'Jira и Confluence',
+    atlassianHelp:
+      'Тикеты, критерии приёмки, эпики и страницы правил в Confluence. Нужен API-токен Atlassian без скоупов (классический) для того же аккаунта: он читает только то, что видите вы.',
+    site: 'Сайт',
+    sitePlaceholder: 'acme.atlassian.net',
+    atlassianDemo: 'В демо-режиме Jira и Confluence берутся из фикстур.',
     saved: 'Сохранено'
   },
 
 
+
+  company: {
+    title: 'Правила компании',
+    sub: 'Страницы Confluence, по которым проверяется каждый репозиторий: ADR, инженерные гайдлайны. Каждая страница становится правилом с вердиктом в оценке.',
+    sources: 'Источники',
+    space: 'Ключ пространства',
+    label: 'Метка',
+    labelPlaceholder: 'любая страница',
+    add: 'Добавить источник',
+    remove: 'Убрать',
+    save: 'Сохранить',
+    saved: 'Сохранено',
+    refresh: 'Перечитать',
+    pages: (n: number) => `${n} ${plural(n, 'страница', 'страницы', 'страниц')}`,
+    none: 'Страниц с таким пространством и меткой нет',
+    error: (e: string) => `Не прочиталось: ${e}`,
+    empty: 'Источников пока нет. Добавьте ключ пространства и, если нужно, метку, например adr.',
+    noAtlassian: 'Сначала подключите Jira и Confluence.',
+    connect: 'Открыть подключения',
+    help: 'Страницы перечитываются раз в 30 минут или по кнопке «Перечитать». Репозиторий включает или выключает этот слой в своих настройках.',
+    demo: 'Демо-режим: страницы берутся из фикстур.'
+  },
 
   chat: {
     resize: 'Изменить ширину чата',
@@ -496,7 +542,11 @@ export const ru = {
       'worktree-dirty': 'В worktree этого PR есть несохранённые правки: закоммитьте или откатите их',
       'secure-storage-unavailable': 'Шифрование недоступно: сохранять ключи нельзя',
       'not-configured': 'Ключ не сохранён',
-      'bitbucket-not-configured': 'Bitbucket не подключён'
+      'bitbucket-not-configured': 'Bitbucket не подключён',
+      'atlassian-not-configured': 'Jira и Confluence не подключены',
+      'atlassian-unauthorized': 'Atlassian не принял email и токен',
+      'atlassian-bad-site': 'Это не похоже на сайт Atlassian',
+      'confluence-bad-ref': 'Укажите ключ пространства, можно с /label:имя'
     }
   }
 }

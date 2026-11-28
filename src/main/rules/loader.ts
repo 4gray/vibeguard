@@ -7,7 +7,7 @@ import type { RepoRule, RuleSourceKind, RulesLoadResult } from '@shared/types'
 const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build', '.next', 'coverage'])
 
 /** Order in which sources win when the same rule appears twice. Earlier wins. */
-const SOURCE_PRIORITY: Record<RuleSourceKind, number> = { 'cursor-mdc': 0, 'agents-dir': 1, 'agents-md': 2 }
+const SOURCE_PRIORITY: Record<RuleSourceKind, number> = { 'cursor-mdc': 0, 'agents-dir': 1, 'agents-md': 2, confluence: 3 }
 
 export interface RuleFile {
   path: string

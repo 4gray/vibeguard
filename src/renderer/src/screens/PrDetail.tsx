@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
-import type { Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
+import type { ContextLink, Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
 import { t } from '../i18n'
 import { api, codeText, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
@@ -540,6 +540,7 @@ function RulesColumn({ d }: { d: PrDetail }) {
           <h3>{t.detail.rules}</h3>
           <p className="placeholder">{t.detail.noAssessmentRules}</p>
         </div>
+        <Acceptance d={d} />
       </div>
     )
   }
@@ -548,7 +549,6 @@ function RulesColumn({ d }: { d: PrDetail }) {
   const flagged = rules.filter((r) => r.verdict !== 'pass').length
   const visible = expanded ? rules : rules.slice(0, flagged + 2)
   const hidden = rules.length - visible.length
-  const met = a.acceptance.filter((c) => c.met).length
   return (
     <div className="col">
       <div className="block">
@@ -563,7 +563,15 @@ function RulesColumn({ d }: { d: PrDetail }) {
                 <td className={`v ${r.verdict === 'fail' ? 'bad' : r.verdict === 'warn' ? 'warn' : 'quiet'}`}>{t.detail.verdict[r.verdict]}</td>
                 <td>
                   <b>{r.title}</b>
-                  <div className="src">{r.source}</div>
+                  <div className="src">
+                    {r.url ? (
+                      <button type="button" className="linkish" title={t.detail.openPage} onClick={() => void api.openExternal(r.url as string)}>
+                        {r.source}
+                      </button>
+                    ) : (
+                      r.source
+                    )}
+                  </div>
                   {r.evidence && <div className="ev mono">{r.evidence}</div>}
                 </td>
               </tr>
@@ -580,23 +588,52 @@ function RulesColumn({ d }: { d: PrDetail }) {
             )}
           </tbody>
         </table>
-      </div>
-      <div className="block">
-        <h3>
-          {t.detail.acceptance(a.jiraKey ?? d.row.jiraKey ?? undefined)}
-          {a.acceptance.length > 0 && <small>{t.detail.acceptanceCount(met, a.acceptance.length)}</small>}
-        </h3>
-        {!a.acceptance.length && <p className="placeholder">{t.detail.noAcceptance}</p>}
-        {a.acceptance.map((c, i) => (
-          <div className="ac" key={i}>
-            <Icon name={c.met ? 'check' : 'cross'} className={c.met ? 'okc' : 'bad'} />
-            <span>
-              {c.text}
-              {c.note && <span className="quiet"> — {c.note}</span>}
-            </span>
+        {a.skippedSources?.map((s) => (
+          <div className="skipped" key={s}>
+            {t.detail.skipped(s)}
           </div>
         ))}
       </div>
+      <Acceptance d={d} />
+    </div>
+  )
+}
+
+/** The Jira ticket and its acceptance criteria: verdicts from the assessment, or the bare list before one. */
+function Acceptance({ d }: { d: PrDetail }) {
+  const a = d.assessment
+  const jira = d.jira
+  const key = jira?.key ?? a?.jiraKey ?? d.row.jiraKey ?? undefined
+  const checked = a && a.acceptance.length ? a.acceptance : null
+  const items = checked ?? (jira?.acceptance ?? []).map((text) => ({ text, met: false, note: undefined as string | undefined }))
+  const met = checked ? checked.filter((c) => c.met).length : 0
+  const empty = !key ? t.detail.noTicket : !jira && !a?.acceptance.length && d.agentKind !== 'fake' ? t.detail.ticketUnread(key) : t.detail.noAcceptance
+  return (
+    <div className="block">
+      <h3>
+        {t.detail.acceptance(key)}
+        {checked && <small>{t.detail.acceptanceCount(met, checked.length)}</small>}
+      </h3>
+      {jira && (
+        <div className="jira-head">
+          <span>{jira.summary}</span>
+          <span className={`status-name${jira.statusCategory === 'done' ? ' done' : ''}`}>· {jira.status}</span>
+          <button type="button" className="linkish" onClick={() => void api.openExternal(jira.url)}>
+            {t.detail.openJira}
+          </button>
+        </div>
+      )}
+      {!items.length && <p className="placeholder">{empty}</p>}
+      {items.map((c, i) => (
+        <div className={`ac${checked ? '' : ' unchecked'}`} key={i}>
+          {checked ? <Icon name={c.met ? 'check' : 'cross'} className={c.met ? 'okc' : 'bad'} /> : <span className="quiet" aria-hidden>–</span>}
+          <span>
+            {c.text}
+            {c.note && <span className="quiet"> — {c.note}</span>}
+          </span>
+        </div>
+      ))}
+      {!checked && items.length > 0 && <p className="placeholder" style={{ marginTop: 8 }}>{t.detail.acceptanceUnchecked}</p>}
     </div>
   )
 }
@@ -853,6 +890,19 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
 // ---------- rail ----------
 
 function DetailRail({ current, list, detail }: { current: string; list: PrListResult | undefined; detail: PrDetail | undefined }) {
+  const jira = detail?.jira
+  const epicKey = detail?.assessment?.epic?.key ?? jira?.epic?.key
+  // before an assessment the ticket alone still gives the PR its context
+  const context: ContextLink[] = detail?.assessment?.context.length
+    ? detail.assessment.context
+    : jira
+      ? [
+          { label: jira.key, meta: jira.status, kind: 'jira', url: jira.url },
+          ...(jira.epic
+            ? [{ label: `Epic ${jira.epic.key}`, kind: 'epic' as const, ...(jira.epic.total ? { meta: `${jira.epic.done}/${jira.epic.total}` } : {}) }]
+            : [])
+        ]
+      : []
   return (
     <nav className="rail">
       <div className="scroll">
@@ -865,13 +915,15 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
             </RailItem>
           )
         })}
-        {!!detail?.assessment?.context.length && <h6>{t.rail.prContext}</h6>}
-        {detail?.assessment?.context.map((c) => (
+        {!!context.length && <h6>{t.rail.prContext}</h6>}
+        {context.map((c) => (
           <RailItem
             key={c.label}
-            {...(c.kind === 'epic' && detail.assessment?.epic
-              ? { onClick: () => go({ screen: 'list', filter: { kind: 'epic', key: detail.assessment?.epic?.key ?? '' } }) }
-              : {})}
+            {...(c.kind === 'epic' && epicKey
+              ? { onClick: () => go({ screen: 'list', filter: { kind: 'epic', key: epicKey } }) }
+              : c.url
+                ? { onClick: () => void api.openExternal(c.url as string) }
+                : {})}
             {...(c.meta ? { count: c.meta } : {})}
           >
             {c.label}

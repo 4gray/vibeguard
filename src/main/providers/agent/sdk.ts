@@ -57,7 +57,6 @@ export interface SdkAgentOptions {
   apiKey: string
   model: { id: string }
   name?: string
-  systemPrompt?: string
   tools?: SdkToolName[]
   local: { cwd: string; settingSources: ('project' | 'user' | 'team')[] }
 }
@@ -101,7 +100,6 @@ export async function loadCursorSdk(mode = process.env.VG_CURSOR_SDK): Promise<C
     apiKey: o.apiKey,
     model: o.model,
     ...(o.name ? { name: o.name } : {}),
-    ...(o.systemPrompt ? { systemPrompt: o.systemPrompt } : {}),
     ...(o.tools ? { tools: o.tools } : {}),
     local: { cwd: o.local.cwd, settingSources: o.local.settingSources }
   })

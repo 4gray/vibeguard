@@ -26,12 +26,12 @@ export function rulesHash(rules: RepoRule[]): string {
 
 export const LANGUAGE_NAME: Record<UiLanguage, string> = { en: 'English', ru: 'Russian' }
 
-export function assessSystemPrompt(language: UiLanguage): string {
+export function assessInstructions(language: UiLanguage): string {
   return [
     "You check a pull request against the repository's own rules.",
     'The working folder is a copy of the repository at the PR head commit. You may read files (read, grep, glob, ls); change nothing.',
     'Judge only what this PR changes, not the whole repository.',
-    'Reply with ONE JSON object, no Markdown and no text around it. The schema is in the user message.',
+    'Reply with ONE JSON object using the schema provided for this assessment, with no Markdown or surrounding text.',
     `Write the summary, evidence and risk texts in ${LANGUAGE_NAME[language]}, short and to the point.`
   ].join('\n')
 }

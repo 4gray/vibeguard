@@ -297,11 +297,14 @@ describe('Cursor agent (mock SDK)', () => {
     expect(create?.options?.tools).toEqual(['read', 'grep', 'glob', 'ls', 'edit', 'delete'])
     expect(create?.options?.local.settingSources).toEqual([])
     expect(create?.options?.local.cwd).toMatch(/-edit$/)
+    expect(create?.options).not.toHaveProperty('systemPrompt')
+    expect(sdk.calls.filter((x) => x.kind === 'send').at(-1)?.message).toMatch(/^You change code[\s\S]*Note this$/)
     expect(change!.files.map((f) => f.path)).toEqual(['MOCK_CHANGES.md'])
     expect(change!.tokens).toBeGreaterThan(0)
     // a revision continues the same agent conversation
     const rev = (await api.proposeChange('acme/payments-api#413', 'And this', 'grok-4.20', change!.id)).change!
     expect(sdk.calls.filter((x) => x.kind === 'create').at(-1)).toBe(create)
+    expect(sdk.calls.filter((x) => x.kind === 'send').at(-1)?.message).toMatch(/^You change code[\s\S]*And this$/)
     expect(rev.patch).toContain('+- Note this')
     expect(rev.patch).toContain('+- And this')
     // a line reference reaches the agent as a diff block in front of the request
@@ -317,7 +320,7 @@ describe('Cursor agent (mock SDK)', () => {
     await api.setDemoWithCursor(true)
     expect((await api.setLanguage('ru')).language).toBe('ru')
     await api.assess(['acme/payments-api#414'], { force: true })
-    expect(sdk.calls.filter((c) => c.kind === 'create').at(-1)?.options?.systemPrompt).toContain('in Russian')
+    expect(sdk.calls.filter((c) => c.kind === 'send').at(-1)?.message).toContain('in Russian')
   })
 
   it('reports spend per day for the budget screen', async () => {

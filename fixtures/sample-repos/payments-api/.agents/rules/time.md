@@ -1,3 +1,3 @@
-# Время только в UTC
+# Time only in UTC
 
-Храним и сравниваем время в UTC; локальное время — только в UI.
+Store and compare time in UTC; local time only in the UI.

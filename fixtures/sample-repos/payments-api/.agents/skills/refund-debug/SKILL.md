@@ -1,3 +1,3 @@
 # Refund debug
 
-Как воспроизвести двойной refund локально.
+How to reproduce a double refund locally.

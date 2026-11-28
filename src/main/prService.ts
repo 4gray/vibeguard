@@ -8,6 +8,7 @@ import type {
   RepoSettings,
   RulesLoadResult,
   Stack,
+  Usage,
   VibeEvent
 } from '@shared/types'
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
@@ -392,7 +393,7 @@ export class PrService {
     return git ? ws.pathFor(pr) : settings.localPath
   }
 
-  /** Creates or updates the PR worktree, for "Открыть в Cursor". */
+  /** Creates or updates the PR worktree, for "Open in Cursor". */
   async prepareWorkspace(key: string): Promise<string> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
@@ -405,7 +406,7 @@ export class PrService {
 
   /**
    * Assesses PRs one by one. An assessment is cached by head commit + rule set + model:
-   * a PR that has not changed is not sent again unless `force` (the "переоценить" link).
+   * a PR that has not changed is not sent again unless `force` (the "reassess" link).
    */
   async assess(keys: string[], opts: { force?: boolean } = {}): Promise<AssessResult> {
     const out: AssessResult = { assessed: [], cached: [], errors: [] }
@@ -483,6 +484,13 @@ export class PrService {
       this.autoRunning = false
       this.d.emit?.({ type: 'auto-assess', running: false, queued: 0 })
     }
+  }
+
+  /** Spend per day, newest first, for the "Models and budget" screen. */
+  usageHistory(days: number): Usage[] {
+    const out: Usage[] = []
+    for (let i = 0; i < days; i++) out.push(this.d.snapshots.getUsage(today(this.now() - i * 86_400_000)))
+    return out
   }
 
   /** For tests: resolves when the auto-assess queue is empty. */

@@ -13,26 +13,26 @@ Phase 1 built the deterministic harness (facts, readiness, risk, rules loader) w
 - `providers/agent/mockSdk.ts` — scripted SDK for tests and for running the app without a paid plan. Keys starting with `free` behave like a Free plan, `bad` like a revoked key.
 - `providers/agent/cursor.ts` — `CursorAgentProvider`:
   - **Local agent** with `cwd` = the PR worktree, tools limited to `read`, `grep`, `glob`, `ls`, `settingSources: []` (rules come from our loader, which also reads `.agents/`, so the agent loads none itself and no hooks from an untrusted branch run).
-  - **Assessment**: one single-use agent per run. Prompt = PR meta, diffstat, unified diff (from the worktree, capped at 60 k chars), open review comments, every rule with `id`, source and body (capped). Reply must be one JSON object `{summary, rules[{id, verdict, evidence}], riskFactors[{points, text}]}`; validated with zod. One repair turn on the same conversation if it is not valid JSON. Rules without a verdict become `warn` ("агент не вернул вердикт"), unknown ids are dropped, risk factors are clamped to ±20 and at most 3.
+  - **Assessment**: one single-use agent per run. Prompt = PR meta, diffstat, unified diff (from the worktree, capped at 60 k chars), open review comments, every rule with `id`, source and body (capped). Reply must be one JSON object `{summary, rules[{id, verdict, evidence}], riskFactors[{points, text}]}`; validated with zod. One repair turn on the same conversation if it is not valid JSON. Rules without a verdict become `warn` ("the agent returned no verdict"), unknown ids are dropped, risk factors are clamped to ±20 and at most 3.
   - **Chat**: one agent per PR, kept in memory and its `agentId` saved, so a conversation resumes after restart (`Agent.resume`). The first turn carries the PR context and the failing rules of the last assessment. Replies stream to the renderer (`chat-delta` events); the final text is `RunResult.result`. The model can change per message.
   - Tokens and cost come from `agent.getUsage()` (`rawCostCents`, because plan-included usage is charged at 0 but still counts toward the daily budget).
-- `providers/agent/errors.ts` — SDK errors → stable codes (`cursor-plan-required`, `cursor-auth`, `cursor-rate-limit`, `cursor-network`, `cursor-model`, `cursor-bad-output`, …). The renderer shows each as one Russian sentence.
+- `providers/agent/errors.ts` — SDK errors → stable codes (`cursor-plan-required`, `cursor-auth`, `cursor-rate-limit`, `cursor-network`, `cursor-model`, `cursor-bad-output`, …). The renderer shows each as one sentence in the UI language.
 - `worktree.ts` — `WorktreeManager`: one `git worktree` per PR at `~/.vibeguard/wt/<workspace>-<repo>-<id>`, detached at the head commit, after a best-effort `git fetch origin <src> <dest>`. Moves to a new head with a plain checkout and refuses when the worktree has local edits (`worktree-dirty`). Missing commit → `commit-missing`. A folder that is not the root of its own repo (demo fixtures) is used as is. Per-PR lock so two clicks cannot race.
-- **Cache by commit SHA**: `PrService.assess()` skips a PR whose latest assessment has the same head commit, model and rules hash (`cached` in the result). "переоценить" passes `force`.
-- **Auto-assess**: listing my open PRs queues those whose head has no assessment, per repo trigger (`commit-no-draft` skips drafts, `manual` never). Runs one at a time in the background, only with the real agent, stops for the day at the repo's daily budget, and tries each head once per launch. The list button shows "Оцениваю новые коммиты: N".
+- **Cache by commit SHA**: `PrService.assess()` skips a PR whose latest assessment has the same head commit, model and rules hash (`cached` in the result). "reassess" passes `force`.
+- **Auto-assess**: listing my open PRs queues those whose head has no assessment, per repo trigger (`commit-no-draft` skips drafts, `manual` never). Runs one at a time in the background, only with the real agent, stops for the day at the repo's daily budget, and tries each head once per launch. The list button shows "Assessing new commits: N".
 - **Merge-risk agent factors**: the agent's `riskFactors` feed the existing `agent` factor in `domain/risk.ts` (phase 1 already sums and caps them).
 - Main → renderer events over `vg:event`: `chat-delta`, `assessed` (refreshes queries), `auto-assess`, `login-url`.
 
 ## Connections
-- **Войти через Cursor**: `Cursor.auth.login({ store: null, apiKeyName: 'VibeGuard' })` opens the browser, polls, and mints a 90-day user API key. The key goes to safeStorage (Keychain), never to `~/.cursor/sdk/auth.json`. Email and expiry are shown. While waiting, the login URL is shown as a fallback link and the login can be cancelled.
+- **Sign in with Cursor**: `Cursor.auth.login({ store: null, apiKeyName: 'VibeGuard' })` opens the browser, polls, and mints a 90-day user API key. The key goes to safeStorage (Keychain), never to `~/.cursor/sdk/auth.json`. Email and expiry are shown. While waiting, the login URL is shown as a fallback link and the login can be cancelled.
 - **Or paste a key** from Cursor Dashboard → API Keys.
-- **Проверить**: `Cursor.me()` + `Cursor.models.list()`; the second call is exactly what a Free plan is refused on, so the check tells a Free plan apart from a bad key.
-- **Оценивать демо-PR настоящим Cursor** (demo mode only): fixture PRs, real agent. Lets the agent be tried before Bitbucket is connected.
-- Which agent answers is always visible: title bar "Оценка grok-4.20 / Чат composer-2.5 · через Cursor | демо-агент | Cursor не подключён", the verdict line, each chat message, and the settings rail.
+- **Test**: `Cursor.me()` + `Cursor.models.list()`; the second call is exactly what a Free plan is refused on, so the check tells a Free plan apart from a bad key.
+- **Assess demo PRs with real Cursor** (demo mode only): fixture PRs, real agent. Lets the agent be tried before Bitbucket is connected.
+- Which agent answers is always visible: title bar "Review grok-4.20 / Chat composer-2.5 · via Cursor | demo agent | Cursor not connected", the verdict line, each chat message, and the settings rail.
 
 ## Screens
 - Connections: Cursor section with sign-in, test, disconnect, paste key, demo-with-Cursor switch (`docs/screenshots/5-cursor-connection.png`).
-- PR detail: "Открыть в Cursor" creates or updates the worktree and opens it (`open -a Cursor` on macOS, `cursor` CLI elsewhere); assessment errors in words; streamed chat (`docs/screenshots/6-pr-with-cursor.png`).
+- PR detail: "Open in Cursor" creates or updates the worktree and opens it (`open -a Cursor` on macOS, `cursor` CLI elsewhere); assessment errors in words; streamed chat (`docs/screenshots/6-pr-with-cursor.png`).
 - Repo settings: model pickers list the account's catalog and warn when a saved model is not in it.
 
 ## Done when
@@ -42,13 +42,19 @@ Phase 1 built the deterministic harness (facts, readiness, risk, rules loader) w
 
 ## Live check on the work Mac (not possible here)
 1. Pull, `pnpm install`, `pnpm dev`.
-2. Подключения → **Войти через Cursor** (or paste a Teams key) → **Проверить**: expect your name and the model count.
-3. Keep demo mode, switch on **Оценивать демо-PR настоящим Cursor**, open #414, **переоценить**. Expect 9 rule verdicts from grok-4.20 and a cost in the verdict line. Ask something in the chat.
+2. Connections → **Sign in with Cursor** (or paste a Teams key) → **Test**: expect your name and the model count.
+3. Keep demo mode, switch on **Assess demo PRs with real Cursor**, open #414, **reassess**. Expect 9 rule verdicts from grok-4.20 and a cost in the verdict line. Ask something in the chat.
 4. Turn demo mode off, connect Bitbucket, add a real repo with its local clone path. Check that a worktree appears in `~/.vibeguard/wt/` and that auto-assess picks up new commits.
 5. Note anything off in the Bitbucket mapping against live responses (phase 1 only saw recorded JSON) and in the SDK behaviour: whether assistant stream messages are deltas or whole messages, the real model ids for Grok, `getUsage().cost` on a Teams plan.
 
 ## Not in phase 2 (next)
 - Jira and Confluence (acceptance criteria, company/team rule layers, ADRs), probably via the Atlassian MCP server passed to the agent as `mcpServers`.
-- Agent edits from chat ("правки после подтверждения"): needs a write-tools agent and a diff review step.
-- Packaging and signing with electron-builder (config exists, the tool is not installed), and `better-sqlite3` rebuild in the packaged app.
-- "Модели и бюджет" and "Правила компании" settings pages.
+- Agent edits from chat ("edits after confirmation"): needs a write-tools agent and a diff review step.
+- Auto-update.
+- The "Company rules" settings page.
+
+## Follow-up in the same phase
+- **Packaging**: electron-builder builds unsigned DMGs for Apple Silicon and Intel (`pnpm dist:mac`). `better-sqlite3` is rebuilt for Electron per arch; the SDK's per-platform binaries (`@cursor/sdk-darwin-*`: ripgrep, tree-sitter) are installed for both Mac arches via `pnpm.supportedArchitectures` and unpacked from the asar.
+- **Release workflow**: Actions → Release → Run workflow (optional version). Runs typecheck, lint and tests on macOS, builds both DMGs and attaches them to a **draft** GitHub release, signed and notarized when the Apple secrets are set ([RELEASING.md](RELEASING.md)). CI runs the checks on every PR.
+- **English UI by default** with a language switch (Settings → Connections). The agent writes assessments and chat answers in the UI language; prompts are English. Demo data and fixtures are in English.
+- **Models and budget** screen: the Cursor model catalog with which repo uses which model, spend per day for 14 days, and per-repo daily limits.

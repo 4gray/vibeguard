@@ -20,7 +20,7 @@ A developer who opens many pull requests on Bitbucket Cloud, often as stacks, an
 
 ## Product Purpose
 
-VibeGuard is a per-repo agent harness over the user's own Bitbucket Cloud pull requests. It collects facts (pipeline, reviews, Bugbot notes, merge checks), checks each PR against the repo's own rules and the ticket's acceptance criteria through an agent, and turns that into one deterministic readiness answer and an explained merge risk. Success: the user trusts "Готов" enough to merge on it, and every "не готов" names the exact blocker.
+VibeGuard is a per-repo agent harness over the user's own Bitbucket Cloud pull requests. It collects facts (pipeline, reviews, Bugbot notes, merge checks), checks each PR against the repo's own rules and the ticket's acceptance criteria through an agent, and turns that into one deterministic readiness answer and an explained merge risk. Success: the user trusts "Ready" enough to merge on it, and every "not ready" names the exact blocker.
 
 ## Positioning
 
@@ -38,9 +38,9 @@ Readiness is decided by fixed, inspectable gates, not by an LLM: pipeline · rev
 
 - Phase 1: demo mode with fixture data; the real Bitbucket provider is implemented and unit-tested against recorded JSON only.
 - The agent provider is an interface plus a fake. Cursor SDK, Confluence and Jira come later.
-- UI language: Russian; every string lives in one i18n file so English can be added.
+- UI language: English by default, Russian as a switch in Settings → Connections. Strings live in `src/renderer/src/i18n/en.ts` and `ru.ts` with the same shape.
 - Tokens are stored only encrypted via `safeStorage`; no plaintext fallback.
-- Undecided: GitButler metadata for stacks; how "Ждут моего ревью" and "Блокирует меня" should behave beyond simple filters.
+- Undecided: GitButler metadata for stacks; how "Waiting for my review" and "Blocking me" should behave beyond simple filters.
 
 ## Brand Commitments
 

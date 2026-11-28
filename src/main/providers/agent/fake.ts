@@ -27,7 +27,7 @@ export class FakeAgentProvider implements AgentProvider {
     if (canned) return { ...base, ...structuredClone(canned) }
     return {
       ...base,
-      summary: 'Демо-оценка: нарушений правил репозитория не найдено.',
+      summary: 'Demo assessment: no repository rule is broken.',
       rules: input.rules.map((r) => ({ title: r.title, verdict: 'pass' as const, source: r.source.path, level: 'repo' as const })),
       acceptance: [],
       riskFactors: [],
@@ -41,8 +41,8 @@ export class FakeAgentProvider implements AgentProvider {
     await this.wait()
     const failing = input.assessment?.rules.filter((r) => r.verdict === 'fail') ?? []
     const text = failing.length
-      ? `Демо-режим: настоящий агент ответит после подключения Cursor. По последней оценке главное — «${failing[0]?.title}».`
-      : 'Демо-режим: настоящий агент ответит после подключения Cursor. По последней оценке нарушений правил нет.'
+      ? `Demo mode: the real agent answers once Cursor is connected. Per the latest assessment, the main issue is "${failing[0]?.title}".`
+      : 'Demo mode: the real agent answers once Cursor is connected. The latest assessment found no broken rules.'
     return {
       message: { id: `fake-${++this.seq}-${Date.now()}`, role: 'agent', text, model: input.model, createdOn: new Date().toISOString() },
       tokens: 1_200,

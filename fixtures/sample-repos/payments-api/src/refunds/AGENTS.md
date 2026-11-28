@@ -1,4 +1,4 @@
 # Refunds
 
-- Refund всегда ссылается на исходный платёж
-- Миграции только аддитивные.
+- A refund always references the original payment
+- Migrations are additive only.

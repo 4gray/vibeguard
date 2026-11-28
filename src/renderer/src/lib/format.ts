@@ -1,43 +1,49 @@
-import { plural } from '../i18n'
+import { t } from '../i18n'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-/** Compact relative time as in the mockup: "40 мин", "2 ч", "вчера", "3 дня". */
+/** Compact relative time as in the mockup: "40 min", "2 h", "yesterday", "3 days". */
 export function relative(iso: string, now = Date.now()): string {
   const diff = Math.max(0, now - Date.parse(iso))
-  if (diff < MIN) return 'только что'
-  if (diff < HOUR) return `${Math.round(diff / MIN)} мин`
-  if (diff < DAY) return `${Math.round(diff / HOUR)} ч`
+  if (diff < MIN) return t.time.justNow
+  if (diff < HOUR) return t.time.minutes(Math.round(diff / MIN))
+  if (diff < DAY) return t.time.hours(Math.round(diff / HOUR))
   const days = Math.round(diff / DAY)
-  if (days === 1) return 'вчера'
-  if (days < 30) return `${days} ${plural(days, 'день', 'дня', 'дней')}`
-  return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+  if (days === 1) return t.time.yesterday
+  if (days < 30) return t.time.days(days)
+  return new Date(iso).toLocaleDateString(t.locale, { day: 'numeric', month: 'short' })
 }
 
-/** "1 ч назад", "40 мин назад", "вчера". */
+/** "1 h ago", "40 min ago", "yesterday". */
 export function ago(iso: string, now = Date.now()): string {
   const r = relative(iso, now)
-  return r === 'вчера' || r === 'только что' ? r : `${r} назад`
+  return r === t.time.yesterday || r === t.time.justNow ? r : t.time.ago(r)
 }
 
 export function duration(sec?: number): string {
   if (sec == null) return ''
-  if (sec < 60) return `${sec} с`
-  const m = Math.floor(sec / 60)
-  const s = sec % 60
-  return s ? `${m} мин ${s} с` : `${m} мин`
+  if (sec < 60) return t.time.seconds(sec)
+  return t.time.minSec(Math.floor(sec / 60), sec % 60)
 }
 
 export function clock(iso: string): string {
-  return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+  return new Date(iso).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' })
 }
 
-/** 412000 → "412 тыс.", 1 200 000 → "1,2 млн" */
+export function longDate(ms: number): string {
+  return new Date(ms).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+export function shortDate(isoDay: string): string {
+  return new Date(`${isoDay}T12:00:00`).toLocaleDateString(t.locale, { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+/** 412000 → "412k", 1 200 000 → "1.2M" (per locale) */
 export function thousands(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} млн`
-  if (n >= 1000) return `${Math.round(n / 1000)} тыс.`
+  if (n >= 1_000_000) return t.time.millions((n / 1_000_000).toLocaleString(t.locale, { maximumFractionDigits: 1 }))
+  if (n >= 1000) return t.time.thousands(Math.round(n / 1000))
   return String(n)
 }
 

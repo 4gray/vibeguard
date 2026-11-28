@@ -1,5 +1,5 @@
 ---
-description: Логи без персональных данных
+description: No personal data in logs
 globs: src/**/*.ts
 ---
-Никаких номеров карт, email и телефонов в логах. Используйте `maskPan()`.
+No card numbers, emails or phone numbers in logs. Use `maskPan()`.

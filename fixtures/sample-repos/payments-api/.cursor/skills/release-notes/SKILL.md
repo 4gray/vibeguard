@@ -1,3 +1,3 @@
 # Release notes
 
-Черновик release notes по смерженным PR.
+Drafts release notes from merged PRs.

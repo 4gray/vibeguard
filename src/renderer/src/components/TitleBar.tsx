@@ -26,6 +26,11 @@ export function TitleBar({ center, models }: { center?: ReactNode; models?: { re
           {t.modelsReview} <b>{models.review}</b>
           <span className="sep">/</span>
           {t.modelsChat} <b>{models.chat}</b>
+          {account && (
+            <span className={account.agent === 'unavailable' ? 'via off' : 'via'} title={t.agentVia.help}>
+              {t.agentVia[account.agent]}
+            </span>
+          )}
         </div>
       )}
       <button type="button" className="who" title={t.settingsTitle} onClick={() => go({ screen: 'account' })}>

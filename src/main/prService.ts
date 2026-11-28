@@ -7,7 +7,8 @@ import type {
   PullRequest,
   RepoSettings,
   RulesLoadResult,
-  Stack
+  Stack,
+  VibeEvent
 } from '@shared/types'
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
 import { commonBranchPrefix } from '@shared/domain/stack'
@@ -15,6 +16,9 @@ import type { BitbucketProvider, RepoRef } from './providers/bitbucket/types'
 import type { AgentProvider } from './providers/agent/types'
 import type { GitProvider } from './providers/git/types'
 import type { Store } from './store/types'
+import type { Workspace } from './worktree'
+import { AgentError } from './providers/agent/errors'
+import { rulesHash } from './providers/agent/assessPrompt'
 import { buildRow, compareByReadiness, compareByUpdated, matchesQuery, type PrSnapshot } from './view'
 
 export interface PrServiceDeps {
@@ -24,8 +28,25 @@ export interface PrServiceDeps {
   snapshots: Store
   repos: () => RepoSettings[]
   loadRules: (dir: string) => Promise<RulesLoadResult>
+  /** PR worktrees; without it the agent gets no folder (fine for the fake) */
+  workspaces?: WorkspaceProvider
+  emit?: (e: VibeEvent) => void
   now?: () => number
   listTtlMs?: number
+}
+
+export interface WorkspaceProvider {
+  ensure(pr: PullRequest, localPath: string): Promise<Workspace>
+  diff(pr: PullRequest, ws: Workspace): Promise<string | null>
+  pathFor(pr: PullRequest): string
+  isGitRepo(dir: string): Promise<boolean>
+}
+
+export interface AssessResult {
+  assessed: string[]
+  /** already assessed for this commit, rules and model: nothing was sent */
+  cached: string[]
+  errors: string[]
 }
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
@@ -36,16 +57,28 @@ interface Listing {
   errors: string[]
 }
 
-export class BudgetExceededError extends Error {
+export class BudgetExceededError extends AgentError {
   constructor() {
     super('budget-exceeded')
   }
+}
+
+/** Should this PR be assessed without a click? Pure, for the auto-assess queue. */
+export function wantsAutoAssess(pr: PullRequest, trigger: RepoSettings['evalTrigger'], latest: Assessment | null): boolean {
+  if (pr.state !== 'OPEN' || trigger === 'manual') return false
+  if (trigger === 'commit-no-draft' && pr.draft) return false
+  return !latest || latest.commit !== pr.headCommit
 }
 
 export class PrService {
   private listing: Listing | null = null
   private snapshots = new Map<string, PrSnapshot>()
   private plans = new Map<string, { title?: string; planPath?: string }>()
+  private autoQueue: string[] = []
+  private autoRunning = false
+  /** PR heads auto-assess already tried, so a failing PR is not retried on every refresh */
+  private autoTried = new Set<string>()
+  private gitRepos = new Map<string, boolean>()
 
   constructor(private readonly d: PrServiceDeps) {}
 
@@ -186,6 +219,7 @@ export class PrService {
     const mineOpen = listing.prs.get('author:OPEN') ?? []
     const mine = await this.rowsFor(mineOpen)
     const mineRows = mine.rows
+    this.queueAutoAssess(mineOpen)
 
     const predicate = (row: PrRow): boolean => this.filterRow(row, args.filter)
 
@@ -328,49 +362,149 @@ export class PrService {
       openDiscussions,
       assessment,
       stackRail,
-      worktreePath: `~/.vibeguard/wt/${pr.id}`,
+      worktreePath: await this.agentFolder(pr, settings),
       chat,
-      models: await this.d.agent.listModels(),
+      models: await this.d.agent.listModels().catch(() => []),
       settings,
-      agentAvailable: this.d.agent.kind !== 'unavailable'
+      agentAvailable: this.d.agent.kind !== 'unavailable',
+      agentKind: this.d.agent.kind
     }
   }
 
   // ---------- agent ----------
 
-  async assess(keys: string[]): Promise<{ assessed: string[]; errors: string[] }> {
-    const assessed: string[] = []
-    const errors: string[] = []
+  /** Folder and diff for the agent. The fake needs neither, so demo mode never touches git. */
+  private async workspace(pr: PullRequest, settings: RepoSettings): Promise<{ cwd: string | null; patch: string | null }> {
+    if (this.d.agent.kind !== 'cursor' || !this.d.workspaces) return { cwd: settings.localPath || null, patch: null }
+    const ws = await this.d.workspaces.ensure(pr, settings.localPath)
+    return { cwd: ws.path, patch: await this.d.workspaces.diff(pr, ws) }
+  }
+
+  /** Where the agent will read this PR: its worktree, or the folder itself when it is not a git repo. */
+  private async agentFolder(pr: PullRequest, settings: RepoSettings): Promise<string> {
+    const ws = this.d.workspaces
+    if (!ws || !settings.localPath) return settings.localPath
+    let git = this.gitRepos.get(settings.localPath)
+    if (git === undefined) {
+      git = await ws.isGitRepo(settings.localPath)
+      this.gitRepos.set(settings.localPath, git)
+    }
+    return git ? ws.pathFor(pr) : settings.localPath
+  }
+
+  /** Creates or updates the PR worktree, for "Открыть в Cursor". */
+  async prepareWorkspace(key: string): Promise<string> {
+    const pr = await this.findPr(key)
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    if (!this.d.workspaces) {
+      if (!settings.localPath) throw new AgentError('no-local-clone')
+      return settings.localPath
+    }
+    return (await this.d.workspaces.ensure(pr, settings.localPath)).path
+  }
+
+  /**
+   * Assesses PRs one by one. An assessment is cached by head commit + rule set + model:
+   * a PR that has not changed is not sent again unless `force` (the "переоценить" link).
+   */
+  async assess(keys: string[], opts: { force?: boolean } = {}): Promise<AssessResult> {
+    const out: AssessResult = { assessed: [], cached: [], errors: [] }
     for (const key of keys) {
       try {
         const pr = await this.findPr(key)
         const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+        const rules = settings.localPath ? (await this.d.loadRules(settings.localPath)).rules : []
+        const latest = this.assessment(key)
+        if (
+          !opts.force &&
+          latest &&
+          latest.commit === pr.headCommit &&
+          latest.model === settings.reviewModel &&
+          (latest.rulesHash === undefined || latest.rulesHash === rulesHash(rules))
+        ) {
+          out.cached.push(key)
+          continue
+        }
         const usage = this.d.snapshots.getUsage(today(this.now()))
         if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
         const snap = await this.snapshot(pr)
-        const rules = settings.localPath ? (await this.d.loadRules(settings.localPath)).rules : []
+        const { cwd, patch } = await this.workspace(pr, settings)
         const a = await this.d.agent.assess({
           pr,
           diff: snap.diff,
           comments: snap.comments,
           rules,
-          model: settings.reviewModel
+          model: settings.reviewModel,
+          cwd,
+          patch
         })
         this.d.snapshots.putAssessment(a)
         this.d.snapshots.addUsage(today(this.now()), a.tokens, a.costUsd)
-        assessed.push(key)
+        out.assessed.push(key)
       } catch (e) {
-        errors.push(`${key}: ${message(e)}`)
+        out.errors.push(`${key}: ${message(e)}`)
       }
     }
-    return { assessed, errors }
+    if (out.assessed.length) this.d.emit?.({ type: 'assessed', prKeys: out.assessed })
+    return out
+  }
+
+  // ---------- auto-assess ----------
+
+  /** Queues my open PRs whose head changed, per each repo's trigger. Only for the real agent. */
+  private queueAutoAssess(prs: PullRequest[]): void {
+    if (this.d.agent.kind !== 'cursor') return
+    for (const pr of prs) {
+      const settings = this.d.repos().find((r) => r.id === `${pr.workspace}/${pr.repo}`)
+      if (!settings) continue
+      const tried = `${pr.key}@${pr.headCommit}@${settings.reviewModel}`
+      if (this.autoTried.has(tried) || this.autoQueue.includes(pr.key)) continue
+      if (!wantsAutoAssess(pr, settings.evalTrigger, this.assessment(pr.key))) continue
+      this.autoTried.add(tried)
+      this.autoQueue.push(pr.key)
+    }
+    if (this.autoQueue.length && !this.autoRunning) void this.drainAutoQueue()
+  }
+
+  private async drainAutoQueue(): Promise<void> {
+    this.autoRunning = true
+    try {
+      while (this.autoQueue.length) {
+        this.d.emit?.({ type: 'auto-assess', running: true, queued: this.autoQueue.length })
+        const key = this.autoQueue.shift() as string
+        const r = await this.assess([key])
+        // over budget: stop for today instead of failing every remaining PR
+        if (r.errors.some((e) => e.endsWith('budget-exceeded'))) {
+          this.autoQueue = []
+          break
+        }
+      }
+    } finally {
+      this.autoRunning = false
+      this.d.emit?.({ type: 'auto-assess', running: false, queued: 0 })
+    }
+  }
+
+  /** For tests: resolves when the auto-assess queue is empty. */
+  async idle(): Promise<void> {
+    while (this.autoRunning) await new Promise((r) => setTimeout(r, 5))
   }
 
   async sendChat(key: string, text: string, model: string): Promise<ChatMessage[]> {
     const pr = await this.findPr(key)
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
     const history = this.d.snapshots.getChat(key)
     const userMsg: ChatMessage = { id: `u-${this.now()}`, role: 'user', text, createdOn: new Date(this.now()).toISOString() }
-    const reply = await this.d.agent.chat({ pr, assessment: this.assessment(key), history, message: text, model })
+    const { cwd } = await this.workspace(pr, settings)
+    const reply = await this.d.agent.chat({
+      pr,
+      assessment: this.assessment(key),
+      history,
+      message: text,
+      model,
+      cwd,
+      onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
+    })
     this.d.snapshots.appendChat(key, [userMsg, reply.message])
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
     return this.d.snapshots.getChat(key)

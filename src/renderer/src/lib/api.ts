@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ListArgs } from '@shared/ipc'
+import { t } from '../i18n'
 
 export const api = window.vibe
 
@@ -39,13 +40,21 @@ export function useRulesOverview(repoId: string) {
 export function useAssess() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (prKeys: string[]) => api.assess(prKeys),
+    mutationFn: ({ keys, force }: { keys: string[]; force?: boolean }) => api.assess(keys, force ? { force } : undefined),
     onSuccess: () => qc.invalidateQueries()
   })
 }
 
-/** Strips Electron's "Error invoking remote method 'vg:x': Error: " prefix. */
+/** Strips Electron's "Error invoking remote method 'vg:x': Error: " prefix and turns known codes into text. */
 export function errorText(e: unknown): string {
-  const m = e instanceof Error ? e.message : String(e)
-  return m.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  const m = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')
+  return codeText(m)
+}
+
+/** "acme/x#1: cursor-auth" → "acme/x#1: Cursor не принял ключ…" */
+export function codeText(m: string): string {
+  const codes = t.errors.codes as Record<string, string>
+  const pre = /^(.+#\d+): (.+)$/.exec(m)
+  if (pre) return `${pre[1]}: ${codes[pre[2] as string] ?? pre[2]}`
+  return codes[m] ?? m
 }

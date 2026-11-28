@@ -6,6 +6,10 @@ export interface AssessInput {
   comments: PrComment[]
   rules: RepoRule[]
   model: string
+  /** folder the agent reads: the PR worktree, or the repo folder itself without git */
+  cwd: string | null
+  /** unified diff against the destination branch, when there is a local clone */
+  patch: string | null
 }
 
 export interface ChatInput {
@@ -14,6 +18,9 @@ export interface ChatInput {
   history: ChatMessage[]
   message: string
   model: string
+  cwd: string | null
+  /** streamed assistant text, in chunks, before the final reply */
+  onText?: (chunk: string) => void
 }
 
 export interface ChatReply {
@@ -22,12 +29,15 @@ export interface ChatReply {
   costUsd: number
 }
 
-/** The coding agent behind assessments and chat. Phase 1 ships only the fake; Cursor SDK comes later. */
+/** The coding agent behind assessments and chat: FakeAgentProvider (demo) or CursorAgentProvider. */
 export interface AgentProvider {
   readonly kind: 'fake' | 'unavailable' | 'cursor'
   listModels(): Promise<string[]>
   assess(input: AssessInput): Promise<Assessment>
   chat(input: ChatInput): Promise<ChatReply>
+  /** drops the cached chat agent for a PR, e.g. when its worktree moved to a new commit */
+  resetChat?(prKey: string): void
+  dispose?(): void
 }
 
 export class AgentUnavailableError extends Error {
@@ -36,7 +46,7 @@ export class AgentUnavailableError extends Error {
   }
 }
 
-/** Used outside demo mode until the Cursor SDK integration lands: never invents results. */
+/** Used when no Cursor key is saved: never invents results. */
 export class UnavailableAgentProvider implements AgentProvider {
   readonly kind = 'unavailable' as const
   async listModels(): Promise<string[]> {

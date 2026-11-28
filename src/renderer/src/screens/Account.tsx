@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { AccountState } from '@shared/types'
 import { t } from '../i18n'
-import { api, errorText, keys, useAccount } from '../lib/api'
+import { api, codeText, errorText, keys, useAccount } from '../lib/api'
+import { clearLoginUrl, useLive } from '../lib/events'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { Switch } from '../components/ui'
 import { SettingsRail } from './Settings'
@@ -33,7 +34,8 @@ function AccountForm({ acc }: { acc: AccountState }) {
   const [token, setToken] = useState('')
   const [cursorKey, setCursorKey] = useState('')
   const [bbStatus, setBbStatus] = useState<{ text: string; bad?: boolean }>({ text: '' })
-  const [cursorStatus, setCursorStatus] = useState('')
+  const [cursorStatus, setCursorStatus] = useState<{ text: string; bad?: boolean }>({ text: '' })
+  const loginUrl = useLive((s) => s.loginUrl)
 
   const demo = useMutation({ mutationFn: (on: boolean) => api.setDemoMode(on), onSuccess: onAccount })
   const saveBb = useMutation({
@@ -55,11 +57,33 @@ function AccountForm({ acc }: { acc: AccountState }) {
     mutationFn: () => api.saveCursorKey(cursorKey),
     onSuccess: (a) => {
       setCursorKey('')
-      setCursorStatus(t.account.saved)
+      setCursorStatus({ text: t.account.saved })
       onAccount(a)
     },
-    onError: (e) => setCursorStatus(errorText(e))
+    onError: (e) => setCursorStatus({ text: errorText(e), bad: true })
   })
+  const login = useMutation({
+    mutationFn: () => {
+      clearLoginUrl()
+      setCursorStatus({ text: '' })
+      return api.cursorLogin()
+    },
+    onSettled: () => clearLoginUrl(),
+    onSuccess: (a) => {
+      setCursorStatus({ text: t.account.saved })
+      onAccount(a)
+    },
+    onError: (e) => setCursorStatus({ text: errorText(e), bad: true })
+  })
+  const testCursor = useMutation({
+    mutationFn: () => api.testCursor(),
+    onSuccess: (r) =>
+      setCursorStatus(
+        r.ok ? { text: t.account.cursorTestOk(r.user ?? '', r.models ?? 0) } : { text: t.account.testFail(codeText(r.error ?? '')), bad: true }
+      )
+  })
+  const demoCursor = useMutation({ mutationFn: (on: boolean) => api.setDemoWithCursor(on), onSuccess: onAccount })
+  const cur = acc.connections.cursor
   const secure = acc.connections.secureStorage
   const bb = acc.connections.bitbucket
 
@@ -143,6 +167,49 @@ function AccountForm({ acc }: { acc: AccountState }) {
         <div className="help" style={{ marginTop: -4, marginBottom: 12 }}>
           {t.account.cursorHelp}
         </div>
+        {cur.configured && (
+          <div className="conn-line">
+            <b>{cur.via ? t.account.cursorVia[cur.via] : t.account.cursorVia.key}</b>
+            {cur.email && <span>{cur.email}</span>}
+            {cur.expiresAt && <span className="quiet">{t.account.cursorExpires(longDate(cur.expiresAt))}</span>}
+          </div>
+        )}
+        <div className="row-actions" style={{ marginTop: 0 }}>
+          {login.isPending ? (
+            <>
+              <span className="waiting">{t.account.cursorLoginWaiting}</span>
+              <button type="button" className="btn ghost" onClick={() => void api.cursorLoginCancel()}>
+                {t.account.cursorCancel}
+              </button>
+            </>
+          ) : (
+            <button type="button" className={cur.configured ? 'btn' : 'btn primary'} disabled={!secure} onClick={() => login.mutate()}>
+              {t.account.cursorLogin}
+            </button>
+          )}
+          <button type="button" className="btn" disabled={!cur.configured || testCursor.isPending || login.isPending} onClick={() => testCursor.mutate()}>
+            {t.account.test}
+          </button>
+          {cur.configured && !login.isPending && (
+            <button type="button" className="btn ghost" onClick={() => clear.mutate('cursor')}>
+              {t.account.disconnect}
+            </button>
+          )}
+          <span className={`status${cursorStatus.bad ? ' bad' : ''}`} role="status">
+            {cursorStatus.text}
+          </span>
+        </div>
+        {login.isPending && loginUrl && (
+          <div className="help">
+            {t.account.cursorLoginLink}{' '}
+            <button type="button" className="linkish mono" onClick={() => void api.openExternal(loginUrl)}>
+              {loginUrl.replace(/^https:\/\//, '').slice(0, 48)}…
+            </button>
+          </div>
+        )}
+        <div className="help" style={{ marginTop: 18, marginBottom: 6 }}>
+          {t.account.cursorOr}
+        </div>
         <div className="grid2">
           <div className="field">
             <label htmlFor="ckey">{t.account.cursorKey}</label>
@@ -152,27 +219,37 @@ function AccountForm({ acc }: { acc: AccountState }) {
                 type="password"
                 value={cursorKey}
                 onChange={(e) => setCursorKey(e.target.value)}
-                placeholder={acc.connections.cursor.configured ? t.account.tokenSaved : ''}
+                placeholder={cur.configured ? t.account.tokenSaved : ''}
                 autoComplete="off"
                 disabled={!secure}
               />
             </div>
           </div>
-        </div>
-        <div className="row-actions">
-          <button type="button" className="btn primary" disabled={!secure || !cursorKey.trim() || saveCursor.isPending} onClick={() => saveCursor.mutate()}>
-            {t.account.save}
-          </button>
-          {acc.connections.cursor.configured && (
-            <button type="button" className="btn ghost" onClick={() => clear.mutate('cursor')}>
-              {t.account.disconnect}
+          <div className="field field-act">
+            <button type="button" className="btn" disabled={!secure || !cursorKey.trim() || saveCursor.isPending} onClick={() => saveCursor.mutate()}>
+              {t.account.save}
             </button>
-          )}
-          <span className="status" role="status">
-            {cursorStatus}
-          </span>
+          </div>
         </div>
+        {acc.demoMode && (
+          <div className="toggle-line" style={{ marginTop: 20 }}>
+            <Switch
+              on={acc.demoWithCursor}
+              label={t.account.demoWithCursor}
+              onChange={(v) => demoCursor.mutate(v)}
+              disabled={!cur.configured || demoCursor.isPending}
+            />
+            <div>
+              <b>{t.account.demoWithCursor}</b>
+              <div className="help">{t.account.demoWithCursorHelp}</div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )
+}
+
+function longDate(ms: number): string {
+  return new Date(ms).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
 }

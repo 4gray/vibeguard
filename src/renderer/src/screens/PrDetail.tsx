@@ -3,9 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
 import { t } from '../i18n'
-import { api, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
+import { api, codeText, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
+import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
-import { ago, duration, points, sha7, shortPath, thousands, usd } from '../lib/format'
+import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
 
@@ -38,6 +39,24 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   )
 }
 
+function OpenInCursor({ d }: { d: PrDetail }) {
+  const open = useMutation({ mutationFn: () => api.openInCursor(d.row.key) })
+  const noClone = !d.settings.localPath
+  const status = open.isPending ? t.detail.cursorOpening : open.error ? errorText(open.error) : open.data ? t.detail.cursorOpened(open.data.path) : ''
+  return (
+    <button
+      type="button"
+      className="btn"
+      disabled={noClone || open.isPending}
+      title={noClone ? t.detail.cursorNoClone : status || d.worktreePath}
+      onClick={() => open.mutate()}
+    >
+      {open.isPending ? t.detail.cursorOpening : t.detail.openInCursor}
+      {open.error && <span className="bad"> !</span>}
+    </button>
+  )
+}
+
 function Detail({ d, chatModel, setChatModel }: { d: PrDetail; chatModel: string; setChatModel: (m: string) => void }) {
   const demo = useAccount().data?.demoMode ?? true
   return (
@@ -48,9 +67,7 @@ function Detail({ d, chatModel, setChatModel }: { d: PrDetail; chatModel: string
           {d.pr.title}
         </h1>
         <div className="acts">
-          <button type="button" className="btn" disabled title={t.detail.cursorLater}>
-            {t.detail.openInCursor}
-          </button>
+          <OpenInCursor d={d} />
           <button
             type="button"
             className="btn"
@@ -168,7 +185,8 @@ function Verdict({ d }: { d: PrDetail }) {
         <div className="by">
           {a ? (
             <>
-              {t.detail.by} <b>{a.model}</b> {t.detail.byRules(a.rules.length)} · {t.detail.commit} <span className="mono">{sha7(a.commit)}</span> ·{' '}
+              {t.detail.by} <b>{a.model}</b>
+              {d.agentKind === 'fake' && <> ({t.detail.agentFake})</>} {t.detail.byRules(a.rules.length)} · {t.detail.commit} <span className="mono">{sha7(a.commit)}</span> ·{' '}
               {t.detail.tokens(thousands(a.tokens))} · {usd(a.costUsd)}
               {d.row.assessmentStale && <> · {t.detail.staleAssessment(sha7(a.commit))}</>} ·{' '}
             </>
@@ -180,11 +198,12 @@ function Verdict({ d }: { d: PrDetail }) {
             className="linkish"
             disabled={!d.agentAvailable || assess.isPending}
             title={d.agentAvailable ? undefined : t.errors.agentUnavailable}
-            onClick={() => assess.mutate([d.row.key])}
+            onClick={() => assess.mutate({ keys: [d.row.key], force: true })}
           >
             {assess.isPending ? t.detail.assessing : a ? t.detail.reassess : t.detail.assess}
           </button>
-          {assess.data?.errors.length ? <span className="bad"> · {assess.data.errors[0]}</span> : null}
+          {assess.data?.errors.length ? <span className="bad"> · {codeText(assess.data.errors[0]?.replace(/^.+#\d+: /, '') ?? '')}</span> : null}
+          {assess.error ? <span className="bad"> · {errorText(assess.error)}</span> : null}
         </div>
       </div>
     </div>
@@ -428,8 +447,13 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
   const qc = useQueryClient()
   const [text, setText] = useState('')
   const end = useRef<HTMLDivElement>(null)
+  const streamed = useLive((s) => s.chat[d.row.key] ?? '')
   const send = useMutation({
-    mutationFn: (msg: string) => api.sendChat(d.row.key, msg, model),
+    mutationFn: (msg: string) => {
+      clearChatStream(d.row.key)
+      return api.sendChat(d.row.key, msg, model)
+    },
+    onSettled: () => clearChatStream(d.row.key),
     onSuccess: () => {
       setText('')
       void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
@@ -439,11 +463,11 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
   // scroll only when the conversation grows, not on first open
   const seen = useRef(`${d.chat.length}|false`)
   useEffect(() => {
-    const now = `${d.chat.length}|${send.isPending}`
+    const now = `${d.chat.length}|${send.isPending}|${streamed.length >> 6}`
     if (seen.current === now) return
     seen.current = now
     end.current?.scrollIntoView({ block: 'end' })
-  }, [d.chat.length, send.isPending])
+  }, [d.chat.length, send.isPending, streamed.length])
 
   const submit = (msg: string) => {
     if (msg.trim() && !send.isPending && d.agentAvailable) send.mutate(msg.trim())
@@ -502,6 +526,11 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
               <div className="who2">
                 <b>{t.detail.agent}</b> · {model} · {t.detail.thinking}
               </div>
+              {streamed && (
+                <p>
+                  <Rich text={streamed} />
+                </p>
+              )}
             </div>
           </>
         )}
@@ -569,7 +598,7 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
       </div>
       {detail && (
         <div className="meter">
-          {t.rail.worktree} <span className="mono">{detail.worktreePath}</span>
+          {t.rail.worktree} <span className="mono path">{homeShort(detail.worktreePath) || '—'}</span>
           <br />
           {t.rail.head} <span className="mono">{sha7(detail.pr.headCommit)}</span>
         </div>

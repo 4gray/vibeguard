@@ -40,9 +40,15 @@ export class FakeAgentProvider implements AgentProvider {
 
   async chat(input: ChatInput): Promise<ChatReply> {
     await this.wait()
-    const failing = input.assessment?.rules.filter((r) => r.verdict === 'fail') ?? []
-    const text = failing.length
-      ? `Demo mode: the real agent answers once Cursor is connected. Per the latest assessment, the main issue is "${failing[0]?.title}".`
+    const flagged = input.assessment?.rules.filter((r) => r.verdict !== 'pass') ?? []
+    const text = flagged.length
+      ? [
+          'Demo mode: the real agent answers once Cursor is connected. From the latest assessment:',
+          '',
+          ...flagged.map((r) => `- **${r.verdict === 'fail' ? 'Fail' : 'Warn'}** ${r.title}${r.evidence ? `: \`${r.evidence.split(/\s{2,}/)[0]}\`` : ''}`),
+          '',
+          'Switch the composer to **Change** to have the agent fix it in a scratch copy.'
+        ].join('\n')
       : 'Demo mode: the real agent answers once Cursor is connected. The latest assessment found no broken rules.'
     return {
       message: { id: `fake-${++this.seq}-${Date.now()}`, role: 'agent', text, model: input.model, createdOn: new Date().toISOString() },

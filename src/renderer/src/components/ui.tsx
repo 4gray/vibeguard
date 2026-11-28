@@ -1,0 +1,141 @@
+import type { ReactNode } from 'react'
+import type { Gate, Readiness } from '@shared/types'
+import { t } from '../i18n'
+
+const PATHS = {
+  search: (
+    <>
+      <circle cx="7" cy="7" r="4.5" />
+      <path d="M10.5 10.5 14 14" />
+    </>
+  ),
+  check: <path d="M3 8.5 6.5 12 13 4.5" />,
+  cross: <path d="M4 4l8 8M12 4l-8 8" />,
+  ext: <path d="M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5" />,
+  refresh: (
+    <>
+      <path d="M13 3v3.5H9.5M3 13V9.5h3.5" />
+      <path d="M12.6 6.5A5 5 0 0 0 3.6 6M3.4 9.5a5 5 0 0 0 9 .5" />
+    </>
+  ),
+  chev: <path d="M5 6.5 8 9.5l3-3" />,
+  send: <path d="M3 8h10M9 4l4 4-4 4" />
+}
+
+export function Icon({ name, className }: { name: keyof typeof PATHS; className?: string }) {
+  return (
+    <svg className={`i${className ? ` ${className}` : ''}`} viewBox="0 0 16 16" aria-hidden="true">
+      {PATHS[name]}
+    </svg>
+  )
+}
+
+const GATE_CLASS: Record<Gate['state'], string> = { pass: '', fail: 'x', warn: 'w', pending: 'o' }
+
+/** Five ticks, filled = passed, in the fixed gate order. */
+export function GateTicks({ readiness }: { readiness: Readiness }) {
+  const title = readiness.gates.map((g) => `${t.gates.names[g.id]}: ${g.state}`).join(' · ')
+  return (
+    <span className="gates" title={title} aria-label={title}>
+      {readiness.gates.map((g) => (
+        <i key={g.id} className={GATE_CLASS[g.state]} />
+      ))}
+    </span>
+  )
+}
+
+export function gateClass(state: Gate['state']): string {
+  return GATE_CLASS[state]
+}
+
+/** Readiness summary as words, coloured only when it needs action. */
+export function readinessText(r: Readiness): { text: string; cls: string } {
+  const s = r.summary
+  if (s.kind === 'ready') return { text: t.readiness.ready, cls: '' }
+  if (s.kind === 'blockers') return { text: t.readiness.blockers(s.count), cls: 'bad' }
+  if (s.state === 'fail') return { text: t.readiness.fail[s.gate], cls: 'bad' }
+  return { text: t.readiness.pending[s.gate], cls: s.gate === 'review' ? '' : 'quiet' }
+}
+
+export function readinessShort(r: Readiness): { text: string; fail: boolean } {
+  const s = r.summary
+  if (s.kind === 'ready') return { text: t.readiness.short.ready, fail: false }
+  if (s.kind === 'blockers') return { text: t.readiness.short.blockers(s.count), fail: true }
+  if (s.state === 'fail') return { text: t.readiness.short.fail[s.gate], fail: true }
+  return { text: t.readiness.short.pending[s.gate], fail: false }
+}
+
+export function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      className={`sw${on ? '' : ' off'}`}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+    />
+  )
+}
+
+export function SelectField<T extends string>({
+  value,
+  options,
+  onChange,
+  label
+}: {
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (v: T) => void
+  label: string
+}) {
+  const current = options.find((o) => o.value === value)?.label ?? value
+  return (
+    <div className="input">
+      <span className="val">{current}</span>
+      <Icon name="chev" />
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+export function RailItem({
+  on,
+  onClick,
+  children,
+  count,
+  countFail,
+  className,
+  disabled,
+  title
+}: {
+  on?: boolean
+  onClick?: () => void
+  children: ReactNode
+  count?: ReactNode
+  countFail?: boolean
+  className?: string
+  disabled?: boolean
+  title?: string
+}) {
+  return (
+    <button
+      type="button"
+      className={`item${on ? ' on' : ''}${className ? ` ${className}` : ''}`}
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      aria-current={on ? 'page' : undefined}
+    >
+      <span>{on ? <b>{children}</b> : children}</span>
+      {count !== undefined && <span className={`c${countFail ? ' f' : ''}`}>{count}</span>}
+    </button>
+  )
+}

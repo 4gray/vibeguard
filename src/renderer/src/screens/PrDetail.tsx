@@ -1,0 +1,579 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { PrDetail, PrListResult } from '@shared/ipc'
+import type { Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
+import { t } from '../i18n'
+import { api, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
+import { go } from '../lib/route'
+import { ago, duration, points, sha7, shortPath, thousands, usd } from '../lib/format'
+import { Crumb, TitleBar } from '../components/TitleBar'
+import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
+
+export function PrDetailScreen({ prKey }: { prKey: string }) {
+  const q = usePr(prKey)
+  const list = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
+  const d = q.data
+  const [chatModel, setChatModel] = useState<string | null>(null)
+  const model = chatModel ?? d?.settings.chatModel ?? ''
+
+  return (
+    <div className="screen">
+      <TitleBar
+        center={
+          <Crumb
+            parts={[
+              { label: d?.pr.repo ?? '', onClick: () => d && go({ screen: 'list', filter: { kind: 'repo', repoId: d.row.repoId } }) },
+              { label: `#${d?.pr.id ?? ''}`, bold: true }
+            ]}
+          />
+        }
+        {...(d ? { models: { review: d.settings.reviewModel, chat: model } } : {})}
+      />
+      <DetailRail current={prKey} list={list.data} detail={d} />
+      <main className="main">
+        {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
+        {d && <Detail d={d} chatModel={model} setChatModel={setChatModel} />}
+      </main>
+    </div>
+  )
+}
+
+function Detail({ d, chatModel, setChatModel }: { d: PrDetail; chatModel: string; setChatModel: (m: string) => void }) {
+  const demo = useAccount().data?.demoMode ?? true
+  return (
+    <>
+      <div className="prhead">
+        <h1>
+          <span>#{d.pr.id}</span>
+          {d.pr.title}
+        </h1>
+        <div className="acts">
+          <button type="button" className="btn" disabled title={t.detail.cursorLater}>
+            {t.detail.openInCursor}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={demo}
+            title={demo ? t.detail.demoLink : d.pr.url}
+            onClick={() => void api.openExternal(d.pr.url)}
+          >
+            {t.detail.bitbucket}
+            <Icon name="ext" />
+          </button>
+        </div>
+        <div className="prmeta">
+          <span className="mono">
+            {d.pr.sourceBranch} → {d.pr.destinationBranch}
+          </span>
+          <span>
+            <b>
+              +{d.diff.linesAdded} −{d.diff.linesRemoved}
+            </b>
+            {t.detail.diffSummary(d.diff.files.length)}
+          </span>
+          <span>{t.detail.opened(ago(d.pr.createdOn))}</span>
+          {d.row.jiraKey && <span className="mono">{d.row.jiraKey}</span>}
+        </div>
+      </div>
+      {d.stackRail.length > 0 && (
+        <div className="stackrail">
+          {d.stackRail.map((s, i) => (
+            <span key={s.key ?? s.label} style={{ display: 'contents' }}>
+              {i > 0 && <span className="link" />}
+              {s.key && s.state !== 'current' ? (
+                <button type="button" className={`n${s.state === 'done' ? ' done' : ''}`} onClick={() => go({ screen: 'pr', key: s.key as string })}>
+                  <span className="d" />
+                  {s.label}
+                </button>
+              ) : (
+                <span className={`n${s.state === 'current' ? ' on' : ' done'}`}>
+                  <span className="d" />
+                  {s.label}
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
+      <Verdict d={d} />
+      <div className="cols">
+        <FactsColumn d={d} />
+        <RulesColumn d={d} />
+        <ChatColumn d={d} model={chatModel} setModel={setChatModel} />
+      </div>
+    </>
+  )
+}
+
+// ---------- verdict ----------
+
+function gateDetail(g: Gate): string {
+  const x = g.detail
+  switch (x.gate) {
+    case 'pipeline':
+      return x.status === 'failed' ? t.gates.pipeline.failed(x.failedStep?.split(':')[0]) : t.gates.pipeline[x.status]
+    case 'review':
+      return x.changesRequested ? t.gates.reviewChanges : t.gates.review(x.approved, x.required)
+    case 'bugbot': {
+      if (!x.reviewed) return t.gates.bugbotNotReviewed
+      if (x.blocking > 0 && x.worst) return t.gates.bugbotOpen(x.open[x.worst] ?? x.blocking, x.worst)
+      const total = Object.values(x.open).reduce((s, n) => s + (n ?? 0), 0)
+      return total && x.worst ? t.gates.bugbotOpen(total, x.worst) : t.gates.bugbotNone
+    }
+    case 'rules':
+      if (!x.assessed) return t.gates.rulesNone
+      if (x.stale) return t.gates.rulesStale
+      return t.gates.rulesCounts(x.fail, x.warn)
+    case 'merge':
+      return x.hasConflicts ? t.gates.mergeConflict(x.files.length) : t.gates.mergeOk
+  }
+}
+
+function headline(r: Readiness): string {
+  if (r.ready) return t.detail.verdictReady
+  if (r.blockers > 0) return t.detail.verdictBlocked(r.blockers)
+  return t.detail.verdictWaiting(readinessText(r).text)
+}
+
+function Verdict({ d }: { d: PrDetail }) {
+  const r = d.row.readiness
+  const risk = d.row.risk
+  const a = d.assessment
+  const assess = useAssess()
+  return (
+    <div className="verdict">
+      <div>
+        <h2>{headline(r)}</h2>
+        <p>{a?.summary ?? t.detail.noSummary}</p>
+        <div className="gl">
+          {r.gates.map((g) => (
+            <div key={g.id} className={gateClass(g.state)}>
+              <b>{t.gates.names[g.id]}</b>
+              {gateDetail(g)}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="riskline">
+          <span className={`lvl ${risk.level}`}>{t.risk.title(t.risk.levelLower[risk.level])}</span>
+          <span className="quiet">{t.risk.of100(risk.score)}</span>
+        </div>
+        <div className="factors">
+          {risk.factors.map((f, i) => (
+            <Factor key={i} f={f} />
+          ))}
+        </div>
+        <div className="by">
+          {a ? (
+            <>
+              {t.detail.by} <b>{a.model}</b> {t.detail.byRules(a.rules.length)} · {t.detail.commit} <span className="mono">{sha7(a.commit)}</span> ·{' '}
+              {t.detail.tokens(thousands(a.tokens))} · {usd(a.costUsd)}
+              {d.row.assessmentStale && <> · {t.detail.staleAssessment(sha7(a.commit))}</>} ·{' '}
+            </>
+          ) : (
+            <>{t.detail.notAssessed} · </>
+          )}
+          <button
+            type="button"
+            className="linkish"
+            disabled={!d.agentAvailable || assess.isPending}
+            title={d.agentAvailable ? undefined : t.errors.agentUnavailable}
+            onClick={() => assess.mutate([d.row.key])}
+          >
+            {assess.isPending ? t.detail.assessing : a ? t.detail.reassess : t.detail.assess}
+          </button>
+          {assess.data?.errors.length ? <span className="bad"> · {assess.data.errors[0]}</span> : null}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Files({ files, raw }: { files: string[]; raw?: boolean }) {
+  const shown = [...new Set(raw ? files : files.map(shortPath))].slice(0, 3)
+  return (
+    <>
+      {shown.map((f, i) => (
+        <span key={f}>
+          {i > 0 && ', '}
+          <span className="mono">{f}</span>
+        </span>
+      ))}
+      {files.length > 3 && ' …'}
+    </>
+  )
+}
+
+function Factor({ f }: { f: RiskFactor }) {
+  let text: ReactNode
+  switch (f.kind) {
+    case 'critical-path':
+      text = (
+        <>
+          {t.risk.criticalPath(f.label)}
+          <Files files={f.shown} raw />
+        </>
+      )
+      break
+    case 'bugbot':
+      text = t.risk.bugbot(f.severity)
+      break
+    case 'diff-size':
+      text = t.risk.diff[f.size] + t.risk.diffDetail(f.lines, f.files)
+      break
+    case 'stacked-above':
+      text = t.risk.stackedAbove(f.count)
+      break
+    case 'migrations':
+      text = (
+        <>
+          {t.risk.migrations}
+          <Files files={f.files} />
+        </>
+      )
+      break
+    case 'no-migrations':
+      text = t.risk.noMigrations
+      break
+    case 'agent':
+      text = f.text
+      break
+  }
+  return (
+    <>
+      <span>{points(f.points)}</span>
+      <span>{text}</span>
+    </>
+  )
+}
+
+// ---------- columns ----------
+
+function FactsColumn({ d }: { d: PrDetail }) {
+  const p = d.pipeline
+  const open = d.bugbotNotes.filter((n) => n.open)
+  const bugbotGate = d.row.readiness.gates[2]?.detail
+  return (
+    <div className="col">
+      <div className="block">
+        <h3>
+          {t.detail.pipeline}
+          {p && (
+            <small>
+              #{p.buildNumber}
+              {p.durationSec ? ` · ${duration(p.durationSec)}` : ''}
+            </small>
+          )}
+        </h3>
+        {!p && <p className="placeholder">{t.detail.pipelineNone}</p>}
+        {p?.steps.map((s) => (
+          <div key={s.name}>
+            <div className="line">
+              <span className={s.status === 'failed' ? 'bad' : 'k'}>{s.name}</span>
+              {s.status === 'failed' ? (
+                <span className="bad">{t.detail.stepFailed}</span>
+              ) : s.status === 'passed' ? (
+                <span className="quiet">{duration(s.durationSec)}</span>
+              ) : (
+                <span className="quiet">
+                  {s.status === 'running' ? t.detail.stepRunning : s.status === 'pending' ? t.detail.stepPending : t.detail.stepStopped}
+                </span>
+              )}
+            </div>
+            {s.failureExcerpt && <div className="log mono">{s.failureExcerpt}</div>}
+          </div>
+        ))}
+      </div>
+      <div className="block">
+        <h3>
+          {t.detail.review}
+          <small>{t.detail.needApprovals(d.mergeChecks.requiredApprovals)}</small>
+        </h3>
+        {!d.pr.reviewers.length && <p className="placeholder">{t.detail.noReviewers}</p>}
+        {d.pr.reviewers.map((r) => (
+          <div className="line" key={r.user.id}>
+            <span className="k">{r.user.displayName}</span>
+            {r.state === 'approved' ? (
+              <span className="okc">{t.detail.approved}</span>
+            ) : r.state === 'changes_requested' ? (
+              <span className="bad">{t.detail.changesRequested}</span>
+            ) : (
+              <span className="quiet">{t.detail.notLooked}</span>
+            )}
+          </div>
+        ))}
+        <div className="line">
+          <span className="k">{t.detail.openDiscussions}</span>
+          <span>{d.openDiscussions}</span>
+        </div>
+      </div>
+      <div className="block">
+        <h3>
+          {t.detail.bugbot}
+          {open.length > 0 && <small>{t.detail.notes(open.length)}</small>}
+        </h3>
+        {bugbotGate?.gate === 'bugbot' && !bugbotGate.reviewed && <p className="placeholder">{t.detail.bugbotWaiting}</p>}
+        {bugbotGate?.gate === 'bugbot' && bugbotGate.reviewed && !open.length && <p className="placeholder">{t.detail.bugbotClean}</p>}
+        {open.map((n) => {
+          const blocking = n.severity && d.settings.bugbotBlocking.includes(n.severity)
+          return (
+            <div className="note" key={n.commentId}>
+              <div className="where">
+                <span className="mono">{n.path ? `${shortPath(n.path)}${n.line ? `:${n.line}` : ''}` : '—'}</span>
+                <span className={blocking ? (n.severity === 'medium' ? 'warn' : 'bad') : 'quiet'}>{n.severity}</span>
+              </div>
+              <p>{n.title}</p>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+const VERDICT_ORDER: Record<RuleResult['verdict'], number> = { fail: 0, warn: 1, pass: 2 }
+
+function RulesColumn({ d }: { d: PrDetail }) {
+  const a = d.assessment
+  const [expanded, setExpanded] = useState(false)
+  if (!a) {
+    return (
+      <div className="col">
+        <div className="block">
+          <h3>{t.detail.rules}</h3>
+          <p className="placeholder">{t.detail.noAssessmentRules}</p>
+        </div>
+      </div>
+    )
+  }
+  const rules = [...a.rules].sort((x, y) => VERDICT_ORDER[x.verdict] - VERDICT_ORDER[y.verdict])
+  const count = (v: RuleResult['verdict']) => a.rules.filter((r) => r.verdict === v).length
+  const flagged = rules.filter((r) => r.verdict !== 'pass').length
+  const visible = expanded ? rules : rules.slice(0, flagged + 2)
+  const hidden = rules.length - visible.length
+  const met = a.acceptance.filter((c) => c.met).length
+  return (
+    <div className="col">
+      <div className="block">
+        <h3>
+          {t.detail.rules}
+          <small>{t.detail.rulesSummary(count('pass'), count('warn'), count('fail'))}</small>
+        </h3>
+        <table className="rules">
+          <tbody>
+            {visible.map((r, i) => (
+              <tr key={i}>
+                <td className={`v ${r.verdict === 'fail' ? 'bad' : r.verdict === 'warn' ? 'warn' : 'quiet'}`}>{t.detail.verdict[r.verdict]}</td>
+                <td>
+                  <b>{r.title}</b>
+                  <div className="src">{r.source}</div>
+                  {r.evidence && <div className="ev mono">{r.evidence}</div>}
+                </td>
+              </tr>
+            ))}
+            {(hidden > 0 || expanded) && (
+              <tr className="more">
+                <td />
+                <td>
+                  <button type="button" onClick={() => setExpanded(!expanded)}>
+                    {expanded ? t.detail.collapse : t.detail.morePassed(hidden)}
+                  </button>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="block">
+        <h3>
+          {t.detail.acceptance(a.jiraKey ?? d.row.jiraKey ?? undefined)}
+          {a.acceptance.length > 0 && <small>{t.detail.acceptanceCount(met, a.acceptance.length)}</small>}
+        </h3>
+        {!a.acceptance.length && <p className="placeholder">{t.detail.noAcceptance}</p>}
+        {a.acceptance.map((c, i) => (
+          <div className="ac" key={i}>
+            <Icon name={c.met ? 'check' : 'cross'} className={c.met ? 'okc' : 'bad'} />
+            <span>
+              {c.text}
+              {c.note && <span className="quiet"> — {c.note}</span>}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Renders `code` spans in agent text as mono. */
+function Rich({ text }: { text: string }) {
+  const parts = text.split(/(`[^`]+`)/g)
+  return (
+    <>
+      {parts.map((p, i) =>
+        p.startsWith('`') && p.endsWith('`') ? (
+          <span key={i} className="mono">
+            {p.slice(1, -1)}
+          </span>
+        ) : (
+          p
+        )
+      )}
+    </>
+  )
+}
+
+function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setModel: (m: string) => void }) {
+  const qc = useQueryClient()
+  const [text, setText] = useState('')
+  const end = useRef<HTMLDivElement>(null)
+  const send = useMutation({
+    mutationFn: (msg: string) => api.sendChat(d.row.key, msg, model),
+    onSuccess: () => {
+      setText('')
+      void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
+      void qc.invalidateQueries({ queryKey: ['prs'] })
+    }
+  })
+  // scroll only when the conversation grows, not on first open
+  const seen = useRef(`${d.chat.length}|false`)
+  useEffect(() => {
+    const now = `${d.chat.length}|${send.isPending}`
+    if (seen.current === now) return
+    seen.current = now
+    end.current?.scrollIntoView({ block: 'end' })
+  }, [d.chat.length, send.isPending])
+
+  const submit = (msg: string) => {
+    if (msg.trim() && !send.isPending && d.agentAvailable) send.mutate(msg.trim())
+  }
+  const models = d.models.length ? d.models : [model]
+
+  return (
+    <div className="col chat">
+      <div className="chathead">
+        <b>{t.detail.chatTitle(d.pr.id)}</b>
+        <span className="picker">
+          {model}
+          <Icon name="chev" />
+          <select aria-label={t.settings.chatModel} value={model} onChange={(e) => setModel(e.target.value)} disabled={!d.agentAvailable}>
+            {models.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </span>
+      </div>
+      <div className="msgs">
+        {!d.agentAvailable && <p className="placeholder">{t.detail.chatUnavailable}</p>}
+        {d.chat.map((m) =>
+          m.role === 'user' ? (
+            <div className="msg me" key={m.id}>
+              <p>{m.text}</p>
+            </div>
+          ) : (
+            <div className="msg" key={m.id}>
+              <div className="who2">
+                <b>{t.detail.agent}</b> · {m.model}
+              </div>
+              <p>
+                <Rich text={m.text} />
+              </p>
+              {m.offers && (
+                <div className="offer">
+                  {m.offers.map((o) => (
+                    <button key={o} type="button" disabled={send.isPending || !d.agentAvailable} onClick={() => submit(o)}>
+                      {o}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        )}
+        {send.isPending && (
+          <>
+            <div className="msg me">
+              <p>{send.variables}</p>
+            </div>
+            <div className="msg">
+              <div className="who2">
+                <b>{t.detail.agent}</b> · {model} · {t.detail.thinking}
+              </div>
+            </div>
+          </>
+        )}
+        {send.error && <p className="bad">{t.detail.chatError}: {errorText(send.error)}</p>}
+        <div ref={end} />
+      </div>
+      <div className="compose">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={t.detail.askPlaceholder}
+          aria-label={t.detail.askPlaceholder}
+          disabled={!d.agentAvailable}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              submit(text)
+            }
+          }}
+        />
+        <div className="b">
+          <span>{t.detail.readOnly}</span>
+          <button
+            type="button"
+            className="btn primary"
+            aria-label={t.detail.send}
+            disabled={!text.trim() || send.isPending || !d.agentAvailable}
+            onClick={() => submit(text)}
+          >
+            <Icon name="send" />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------- rail ----------
+
+function DetailRail({ current, list, detail }: { current: string; list: PrListResult | undefined; detail: PrDetail | undefined }) {
+  return (
+    <nav className="rail">
+      <div className="scroll">
+        <h6>{t.rail.myPrs}</h6>
+        {list?.mineOpen.map((p) => {
+          const s = readinessShort(p.readiness)
+          return (
+            <RailItem key={p.key} on={p.key === current} onClick={() => go({ screen: 'pr', key: p.key })} count={s.text} countFail={s.fail}>
+              {p.id} · {p.shortLabel}
+            </RailItem>
+          )
+        })}
+        {!!detail?.assessment?.context.length && <h6>{t.rail.prContext}</h6>}
+        {detail?.assessment?.context.map((c) => (
+          <RailItem
+            key={c.label}
+            {...(c.kind === 'epic' && detail.assessment?.epic
+              ? { onClick: () => go({ screen: 'list', filter: { kind: 'epic', key: detail.assessment?.epic?.key ?? '' } }) }
+              : {})}
+            {...(c.meta ? { count: c.meta } : {})}
+          >
+            {c.label}
+          </RailItem>
+        ))}
+      </div>
+      {detail && (
+        <div className="meter">
+          {t.rail.worktree} <span className="mono">{detail.worktreePath}</span>
+          <br />
+          {t.rail.head} <span className="mono">{sha7(detail.pr.headCommit)}</span>
+        </div>
+      )}
+    </nav>
+  )
+}

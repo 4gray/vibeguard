@@ -1,0 +1,21 @@
+import { useRoute } from './lib/route'
+import { PrListScreen } from './screens/PrList'
+import { PrDetailScreen } from './screens/PrDetail'
+import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
+import { AccountScreen } from './screens/Account'
+
+export function App() {
+  const route = useRoute()
+  switch (route.screen) {
+    case 'list':
+      return <PrListScreen key={JSON.stringify(route.filter)} filter={route.filter} />
+    case 'pr':
+      return <PrDetailScreen key={route.key} prKey={route.key} />
+    case 'settings':
+      return <RepoSettingsScreen repoId={route.repoId} />
+    case 'add-repo':
+      return <AddRepoScreen />
+    case 'account':
+      return <AccountScreen />
+  }
+}

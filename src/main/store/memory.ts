@@ -1,0 +1,50 @@
+import type { Assessment, ChatMessage, Usage } from '@shared/types'
+import type { Store } from './types'
+
+export class MemoryStore implements Store {
+  private json = new Map<string, string>()
+  private assessments = new Map<string, Assessment[]>()
+  private chats = new Map<string, ChatMessage[]>()
+  private usage = new Map<string, Usage>()
+  private secrets = new Map<string, Buffer>()
+
+  getJson<T>(key: string): T | undefined {
+    const v = this.json.get(key)
+    return v === undefined ? undefined : (JSON.parse(v) as T)
+  }
+  setJson(key: string, value: unknown): void {
+    this.json.set(key, JSON.stringify(value))
+  }
+  putAssessment(a: Assessment): void {
+    const list = this.assessments.get(a.prKey) ?? []
+    list.push(structuredClone(a))
+    this.assessments.set(a.prKey, list)
+  }
+  latestAssessment(prKey: string): Assessment | undefined {
+    const list = this.assessments.get(prKey)
+    return list?.length ? structuredClone(list[list.length - 1]) : undefined
+  }
+  getChat(prKey: string): ChatMessage[] {
+    return structuredClone(this.chats.get(prKey) ?? [])
+  }
+  appendChat(prKey: string, messages: ChatMessage[]): void {
+    this.chats.set(prKey, [...(this.chats.get(prKey) ?? []), ...structuredClone(messages)])
+  }
+  addUsage(date: string, tokens: number, usd: number): Usage {
+    const u = this.getUsage(date)
+    const next = { date, tokens: u.tokens + tokens, usd: Math.round((u.usd + usd) * 10_000) / 10_000 }
+    this.usage.set(date, next)
+    return next
+  }
+  getUsage(date: string): Usage {
+    return this.usage.get(date) ?? { date, tokens: 0, usd: 0 }
+  }
+  getSecret(name: string): Buffer | undefined {
+    return this.secrets.get(name)
+  }
+  setSecret(name: string, value: Buffer | null): void {
+    if (value) this.secrets.set(name, value)
+    else this.secrets.delete(name)
+  }
+  close(): void {}
+}

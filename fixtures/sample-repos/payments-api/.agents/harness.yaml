@@ -1,0 +1,3 @@
+models:
+  review: grok-4.20
+  chat: composer-2.5

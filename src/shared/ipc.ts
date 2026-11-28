@@ -6,6 +6,10 @@ import type {
   Assessment,
   BugbotNote,
   ChatMessage,
+  ChangeFile,
+  ChangeProposal,
+  ApplyTarget,
+  LineRef,
   DiffStat,
   MergeChecks,
   Pipeline,
@@ -104,6 +108,8 @@ export interface PrDetail {
   stackRail: StackRailItem[]
   worktreePath: string
   chat: ChatMessage[]
+  /** changes proposed in this PR's chat, by id */
+  changes: Record<string, ChangeProposal>
   models: string[]
   settings: RepoSettings
   agentAvailable: boolean
@@ -128,7 +134,23 @@ export interface VibeApi {
   getPr(key: string): Promise<PrDetail>
   /** force: re-run even when the head commit, rules and model are unchanged */
   assess(keys: string[], opts?: { force?: boolean }): Promise<{ assessed: string[]; cached: string[]; errors: string[] }>
-  sendChat(key: string, text: string, model: string): Promise<ChatMessage[]>
+  /** ref: the question is about these diff lines */
+  sendChat(key: string, text: string, model: string, ref?: LineRef): Promise<ChatMessage[]>
+  /** the agent edits a scratch copy of the PR head; `revises`: build on top of that change */
+  proposeChange(
+    key: string,
+    request: string,
+    model: string,
+    revises?: string,
+    ref?: LineRef
+  ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }>
+  getChange(key: string, id: string): Promise<ChangeProposal>
+  /** the PR's own diff by file; source 'none' when there is no local clone to diff */
+  getPrDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }>
+  applyTarget(key: string): Promise<ApplyTarget>
+  /** writes the selected files of the change into the local clone, uncommitted */
+  applyChange(key: string, id: string, files: string[]): Promise<ChangeProposal>
+  discardChange(key: string, id: string): Promise<ChangeProposal>
   listModels(): Promise<string[]>
 
   getRepos(): Promise<RepoSettings[]>
@@ -164,6 +186,12 @@ export const API_METHODS = [
   'getPr',
   'assess',
   'sendChat',
+  'proposeChange',
+  'getChange',
+  'getPrDiff',
+  'applyTarget',
+  'applyChange',
+  'discardChange',
   'listModels',
   'getRepos',
   'saveRepo',

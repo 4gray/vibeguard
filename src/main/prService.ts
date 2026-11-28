@@ -1,7 +1,11 @@
 import type { ListArgs, PrDetail, PrFilter, PrGroup, PrListResult, PrRow, StackRailItem } from '@shared/ipc'
 import type {
+  ApplyTarget,
   Assessment,
+  ChangeFile,
+  ChangeProposal,
   ChatMessage,
+  LineRef,
   PrRole,
   PrState,
   PullRequest,
@@ -13,6 +17,8 @@ import type {
 } from '@shared/types'
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
 import { commonBranchPrefix } from '@shared/domain/stack'
+import { parseUnifiedDiff } from '@shared/domain/diff'
+import { DEMO_PR_DIFFS } from './demo/prDiffs'
 import type { BitbucketProvider, RepoRef } from './providers/bitbucket/types'
 import type { AgentProvider } from './providers/agent/types'
 import type { GitProvider } from './providers/git/types'
@@ -41,6 +47,10 @@ export interface WorkspaceProvider {
   diff(pr: PullRequest, ws: Workspace): Promise<string | null>
   pathFor(pr: PullRequest): string
   isGitRepo(dir: string): Promise<boolean>
+  sandbox(pr: PullRequest, localPath: string, patch?: string): Promise<string>
+  sandboxDiff(path: string): Promise<string>
+  checkout(localPath: string): Promise<{ git: boolean; branch: string | null; dirty: string[] }>
+  applyToCheckout(localPath: string, patch: string, files: string[]): Promise<void>
 }
 
 export interface AssessResult {
@@ -352,6 +362,11 @@ export class PrService {
     ).length
 
     const chat = this.d.snapshots.getChat(key)
+    const changes: Record<string, ChangeProposal> = {}
+    for (const m of chat) {
+      const c = m.changeId ? this.change(m.changeId) : undefined
+      if (c) changes[c.id] = c
+    }
 
     return {
       row,
@@ -365,6 +380,7 @@ export class PrService {
       stackRail,
       worktreePath: await this.agentFolder(pr, settings),
       chat,
+      changes,
       models: await this.d.agent.listModels().catch(() => []),
       settings,
       agentAvailable: this.d.agent.kind !== 'unavailable',
@@ -498,17 +514,23 @@ export class PrService {
     while (this.autoRunning) await new Promise((r) => setTimeout(r, 5))
   }
 
-  async sendChat(key: string, text: string, model: string): Promise<ChatMessage[]> {
+  async sendChat(key: string, text: string, model: string, ref?: LineRef): Promise<ChatMessage[]> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
     const history = this.d.snapshots.getChat(key)
-    const userMsg: ChatMessage = { id: `u-${this.now()}`, role: 'user', text, createdOn: new Date(this.now()).toISOString() }
+    const userMsg: ChatMessage = {
+      id: `u-${this.now()}`,
+      role: 'user',
+      text,
+      createdOn: new Date(this.now()).toISOString(),
+      ...(ref ? { ref } : {})
+    }
     const { cwd } = await this.workspace(pr, settings)
     const reply = await this.d.agent.chat({
       pr,
       assessment: this.assessment(key),
       history,
-      message: text,
+      message: withRef(text, ref, ref?.changeId ? this.change(ref.changeId) : undefined),
       model,
       cwd,
       onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
@@ -517,6 +539,169 @@ export class PrService {
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
     return this.d.snapshots.getChat(key)
   }
+
+  // ---------- the PR's own diff ----------
+
+  /**
+   * The PR diff by file, from the local clone (PR worktree against the destination branch).
+   * Demo fixtures are plain folders: a recorded diff stands in where there is one.
+   */
+  async prDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }> {
+    const pr = await this.findPr(key)
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const ws = this.d.workspaces
+    if (ws && settings.localPath && (await ws.isGitRepo(settings.localPath))) {
+      const w = await ws.ensure(pr, settings.localPath)
+      const patch = await ws.diff(pr, w)
+      return { files: patch ? parseUnifiedDiff(patch) : [], source: 'git' }
+    }
+    const recorded = DEMO_PR_DIFFS[`${pr.repo}#${pr.id}`]
+    if (recorded) return { files: parseUnifiedDiff(recorded), source: 'demo' }
+    return { files: [], source: 'none' }
+  }
+
+  // ---------- proposed changes ----------
+
+  private change(id: string): ChangeProposal | undefined {
+    return this.d.snapshots.getJson<ChangeProposal>(`change:${id}`)
+  }
+
+  private saveChange(c: ChangeProposal): ChangeProposal {
+    this.d.snapshots.setJson(`change:${c.id}`, c)
+    return c
+  }
+
+  async getChange(key: string, id: string): Promise<ChangeProposal> {
+    const c = this.change(id)
+    if (!c || c.prKey !== key) throw new AgentError('change-not-found')
+    return c
+  }
+
+  /**
+   * The agent edits a scratch copy of the PR head (never the user's files) and the diff it
+   * leaves becomes a proposal in the chat. `revises`: an "ask for changes" round that starts
+   * from that change and replaces it.
+   */
+  async proposeChange(
+    key: string,
+    request: string,
+    model: string,
+    revises?: string,
+    ref?: LineRef
+  ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
+    const pr = await this.findPr(key)
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    if (!this.d.workspaces) throw new AgentError('no-local-clone')
+    if (this.d.snapshots.getUsage(today(this.now())).usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
+    const base = revises ? await this.getChange(key, revises) : undefined
+    if (base && base.state !== 'ready') throw new AgentError('change-closed')
+
+    const history = this.d.snapshots.getChat(key)
+    const userMsg: ChatMessage = {
+      id: `u-${this.now()}`,
+      role: 'user',
+      text: request,
+      createdOn: new Date(this.now()).toISOString(),
+      ...(ref ? { ref } : {})
+    }
+    const cwd = await this.d.workspaces.sandbox(pr, settings.localPath, base?.patch)
+    const id = `ch-${this.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+    const reply = await this.d.agent.propose({
+      id,
+      pr,
+      assessment: this.assessment(key),
+      history,
+      request: withRef(request, ref, base),
+      model,
+      cwd,
+      ...(base ? { revises: { id: base.id, request: base.request, summary: base.summary } } : {}),
+      onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
+    })
+    this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    const patch = await this.d.workspaces.sandboxDiff(cwd)
+    const files = parseUnifiedDiff(patch)
+    const createdOn = new Date(this.now()).toISOString()
+
+    let change: ChangeProposal | null = null
+    const agentMsg: ChatMessage = { id: `a-${id}`, role: 'agent', text: reply.summary, model, createdOn }
+    if (files.length) {
+      change = this.saveChange({
+        id,
+        prKey: key,
+        revision: (base?.revision ?? 0) + 1,
+        ...(base ? { revises: base.id } : {}),
+        request,
+        summary: reply.summary,
+        model,
+        baseCommit: pr.headCommit,
+        createdOn,
+        files,
+        patch,
+        state: 'ready',
+        tokens: reply.tokens,
+        costUsd: reply.costUsd
+      })
+      agentMsg.changeId = id
+      if (base) this.saveChange({ ...base, state: 'superseded' })
+    } else if (!agentMsg.text) {
+      agentMsg.text = '—'
+    }
+    this.d.snapshots.appendChat(key, [userMsg, agentMsg])
+    return { chat: this.d.snapshots.getChat(key), change }
+  }
+
+  /** The local clone "Apply" writes into, as it is right now. */
+  async applyTarget(key: string): Promise<ApplyTarget> {
+    const pr = await this.findPr(key)
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const path = settings.localPath || null
+    if (!path || !this.d.workspaces) return { path, git: false, branch: null, onPrBranch: false, dirty: [] }
+    const c = await this.d.workspaces.checkout(path)
+    const onPrBranch = !!c.branch && (c.branch === pr.sourceBranch || c.branch.startsWith('gitbutler/'))
+    return { path, ...c, onPrBranch }
+  }
+
+  /**
+   * Writes the selected files of a change into the user's checkout as uncommitted edits.
+   * The checkout must be on the PR branch (or a GitButler workspace). A plain folder (demo
+   * fixtures) is never written to: the change is only marked as applied.
+   */
+  async applyChange(key: string, id: string, files: string[]): Promise<ChangeProposal> {
+    const c = await this.getChange(key, id)
+    if (c.state !== 'ready') throw new AgentError('change-closed')
+    const all = c.files.map((f) => f.path)
+    const picked = files.length ? all.filter((p) => files.includes(p)) : all
+    if (!picked.length) throw new AgentError('change-empty')
+    const target = await this.applyTarget(key)
+    const on = new Date(this.now()).toISOString()
+    if (!target.git || !target.path) {
+      return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: null, path: target.path, demo: true } })
+    }
+    if (!target.onPrBranch) throw new AgentError('apply-wrong-branch', target.branch ?? '')
+    const include =
+      picked.length === all.length
+        ? []
+        : c.files.filter((f) => picked.includes(f.path)).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
+    await (this.d.workspaces as WorkspaceProvider).applyToCheckout(target.path, c.patch, include)
+    return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+  }
+
+  async discardChange(key: string, id: string): Promise<ChangeProposal> {
+    const c = await this.getChange(key, id)
+    if (c.state !== 'ready') return c
+    return this.saveChange({ ...c, state: 'discarded' })
+  }
+}
+
+/** Puts the selected diff lines in front of the user's words, so the agent knows exactly what they point at. */
+export function withRef(text: string, ref: LineRef | undefined, change?: ChangeProposal): string {
+  if (!ref) return text
+  const where = ref.from === ref.to ? `line ${ref.from}` : `lines ${ref.from}-${ref.to}`
+  const of = ref.changeId
+    ? `of the change you proposed${change ? ` for "${change.request.slice(0, 120)}"` : ''} (not applied yet; the PR files do not contain it)`
+    : 'of the PR diff'
+  const side = ref.side === 'old' ? ' (old file, removed lines)' : ''
+  return [`About \`${ref.path}\` ${where}${side} ${of}:`, '```diff', ref.snippet.slice(0, 6000), '```', '', text].join('\n')
 }
 
 export function parseKey(key: string): { repoId: string; id: number } {

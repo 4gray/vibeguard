@@ -61,7 +61,7 @@ export function defaultRepoSettings(workspace: string, slug: string, localPath: 
       { level: 'skills', source: '.agents/skills/ · .cursor/skills/', enabled: false }
     ],
     bugbotAuthor: 'cursor-bugbot',
-    bugbotBlocking: ['critical', 'high', 'medium'],
+    bugbotBlocking: ['high', 'medium'],
     jiraKeyPattern: '[A-Z][A-Z0-9]+-\\d+',
     criticalPaths: [],
     migrationGlobs: ['migrations/**', '**/migrations/**'],

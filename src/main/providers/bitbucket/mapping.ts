@@ -133,6 +133,8 @@ export function requiredApprovals(restrictions: readonly RawBranchRestriction[],
 export function extractFailureExcerpt(log: string, maxLines = 4): string | undefined {
   const lines = log
     .split('\n')
+    // strip ANSI colour codes from CI logs
+    // eslint-disable-next-line no-control-regex
     .map((l) => l.replace(/\x1b\[[0-9;]*m/g, '').trimEnd())
     .filter((l) => l.trim())
   const idx = lines.findIndex((l) => /(✕|×|FAIL\b|AssertionError|Error:|expected\b)/i.test(l))

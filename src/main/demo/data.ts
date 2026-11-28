@@ -41,13 +41,13 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
     evalTrigger: 'commit-no-draft' as const,
     dailyBudgetUsd: 2,
     bugbotAuthor: 'cursor-bugbot',
-    bugbotBlocking: ['critical' as const, 'high' as const, 'medium' as const],
+    bugbotBlocking: ['high' as const, 'medium' as const],
     migrationGlobs: ['migrations/**', '**/migrations/**'],
     plansGlob: 'plans/*.md'
   }
-  const layers = (company: string, team: string) => [
-    { level: 'company' as const, source: company, enabled: true },
-    { level: 'team' as const, source: team, enabled: true },
+  const layers = (company: string, team: string, teamRef: string) => [
+    { level: 'company' as const, source: company, ref: 'ENG/label:adr', enabled: true },
+    { level: 'team' as const, source: team, ref: teamRef, enabled: true },
     { level: 'repo' as const, source: '.cursor/rules/*.mdc · AGENTS.md · .agents/', enabled: true },
     { level: 'skills' as const, source: '.agents/skills/ · .cursor/skills/', enabled: false }
   ]
@@ -58,11 +58,12 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       workspace: WORKSPACE,
       slug: 'payments-api',
       localPath: `${fixturesDir}/payments-api`,
-      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence PAY · Payments guidelines'),
+      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence PAY · Payments guidelines', 'PAY/Payments guidelines'),
       jiraKeyPattern: 'PAY-\\d+',
       criticalPaths: [
         { glob: 'src/refunds/*.service.ts', label: 'платёжное ядро' },
-        { glob: 'src/payments/locks/**', label: 'платёжное ядро' }
+        { glob: 'src/payments/locks/**', label: 'платёжное ядро' },
+        { glob: 'pnpm-lock.yaml', label: 'зависимости' }
       ]
     },
     {
@@ -71,9 +72,12 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       workspace: WORKSPACE,
       slug: 'web-checkout',
       localPath: `${fixturesDir}/web-checkout`,
-      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence WEB · Frontend guidelines'),
+      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence WEB · Frontend guidelines', 'WEB/Frontend guidelines'),
       jiraKeyPattern: 'WEB-\\d+',
-      criticalPaths: [{ glob: 'src/checkout/payment/**', label: 'оплату' }]
+      criticalPaths: [
+        { glob: 'src/checkout/payment/**', label: 'оплату' },
+        { glob: 'src/lib/money.ts', label: 'денежную логику' }
+      ]
     },
     {
       ...base,
@@ -81,7 +85,7 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       workspace: WORKSPACE,
       slug: 'shared-ui',
       localPath: `${fixturesDir}/shared-ui`,
-      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence UI · Design system'),
+      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence UI · Design system', 'UI/Design system'),
       jiraKeyPattern: 'UI-\\d+',
       criticalPaths: []
     }
@@ -420,7 +424,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
       description: 'WEB-884',
       source: 'feat/lazy-widgets',
       destination: 'main',
-      updatedMin: 22 * 60,
+      updatedMin: 26 * 60,
       reviewers: [rv(LENA, 'approved'), rv(ANNA, 'none')]
     },
     (pr) => ({

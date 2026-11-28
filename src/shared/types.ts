@@ -204,7 +204,7 @@ export interface Readiness {
 export type RiskLevel = 'low' | 'medium' | 'high'
 
 export type RiskFactor =
-  | { kind: 'critical-path'; points: number; label: string; files: string[] }
+  | { kind: 'critical-path'; points: number; label: string; files: string[]; shown: string[] }
   | { kind: 'bugbot'; points: number; severity: Severity }
   | { kind: 'diff-size'; points: number; lines: number; files: number; size: 'small' | 'medium' | 'large' | 'huge' }
   | { kind: 'stacked-above'; points: number; count: number }
@@ -235,6 +235,8 @@ export type EvalTrigger = 'commit-no-draft' | 'commit' | 'manual'
 export interface RuleLayer {
   level: 'company' | 'team' | 'repo' | 'skills'
   source: string
+  /** short reference written to harness.yaml, e.g. "ENG/label:adr" */
+  ref?: string
   enabled: boolean
 }
 

@@ -82,7 +82,7 @@ export const CANNED_ASSESSMENTS: Record<string, Canned> = {
     rules: [pass('Не добавлять зависимости без ADR', 'AGENTS.md'), pass('Логи без персональных данных', '.cursor/rules/logging.mdc')],
     jiraKey: 'PAY-1188',
     acceptance: [{ text: 'Пул соединений работает на pg 9.1', met: true }],
-    riskFactors: [{ points: 8, text: 'Мажорное обновление драйвера БД' }],
+    riskFactors: [{ points: 16, text: 'Мажорное обновление драйвера БД: меняется работа пула соединений' }],
     context: [{ label: 'PAY-1188', meta: 'In Progress', kind: 'jira' }],
     tokens: 19_000,
     costUsd: 0.01

@@ -5,6 +5,7 @@ import { PrDetailScreen } from './screens/PrDetail'
 import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
 import { AccountScreen } from './screens/Account'
 import { BudgetScreen } from './screens/Budget'
+import { ChangeScreen } from './screens/Change'
 
 export function App() {
   const route = useRoute()
@@ -14,6 +15,8 @@ export function App() {
       return <PrListScreen key={JSON.stringify(route.filter)} filter={route.filter} />
     case 'pr':
       return <PrDetailScreen key={route.key} prKey={route.key} />
+    case 'change':
+      return <ChangeScreen key={route.id} prKey={route.key} id={route.id} />
     case 'settings':
       return <RepoSettingsScreen repoId={route.repoId} />
     case 'add-repo':

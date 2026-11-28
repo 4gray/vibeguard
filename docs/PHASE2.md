@@ -45,11 +45,11 @@ Phase 1 built the deterministic harness (facts, readiness, risk, rules loader) w
 2. Connections → **Sign in with Cursor** (or paste a Teams key) → **Test**: expect your name and the model count.
 3. Keep demo mode, switch on **Assess demo PRs with real Cursor**, open #414, **reassess**. Expect 9 rule verdicts from grok-4.20 and a cost in the verdict line. Ask something in the chat.
 4. Turn demo mode off, connect Bitbucket, add a real repo with its local clone path. Check that a worktree appears in `~/.vibeguard/wt/` and that auto-assess picks up new commits.
-5. Note anything off in the Bitbucket mapping against live responses (phase 1 only saw recorded JSON) and in the SDK behaviour: whether assistant stream messages are deltas or whole messages, the real model ids for Grok, `getUsage().cost` on a Teams plan.
+5. On a real PR switch the chat to **Change**, ask for a small fix and check that the edits land only in `~/.vibeguard/wt/…-edit` (the SDK's edit tool is meant to stay inside `cwd`), then apply it to the clone on the PR branch.
+6. Note anything off in the Bitbucket mapping against live responses (phase 1 only saw recorded JSON) and in the SDK behaviour: whether assistant stream messages are deltas or whole messages, the real model ids for Grok, `getUsage().cost` on a Teams plan.
 
 ## Not in phase 2 (next)
 - Jira and Confluence (acceptance criteria, company/team rule layers, ADRs), probably via the Atlassian MCP server passed to the agent as `mcpServers`.
-- Agent edits from chat ("edits after confirmation"): needs a write-tools agent and a diff review step.
 - Auto-update.
 - The "Company rules" settings page.
 
@@ -58,3 +58,4 @@ Phase 1 built the deterministic harness (facts, readiness, risk, rules loader) w
 - **Release workflow**: Actions → Release → Run workflow (optional version). Runs typecheck, lint and tests on macOS, builds both DMGs and attaches them to a **draft** GitHub release, signed and notarized when the Apple secrets are set ([RELEASING.md](RELEASING.md)). CI runs the checks on every PR.
 - **English UI by default** with a language switch (Settings → Connections). The agent writes assessments and chat answers in the UI language; prompts are English. Demo data and fixtures are in English.
 - **Models and budget** screen: the Cursor model catalog with which repo uses which model, spend per day for 14 days, and per-repo daily limits.
+- **Changes from the chat**: Ask / Change modes in the composer and "Make this change" under the latest answer. A single agent per change with tools `read, grep, glob, ls, edit, delete` (no shell) works in a scratch copy of the PR head (`WorktreeManager.sandbox`: a second worktree, or a throwaway repo for a plain folder). The diff (`git diff --binary` after `git add -A`) is parsed by `domain/diff.ts` into files, hunks and numbered lines, stored as a `ChangeProposal` and shown as a card in the chat and on a review screen (`#/pr/<key>/change/<id>`: file list with checkboxes, unified diff with word highlights, apply band, "Ask for changes"). A revision resets the copy, applies the earlier patch and continues the same agent. Apply runs `git apply --check` then `git apply` on the selected files in the local clone, only on the PR branch or a GitButler workspace; nothing is staged or committed.

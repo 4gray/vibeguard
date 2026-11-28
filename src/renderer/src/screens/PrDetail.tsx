@@ -9,6 +9,8 @@ import { go } from '../lib/route'
 import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
+import { ChangeCard } from './Change'
+import { Rich } from '../components/Rich'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
@@ -425,29 +427,17 @@ function RulesColumn({ d }: { d: PrDetail }) {
   )
 }
 
-/** Renders `code` spans in agent text as mono. */
-function Rich({ text }: { text: string }) {
-  const parts = text.split(/(`[^`]+`)/g)
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.startsWith('`') && p.endsWith('`') ? (
-          <span key={i} className="mono">
-            {p.slice(1, -1)}
-          </span>
-        ) : (
-          p
-        )
-      )}
-    </>
-  )
-}
-
 function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setModel: (m: string) => void }) {
   const qc = useQueryClient()
   const [text, setText] = useState('')
+  const [mode, setMode] = useState<'ask' | 'change'>('ask')
   const end = useRef<HTMLDivElement>(null)
   const streamed = useLive((s) => s.chat[d.row.key] ?? '')
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
+    void qc.invalidateQueries({ queryKey: ['prs'] })
+    void qc.invalidateQueries({ queryKey: ['usage'] })
+  }
   const send = useMutation({
     mutationFn: (msg: string) => {
       clearChatStream(d.row.key)
@@ -456,23 +446,42 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
     onSettled: () => clearChatStream(d.row.key),
     onSuccess: () => {
       setText('')
-      void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
-      void qc.invalidateQueries({ queryKey: ['prs'] })
+      refresh()
     }
   })
+  const propose = useMutation({
+    mutationFn: (msg: string) => {
+      clearChatStream(d.row.key)
+      return api.proposeChange(d.row.key, msg, model)
+    },
+    onSettled: () => clearChatStream(d.row.key),
+    onSuccess: () => {
+      setText('')
+      refresh()
+    }
+  })
+  const busy = send.isPending || propose.isPending
+  const pendingText = send.isPending ? send.variables : propose.isPending ? propose.variables : undefined
+  const error = send.error ?? propose.error
   // scroll only when the conversation grows, not on first open
   const seen = useRef(`${d.chat.length}|false`)
   useEffect(() => {
-    const now = `${d.chat.length}|${send.isPending}|${streamed.length >> 6}`
+    const now = `${d.chat.length}|${busy}|${streamed.length >> 6}`
     if (seen.current === now) return
     seen.current = now
     end.current?.scrollIntoView({ block: 'end' })
-  }, [d.chat.length, send.isPending, streamed.length])
+  }, [d.chat.length, busy, streamed.length])
 
-  const submit = (msg: string) => {
-    if (msg.trim() && !send.isPending && d.agentAvailable) send.mutate(msg.trim())
+  const submit = (msg: string, as: 'ask' | 'change' = mode) => {
+    if (!msg.trim() || busy || !d.agentAvailable) return
+    send.reset()
+    propose.reset()
+    if (as === 'change') propose.mutate(msg.trim())
+    else send.mutate(msg.trim())
   }
   const models = d.models.length ? d.models : [model]
+  // "Make this change" only under the latest answer, so it reads as a reply to it
+  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent')?.id
 
   return (
     <div className="col chat">
@@ -492,23 +501,35 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
       </div>
       <div className="msgs">
         {!d.agentAvailable && <p className="placeholder">{t.detail.chatUnavailable}</p>}
-        {d.chat.map((m) =>
-          m.role === 'user' ? (
-            <div className="msg me" key={m.id}>
-              <p>{m.text}</p>
-            </div>
-          ) : (
+        {d.chat.map((m) => {
+          if (m.role === 'user') {
+            return (
+              <div className="msg me" key={m.id}>
+                <p>{m.text}</p>
+              </div>
+            )
+          }
+          const change = m.changeId ? d.changes[m.changeId] : undefined
+          const showMake = d.agentAvailable && m.id === lastAgent && !m.id.startsWith('a-')
+          return (
             <div className="msg" key={m.id}>
               <div className="who2">
                 <b>{t.detail.agent}</b> · {m.model}
+                {change && <> · {t.change.label(change.revision)}</>}
               </div>
               <p>
                 <Rich text={m.text} />
               </p>
-              {m.offers && (
+              {change && <ChangeCard change={change} head={d.pr.headCommit} />}
+              {!change && (!!m.offers?.length || showMake) && (
                 <div className="offer">
-                  {m.offers.map((o) => (
-                    <button key={o} type="button" disabled={send.isPending || !d.agentAvailable} onClick={() => submit(o)}>
+                  {showMake && (
+                    <button type="button" className="make" disabled={busy} onClick={() => submit(t.change.makeThisRequest, 'change')}>
+                      {t.change.makeThis}
+                    </button>
+                  )}
+                  {m.offers?.map((o) => (
+                    <button key={o} type="button" disabled={busy || !d.agentAvailable} onClick={() => submit(o, 'ask')}>
                       {o}
                     </button>
                   ))}
@@ -516,33 +537,38 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
               )}
             </div>
           )
-        )}
-        {send.isPending && (
+        })}
+        {pendingText !== undefined && (
           <>
             <div className="msg me">
-              <p>{send.variables}</p>
+              <p>{pendingText}</p>
             </div>
             <div className="msg">
               <div className="who2">
-                <b>{t.detail.agent}</b> · {model} · {t.detail.thinking}
+                <b>{t.detail.agent}</b> · {model} · {propose.isPending ? t.change.making : t.detail.thinking}
               </div>
               {streamed && (
                 <p>
                   <Rich text={streamed} />
                 </p>
               )}
+              {propose.isPending && <div className="working" aria-hidden="true" />}
             </div>
           </>
         )}
-        {send.error && <p className="bad">{t.detail.chatError}: {errorText(send.error)}</p>}
+        {error && (
+          <p className="bad">
+            {t.detail.chatError}: {errorText(error)}
+          </p>
+        )}
         <div ref={end} />
       </div>
-      <div className="compose">
+      <div className={`compose${mode === 'change' ? ' changing' : ''}`}>
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={t.detail.askPlaceholder}
-          aria-label={t.detail.askPlaceholder}
+          placeholder={mode === 'change' ? t.change.changePlaceholder : t.detail.askPlaceholder}
+          aria-label={mode === 'change' ? t.change.changePlaceholder : t.detail.askPlaceholder}
           disabled={!d.agentAvailable}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -552,12 +578,29 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
           }}
         />
         <div className="b">
-          <span>{t.detail.readOnly}</span>
+          <span className="modes">
+            <span className="seg" role="radiogroup" aria-label={t.change.modeChange}>
+              {(['ask', 'change'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === k}
+                  className={mode === k ? 'on' : ''}
+                  disabled={!d.agentAvailable}
+                  onClick={() => setMode(k)}
+                >
+                  {k === 'ask' ? t.change.modeAsk : t.change.modeChange}
+                </button>
+              ))}
+            </span>
+            <span className="hint">{mode === 'change' ? t.change.composeHint : t.detail.readOnly}</span>
+          </span>
           <button
             type="button"
             className="btn primary"
             aria-label={t.detail.send}
-            disabled={!text.trim() || send.isPending || !d.agentAvailable}
+            disabled={!text.trim() || busy || !d.agentAvailable}
             onClick={() => submit(text)}
           >
             <Icon name="send" />

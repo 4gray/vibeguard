@@ -17,6 +17,11 @@
   --warn: #8a5a00;
   --warn-wash: #f5ecd6;
   --ok: #2f6b3a;
+  /* diffs: the only place green appears in bulk, kept pale so the code stays the subject */
+  --add-wash: #e8f0e4;
+  --add-mark: #c8dfc0;
+  --del-wash: #f8e7e3;
+  --del-mark: #efc8c0;
   --radius: 6px;
   --mono: 'Geist Mono', ui-monospace, monospace;
 }
@@ -295,3 +300,101 @@ table.layers td.r, table.layers th.r { text-align: right; padding-right: 0; }
 .budget td .mono { font-weight: 400; }
 .layers tr.total td { border-bottom: none; color: var(--ink-2); }
 .layers .input.narrow { width: 110px; margin-left: auto; }
+
+/* ---------- chat: ask / change ---------- */
+.compose .b .modes { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.compose .b .seg { margin-left: -4px; }
+.compose .b .seg button { padding: 2px 8px; font-size: 12px; }
+.compose .b .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose.changing { border-color: var(--sel); box-shadow: 0 0 0 3px var(--sel-wash); }
+.offer button.make { color: var(--sel); border-color: color-mix(in srgb, var(--sel) 45%, var(--rule-strong)); }
+.offer button.make:hover:not(:disabled) { color: var(--sel); border-color: var(--sel); }
+.working { height: 2px; margin-top: 8px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--sel) 50%, transparent) 0 0 / 40% 100% no-repeat, var(--rule); animation: vg-work 1.4s ease-in-out infinite; }
+@keyframes vg-work { from { background-position: -40% 0, 0 0; } to { background-position: 140% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .working { animation: none; } }
+
+/* change card in the chat */
+.cc { margin-top: 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
+.cc.closed { background: none; box-shadow: none; }
+.cc-head { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; }
+.cc-head b { font-weight: 600; }
+.cc-head .go { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; color: var(--ink-3); font-size: 12px; }
+.cc-head:hover .go { color: var(--sel); }
+svg.i.right { transform: rotate(-90deg); }
+.cc ul { list-style: none; margin: 0; padding: 4px 0; }
+.cc li button { width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 3px 10px; border: 0; background: none; text-align: left; color: var(--ink); }
+.cc li button:hover { background: var(--paper); }
+.cc .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.cc .name .dir, .df .path .dir, .cf .dir { color: var(--ink-3); }
+.cc-foot { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-top: 1px solid var(--rule); }
+.cc.closed .cc-foot { padding: 7px 10px; }
+.cc-foot .warn-note { margin-left: auto; color: var(--warn); font-size: 12px; font-family: var(--mono); }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.counts { display: inline-flex; gap: 6px; font-family: var(--mono); font-size: 12px; flex: none; }
+.adds { color: var(--ok); }
+.dels { color: var(--fail); }
+.fs { flex: none; font-family: var(--mono); font-size: 11px; width: 12px; color: var(--ink-3); }
+.fs.added { color: var(--ok); }
+.fs.deleted { color: var(--fail); }
+
+/* review screen */
+.chscroll { overflow: auto; min-height: 0; flex: 1; padding-bottom: 40px; }
+.chhead { padding: 16px 28px 0; }
+.chhead .back { background: none; border: 0; padding: 0; color: var(--ink-3); font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chhead .back:hover { color: var(--ink); }
+.chhead h1 { margin: 6px 0 0; font-size: 21px; font-weight: 600; letter-spacing: -0.025em; display: flex; align-items: baseline; gap: 14px; }
+.chhead h1 small { font-size: 13px; font-weight: 400; color: var(--ink-3); display: inline-flex; gap: 8px; align-items: baseline; }
+.chhead .req { margin-top: 10px; display: flex; gap: 10px; align-items: baseline; }
+.chhead .req span { color: var(--ink-3); font-size: 12px; flex: none; width: 76px; }
+.chhead .req q { color: var(--ink); quotes: '“' '”'; }
+.chhead .sum { margin: 6px 0 0 86px; color: var(--ink-2); max-width: 78ch; }
+.applyband { margin: 16px 28px 0; display: flex; gap: 24px; align-items: center; justify-content: space-between; padding: 12px 16px; background: var(--sheet); border-radius: 8px; box-shadow: 0 -10px 0 2px var(--paper), 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px -10px rgba(0, 0, 0, 0.18); position: sticky; top: 10px; z-index: 3; }
+.applyband.closed { box-shadow: none; border: 1px solid var(--rule); background: none; position: static; }
+.applyband .where { min-width: 0; }
+.applyband .where p { margin: 0; color: var(--ink-2); }
+.applyband .where p + p { margin-top: 3px; }
+.applyband .warn-text { color: var(--warn); }
+.applyband .acts { display: flex; gap: 8px; align-items: center; flex: none; }
+.applyband .note { font-size: 12px; margin-right: 4px; }
+.diffs { padding: 16px 28px 0; display: flex; flex-direction: column; gap: 14px; }
+.df { border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); overflow: hidden; scroll-margin-top: 84px; }
+.df.off { opacity: 0.55; }
+.df header { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.df header .fs { width: auto; font-family: inherit; font-size: 12px; }
+.df header .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.df header .path b { font-weight: 500; }
+.df header .counts { margin-left: auto; }
+.df header .fold { color: var(--ink-3); }
+.df .pad { padding: 12px; }
+.dfbody { overflow-x: auto; }
+table.code { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 12px; line-height: 1.6; letter-spacing: -0.01em; }
+table.code col.ln { width: 44px; }
+table.code col.sg { width: 18px; }
+table.code td { padding: 0; vertical-align: top; }
+table.code td.ln { text-align: right; padding: 0 8px 0 0; color: var(--ink-3); opacity: 0.8; user-select: none; }
+table.code td.sg { text-align: center; color: var(--ink-3); user-select: none; }
+table.code td.tx { white-space: pre; padding-right: 16px; color: var(--ink); }
+table.code tr.add { background: var(--add-wash); }
+table.code tr.add td.sg { color: var(--ok); }
+table.code tr.del { background: var(--del-wash); }
+table.code tr.del td.sg { color: var(--fail); }
+table.code tr.add mark { background: var(--add-mark); color: inherit; border-radius: 2px; }
+table.code tr.del mark { background: var(--del-mark); color: inherit; border-radius: 2px; }
+table.code tr.hunk td { background: var(--paper); color: var(--ink-3); padding-top: 3px; padding-bottom: 3px; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+table.code tr.hunk:first-child td { border-top: 0; }
+table.code tr.hunk .ctx { color: var(--ink-2); }
+.revise { padding: 22px 28px 0; max-width: 760px; }
+.revise h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.revise .compose { margin-top: 0; }
+.revise .compose textarea { height: 60px; }
+.revise .streamed { margin: 10px 0 0; color: var(--ink-2); white-space: pre-wrap; }
+.rail .files-h { display: flex; justify-content: space-between; align-items: baseline; }
+.rail .files-h .pick { display: flex; gap: 8px; font-weight: 400; }
+.rail .item.cf { align-items: center; gap: 6px; padding: 4px 8px; }
+.rail .item.cf input { margin: 0; flex: none; accent-color: var(--sel); }
+.rail .item.cf .cf-name { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: baseline; background: none; border: 0; padding: 0; text-align: left; color: var(--ink-2); overflow: hidden; }
+.rail .item.cf .cf-name .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail .item.cf .cf-name:hover { color: var(--ink); }
+.rail .item.cf > :first-child { overflow: visible; }
+.df header input { margin: 0; accent-color: var(--sel); }

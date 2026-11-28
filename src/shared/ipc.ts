@@ -3,6 +3,9 @@ import type {
   AccountState,
   AgentKind,
   CursorTestResult,
+  CompanyRules,
+  CompanyRulesOverview,
+  JiraIssue,
   Assessment,
   BugbotNote,
   ChatMessage,
@@ -105,6 +108,8 @@ export interface PrDetail {
   bugbotNotes: BugbotNote[]
   openDiscussions: number
   assessment: Assessment | null
+  /** the PR's Jira issue, when Atlassian is connected (fixtures in demo) */
+  jira: JiraIssue | null
   stackRail: StackRailItem[]
   worktreePath: string
   chat: ChatMessage[]
@@ -165,7 +170,13 @@ export interface VibeApi {
   setDemoMode(on: boolean): Promise<AccountState>
   saveBitbucket(input: { email: string; token: string; workspace: string }): Promise<AccountState>
   saveCursorKey(key: string): Promise<AccountState>
-  clearConnection(kind: 'bitbucket' | 'cursor'): Promise<AccountState>
+  clearConnection(kind: 'bitbucket' | 'cursor' | 'atlassian'): Promise<AccountState>
+  saveAtlassian(input: { site: string; email: string; token: string }): Promise<AccountState>
+  testAtlassian(): Promise<{ ok: boolean; user?: string; error?: string }>
+  getCompanyRules(opts?: { refresh?: boolean }): Promise<CompanyRulesOverview>
+  saveCompanyRules(rules: CompanyRules): Promise<CompanyRulesOverview>
+  /** pages a team layer ref finds, for the repo settings table */
+  previewConfluence(ref: string): Promise<{ pages: number } | { error: string }>
   testBitbucket(): Promise<{ ok: boolean; user?: string; error?: string }>
   /** browser sign-in via Cursor.auth.login; the minted key goes to safeStorage */
   cursorLogin(): Promise<AccountState>
@@ -205,6 +216,11 @@ export const API_METHODS = [
   'saveBitbucket',
   'saveCursorKey',
   'clearConnection',
+  'saveAtlassian',
+  'testAtlassian',
+  'getCompanyRules',
+  'saveCompanyRules',
+  'previewConfluence',
   'testBitbucket',
   'cursorLogin',
   'cursorLoginCancel',

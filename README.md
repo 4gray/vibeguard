@@ -21,7 +21,7 @@ VibeGuard is a desktop app (Electron) for the PRs you author and review. It coll
 - **Changes you review first**: in **Change** mode the agent edits a scratch copy of the PR head; you read the diff, pick files, ask for another revision, and apply it to your checkout as uncommitted edits.
 - **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
 
-Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode) and [phase 2](docs/PHASE2.md) (Cursor agent, packaging). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging) and [phase 3](docs/PHASE3.md) (Jira and Confluence). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ## Install
 
@@ -125,6 +125,8 @@ src/main/              Electron main: providers, rules loader, store, service, I
   providers/bitbucket  BitbucketProvider, FixtureBitbucketProvider, CloudBitbucketProvider (+ mapping)
   providers/agent      AgentProvider, FakeAgentProvider, CursorAgentProvider (+ SDK port, mock SDK, prompt/JSON)
   providers/git        GitProvider (stack detection, plan lookup)
+  providers/atlassian  AtlassianProvider: Jira issues and Confluence pages over REST (+ demo fixtures)
+  atlassianContext.ts  cached Jira issues and Confluence rule layers for assessments
   worktree.ts          one git worktree per PR for the agent
 src/preload/           contextBridge exposing the typed API as window.vibe
 src/renderer/          React + TanStack Query; strings in src/renderer/src/i18n/{en,ru}.ts
@@ -135,8 +137,8 @@ build/                 app icons (icns, ico, png) used by electron-builder
 
 ## Known gaps
 
-- The Cursor agent has run only against the mock SDK so far; the live check on a Teams plan is in [docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here).
+- Assessment, chat and changes work with Cursor on a Teams plan; the edit tool staying inside the scratch copy is still to be confirmed ([docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here)).
 - The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket.
-- No Confluence or Jira yet: company and team rule layers and acceptance criteria are demo-only.
-- Signing needs the Apple secrets in the repo ([docs/RELEASING.md](docs/RELEASING.md)); there is no auto-update.
+- Jira and Confluence have been tested on recorded shapes and fixtures only; the live check is in [docs/PHASE3.md](docs/PHASE3.md#live-check-on-the-work-mac).
+- Signing needs the Apple secrets in the repo ([docs/RELEASING.md](docs/RELEASING.md)). No auto-update: postponed while the repository is private.
 - Screenshots still show the Russian UI.

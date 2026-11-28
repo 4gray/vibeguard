@@ -11,7 +11,8 @@ export const keys = {
   rules: (id: string) => ['rules', id] as const,
   account: ['account'] as const,
   models: ['models'] as const,
-  usage: ['usage'] as const
+  usage: ['usage'] as const,
+  company: ['company-rules'] as const
 }
 
 export function usePrList(args: ListArgs) {
@@ -49,6 +50,10 @@ export function useUsageHistory(days = 14) {
 
 export function useRulesOverview(repoId: string) {
   return useQuery({ queryKey: keys.rules(repoId), queryFn: () => api.getRulesOverview(repoId), enabled: !!repoId })
+}
+
+export function useCompanyRules() {
+  return useQuery({ queryKey: keys.company, queryFn: () => api.getCompanyRules() })
 }
 
 export function useAssess() {

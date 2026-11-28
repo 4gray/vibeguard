@@ -36,6 +36,11 @@ function AccountForm({ acc }: { acc: AccountState }) {
   const [cursorKey, setCursorKey] = useState('')
   const [bbStatus, setBbStatus] = useState<{ text: string; bad?: boolean }>({ text: '' })
   const [cursorStatus, setCursorStatus] = useState<{ text: string; bad?: boolean }>({ text: '' })
+  const atl = acc.connections.atlassian
+  const [site, setSite] = useState(atl.site ?? '')
+  const [atlEmail, setAtlEmail] = useState(atl.email ?? acc.connections.bitbucket.email ?? '')
+  const [atlToken, setAtlToken] = useState('')
+  const [atlStatus, setAtlStatus] = useState<{ text: string; bad?: boolean }>({ text: '' })
   const loginUrl = useLive((s) => s.loginUrl)
 
   const demo = useMutation({ mutationFn: (on: boolean) => api.setDemoMode(on), onSuccess: onAccount })
@@ -53,7 +58,21 @@ function AccountForm({ acc }: { acc: AccountState }) {
     onSuccess: (r) =>
       setBbStatus(r.ok ? { text: t.account.testOk(r.user ?? '') } : { text: t.account.testFail(r.error ?? ''), bad: true })
   })
-  const clear = useMutation({ mutationFn: (k: 'bitbucket' | 'cursor') => api.clearConnection(k), onSuccess: onAccount })
+  const clear = useMutation({ mutationFn: (k: 'bitbucket' | 'cursor' | 'atlassian') => api.clearConnection(k), onSuccess: onAccount })
+  const saveAtl = useMutation({
+    mutationFn: () => api.saveAtlassian({ site, email: atlEmail, token: atlToken }),
+    onSuccess: (a) => {
+      setAtlToken('')
+      setAtlStatus({ text: t.account.saved })
+      onAccount(a)
+    },
+    onError: (e) => setAtlStatus({ text: errorText(e), bad: true })
+  })
+  const testAtl = useMutation({
+    mutationFn: () => api.testAtlassian(),
+    onSuccess: (r) =>
+      setAtlStatus(r.ok ? { text: t.account.testOk(r.user ?? '') } : { text: t.account.testFail(codeText(r.error ?? '')), bad: true })
+  })
   const saveCursor = useMutation({
     mutationFn: () => api.saveCursorKey(cursorKey),
     onSuccess: (a) => {
@@ -265,6 +284,66 @@ function AccountForm({ acc }: { acc: AccountState }) {
             </div>
           </div>
         )}
+      </div>
+
+      <div className="sect">
+        <h2>{t.account.atlassian}</h2>
+        <div className="help" style={{ marginTop: -4, marginBottom: 12 }}>
+          {t.account.atlassianHelp}{' '}
+          <button type="button" className="linkish" onClick={() => void api.openExternal(TOKEN_URL)}>
+            {t.account.createToken}
+          </button>
+          {acc.demoMode && <> {t.account.atlassianDemo}</>}
+        </div>
+        <div className="grid2">
+          <div className="field">
+            <label htmlFor="atlsite">{t.account.site}</label>
+            <div className="input mono">
+              <input id="atlsite" value={site} onChange={(e) => setSite(e.target.value)} placeholder={t.account.sitePlaceholder} spellCheck={false} />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="atlemail">{t.account.email}</label>
+            <div className="input">
+              <input id="atlemail" type="email" value={atlEmail} onChange={(e) => setAtlEmail(e.target.value)} spellCheck={false} autoComplete="off" />
+            </div>
+          </div>
+          <div className="field" style={{ gridColumn: '1 / 3' }}>
+            <label htmlFor="atltoken">{t.account.token}</label>
+            <div className="input mono">
+              <input
+                id="atltoken"
+                type="password"
+                value={atlToken}
+                onChange={(e) => setAtlToken(e.target.value)}
+                placeholder={atl.configured ? t.account.tokenSaved : ''}
+                autoComplete="off"
+                disabled={!secure}
+              />
+            </div>
+          </div>
+        </div>
+        <div className="row-actions">
+          <button
+            type="button"
+            className="btn primary"
+            disabled={!secure || !site.trim() || !atlEmail.trim() || (!atlToken && !atl.configured) || saveAtl.isPending}
+            onClick={() => saveAtl.mutate()}
+          >
+            {t.account.save}
+          </button>
+          <button type="button" className="btn" disabled={!atl.configured || testAtl.isPending} onClick={() => testAtl.mutate()}>
+            {t.account.test}
+          </button>
+          {atl.configured && (
+            <button type="button" className="btn ghost" onClick={() => clear.mutate('atlassian')}>
+              {t.account.disconnect}
+            </button>
+          )}
+          <span className={`status${atlStatus.bad ? ' bad' : ''}`} role="status">
+            {atlStatus.text}
+          </span>
+        </div>
       </div>
     </div>
   )

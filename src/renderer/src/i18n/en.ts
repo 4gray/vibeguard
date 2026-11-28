@@ -248,7 +248,7 @@ export const en: Strings = {
     notes: (n: number) => `${n} ${pl(n, 'finding', 'findings')}`,
     bugbotWaiting: 'Bugbot has not looked at this commit yet',
     bugbotClean: 'No findings',
-    rules: 'Repository rules',
+    rules: 'Rules',
     rulesSummary: (pass: number, warn: number, fail: number) =>
       [`${pass} hold`, warn ? `${warn} ${pl(warn, 'warning', 'warnings')}` : '', fail ? `${fail} ${pl(fail, 'violation', 'violations')}` : '']
         .filter(Boolean)
@@ -260,6 +260,12 @@ export const en: Strings = {
     acceptance: (key?: string) => (key ? `Acceptance criteria ${key}` : 'Acceptance criteria'),
     acceptanceCount: (met: number, total: number) => `${met} of ${total}`,
     noAcceptance: 'No acceptance criteria found in the ticket',
+    noTicket: 'No Jira key in the branch, title or description',
+    ticketUnread: (key: string) => `${key}: connect Jira and Confluence in Settings to read the ticket`,
+    acceptanceUnchecked: 'The agent checks these when you assess the PR',
+    openJira: 'Open in Jira',
+    openPage: 'Open in Confluence',
+    skipped: (what: string) => `${what} could not be read, so its rules were not checked this time`,
     chatTitle: (id: number) => `Ask about #${id}`,
     agent: 'Agent',
     you: 'You',
@@ -297,8 +303,19 @@ export const en: Strings = {
     foundRules: (n: number, dup: number) =>
       `${n} ${pl(n, 'rule', 'rules')}${dup ? `, ${dup} ${pl(dup, 'duplicate', 'duplicates')} hidden` : ''}`,
     foundSkills: (n: number) => `${n} ${pl(n, 'skill', 'skills')}`,
-    foundPages: (n: number) => `${n} ${pl(n, 'page', 'pages')} · 18:02`,
+    foundPages: (n: number) => `${n} ${pl(n, 'page', 'pages')}`,
     phase2: 'Confluence — next phase',
+    noAtlassian: 'Connect Jira and Confluence',
+    noSources: 'No company sources yet',
+    noRef: 'Set a space',
+    readError: 'Could not read',
+    companySource: 'Company rules',
+    companySourceHelp: 'Same for every repository',
+    teamRefLabel: 'Confluence space for the team layer',
+    teamRefPlaceholder: 'SPACE or SPACE/label:guidelines',
+    jiraAcceptanceField: 'Field with acceptance criteria',
+    jiraAcceptancePlaceholder: 'description section',
+    jiraAcceptanceHelp: 'Empty: the “Acceptance criteria” section of the description. Or a field id like customfield_10042.',
     layersHelp: 'A lower-level rule overrides a higher-level one with the same meaning. Each rule in an assessment shows its source.',
     signals: 'Status signals',
     bugbotAccount: 'Bugbot account',
@@ -323,6 +340,7 @@ export const en: Strings = {
     meterBitbucket: 'Bitbucket Cloud',
     meterCursor: 'Cursor',
     meterAgent: 'Agent',
+    meterAtlassian: 'Jira and Confluence',
     connected: 'connected',
     notConnected: 'not connected',
     keySet: 'set',
@@ -372,10 +390,38 @@ export const en: Strings = {
     demoWithCursorHelp:
       'PRs and builds stay from fixtures, while assessment and chat run on Cursor SDK with your key. A way to try the agent before Bitbucket is connected. Usage counts against your plan.',
     secureOff: 'Encryption is unavailable: tokens cannot be saved.',
+    atlassian: 'Jira and Confluence',
+    atlassianHelp:
+      'Tickets, acceptance criteria, epics and Confluence rule pages. Needs an Atlassian API token without scopes (the classic kind) for the same account: it reads only what you can see.',
+    site: 'Site',
+    sitePlaceholder: 'acme.atlassian.net',
+    atlassianDemo: 'In demo mode Jira and Confluence come from fixtures.',
     saved: 'Saved'
   },
 
 
+
+  company: {
+    title: 'Company rules',
+    sub: 'Confluence pages every repository is checked against: ADRs, engineering guidelines. Each page becomes one rule with a verdict in the assessment.',
+    sources: 'Sources',
+    space: 'Space key',
+    label: 'Label',
+    labelPlaceholder: 'any page',
+    add: 'Add a source',
+    remove: 'Remove',
+    save: 'Save',
+    saved: 'Saved',
+    refresh: 'Read again',
+    pages: (n: number) => `${n} ${pl(n, 'page', 'pages')}`,
+    none: 'No pages with this space and label',
+    error: (e: string) => `Could not read: ${e}`,
+    empty: 'No sources yet. Add a space key and, optionally, a label such as adr.',
+    noAtlassian: 'Connect Jira and Confluence first.',
+    connect: 'Open Connections',
+    help: 'Pages are read again every 30 minutes, or when you press Read again. Repositories turn this layer on or off in their settings.',
+    demo: 'Demo mode: the pages come from fixtures.'
+  },
 
   chat: {
     resize: 'Resize the chat',
@@ -484,7 +530,11 @@ export const en: Strings = {
       'worktree-dirty': 'This PR’s worktree has uncommitted edits: commit or revert them',
       'secure-storage-unavailable': 'Encryption is unavailable: keys cannot be saved',
       'not-configured': 'No key saved',
-      'bitbucket-not-configured': 'Bitbucket is not connected'
+      'bitbucket-not-configured': 'Bitbucket is not connected',
+      'atlassian-not-configured': 'Jira and Confluence are not connected',
+      'atlassian-unauthorized': 'Atlassian rejected the email and token',
+      'atlassian-bad-site': 'This does not look like an Atlassian site',
+      'confluence-bad-ref': 'Write a space key, optionally with /label:name'
     }
   }
 }

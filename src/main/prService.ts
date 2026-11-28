@@ -5,7 +5,10 @@ import type {
   ChangeFile,
   ChangeProposal,
   ChatMessage,
+  ContextLink,
+  JiraIssue,
   LineRef,
+  RepoRule,
   PrRole,
   PrState,
   PullRequest,
@@ -18,6 +21,8 @@ import type {
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
 import { commonBranchPrefix } from '@shared/domain/stack'
 import { parseUnifiedDiff } from '@shared/domain/diff'
+import { findJiraKey } from '@shared/domain/jira'
+import type { AtlassianContext } from './atlassianContext'
 import { DEMO_PR_DIFFS } from './demo/prDiffs'
 import type { BitbucketProvider, RepoRef } from './providers/bitbucket/types'
 import type { AgentProvider } from './providers/agent/types'
@@ -35,6 +40,8 @@ export interface PrServiceDeps {
   snapshots: Store
   repos: () => RepoSettings[]
   loadRules: (dir: string) => Promise<RulesLoadResult>
+  /** Jira issues and Confluence rules; absent in tests that do not need them */
+  atlassian?: AtlassianContext
   /** PR worktrees; without it the agent gets no folder (fine for the fake) */
   workspaces?: WorkspaceProvider
   emit?: (e: VibeEvent) => void
@@ -339,6 +346,7 @@ export class PrService {
     const stack = stacks.find((s) => s.prKeys.includes(key))
     const snap = await this.snapshot(pr)
     const assessment = this.assessment(key)
+    const jira = await this.jiraFor(pr, settings)
 
     const stackRail: StackRailItem[] = []
     if (stack && stack.prKeys.length > 1) {
@@ -377,6 +385,7 @@ export class PrService {
       bugbotNotes: extractBugbotNotes(snap.comments, bugbotAuthor),
       openDiscussions,
       assessment,
+      jira,
       stackRail,
       worktreePath: await this.agentFolder(pr, settings),
       chat,
@@ -409,6 +418,23 @@ export class PrService {
     return git ? ws.pathFor(pr) : settings.localPath
   }
 
+  /** Repo rules from the clone plus the enabled Confluence layers. */
+  private async rulesFor(settings: RepoSettings): Promise<{ rules: RepoRule[]; skipped: string[] }> {
+    const repo = settings.localPath ? (await this.d.loadRules(settings.localPath)).rules : []
+    const repoOn = settings.ruleLayers.find((l) => l.level === 'repo')?.enabled ?? true
+    const cf = this.d.atlassian ? await this.d.atlassian.rules(settings) : { rules: [], failed: false }
+    return { rules: [...cf.rules, ...(repoOn ? repo : [])], skipped: cf.failed ? ['Confluence'] : [] }
+  }
+
+  /** The PR's Jira issue (cached); also remembers its epic for the list rail. Never throws. */
+  private async jiraFor(pr: PullRequest, settings: RepoSettings, fresh = false): Promise<JiraIssue | null> {
+    if (!this.d.atlassian) return null
+    const key = findJiraKey(settings.jiraKeyPattern, pr.sourceBranch, pr.title, pr.description)
+    const issue = await this.d.atlassian.issue(key, settings, fresh).catch(() => null)
+    if (issue?.epic) this.d.snapshots.setJson(`epic:${pr.key}`, { key: issue.epic.key, title: issue.epic.title })
+    return issue
+  }
+
   /** Creates or updates the PR worktree, for "Open in Cursor". */
   async prepareWorkspace(key: string): Promise<string> {
     const pr = await this.findPr(key)
@@ -430,7 +456,7 @@ export class PrService {
       try {
         const pr = await this.findPr(key)
         const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
-        const rules = settings.localPath ? (await this.d.loadRules(settings.localPath)).rules : []
+        const { rules, skipped } = await this.rulesFor(settings)
         const latest = this.assessment(key)
         if (
           !opts.force &&
@@ -446,15 +472,19 @@ export class PrService {
         if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
         const snap = await this.snapshot(pr)
         const { cwd, patch } = await this.workspace(pr, settings)
-        const a = await this.d.agent.assess({
+        const jira = await this.jiraFor(pr, settings, true)
+        const raw = await this.d.agent.assess({
           pr,
           diff: snap.diff,
           comments: snap.comments,
           rules,
           model: settings.reviewModel,
           cwd,
-          patch
+          patch,
+          jira
         })
+        const a = withContext(raw, jira, rules)
+        if (skipped.length) a.skippedSources = skipped
         this.d.snapshots.putAssessment(a)
         this.d.snapshots.addUsage(today(this.now()), a.tokens, a.costUsd)
         out.assessed.push(key)
@@ -721,4 +751,37 @@ export function today(now: number): string {
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
+}
+
+/**
+ * Adds what the harness knows for certain to an agent assessment: the Jira issue and epic,
+ * and the Confluence pages that were checked (the ones with findings first).
+ */
+export function withContext(a: Assessment, jira: JiraIssue | null, rules: RepoRule[]): Assessment {
+  const out: Assessment = { ...a }
+  const context: ContextLink[] = []
+  if (jira) {
+    out.jiraKey = jira.key
+    context.push({ label: jira.key, meta: jira.status, kind: 'jira', url: jira.url })
+    if (jira.epic) {
+      out.epic = { key: jira.epic.key, title: jira.epic.title, done: jira.epic.done, total: jira.epic.total }
+      context.push({
+        label: `Epic ${jira.epic.key}`,
+        ...(jira.epic.total ? { meta: `${jira.epic.done}/${jira.epic.total}` } : {}),
+        kind: 'epic',
+        ...(jira.epic.url ? { url: jira.epic.url } : {})
+      })
+    }
+  }
+  const verdict = new Map(a.rules.map((r) => [r.url ?? r.source, r.verdict]))
+  const order = { fail: 0, warn: 1, pass: 2 } as const
+  const docs = rules
+    .filter((r) => r.source.kind === 'confluence')
+    .map((r) => ({ r, v: verdict.get(r.url ?? r.source.path) ?? 'pass' }))
+    .sort((x, y) => order[x.v] - order[y.v])
+    .slice(0, 4)
+  for (const { r } of docs) context.push({ label: r.title, kind: 'doc', ...(r.url ? { url: r.url } : {}) })
+  // keep what the agent (or a canned demo assessment) already linked when the harness has nothing
+  out.context = context.length ? context : a.context
+  return out
 }

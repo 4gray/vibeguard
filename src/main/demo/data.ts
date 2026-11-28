@@ -46,7 +46,7 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
     plansGlob: 'plans/*.md'
   }
   const layers = (company: string, team: string, teamRef: string) => [
-    { level: 'company' as const, source: company, ref: 'ENG/label:adr', enabled: true },
+    { level: 'company' as const, source: company, enabled: true },
     { level: 'team' as const, source: team, ref: teamRef, enabled: true },
     { level: 'repo' as const, source: '.cursor/rules/*.mdc · AGENTS.md · .agents/', enabled: true },
     { level: 'skills' as const, source: '.agents/skills/ · .cursor/skills/', enabled: false }
@@ -58,7 +58,7 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       workspace: WORKSPACE,
       slug: 'payments-api',
       localPath: `${fixturesDir}/payments-api`,
-      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence PAY · Payments guidelines', 'PAY/Payments guidelines'),
+      ruleLayers: layers('Company rules', 'Confluence PAY · label:guidelines', 'PAY/label:guidelines'),
       jiraKeyPattern: 'PAY-\\d+',
       criticalPaths: [
         { glob: 'src/refunds/*.service.ts', label: 'payment core' },
@@ -72,7 +72,7 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       workspace: WORKSPACE,
       slug: 'web-checkout',
       localPath: `${fixturesDir}/web-checkout`,
-      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence WEB · Frontend guidelines', 'WEB/Frontend guidelines'),
+      ruleLayers: layers('Company rules', 'Confluence WEB · label:guidelines', 'WEB/label:guidelines'),
       jiraKeyPattern: 'WEB-\\d+',
       criticalPaths: [
         { glob: 'src/checkout/payment/**', label: 'payments' },
@@ -85,7 +85,7 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       workspace: WORKSPACE,
       slug: 'shared-ui',
       localPath: `${fixturesDir}/shared-ui`,
-      ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence UI · Design system', 'UI/Design system'),
+      ruleLayers: layers('Company rules', 'Confluence UI · label:guidelines', 'UI/label:guidelines'),
       jiraKeyPattern: 'UI-\\d+',
       criticalPaths: []
     }

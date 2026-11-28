@@ -15,7 +15,7 @@ describe('glob', () => {
 describe('findJiraKey', () => {
   it('prefers branch, then title, then description', () => {
     expect(findJiraKey('PAY-\\d+', 'feature/PAY-12-x', 'PAY-99 title')).toBe('PAY-12')
-    expect(findJiraKey('PAY-\\d+', 'refunds/1-model', 'title', 'PAY-1201. Шаг 1')).toBe('PAY-1201')
+    expect(findJiraKey('PAY-\\d+', 'refunds/1-model', 'title', 'PAY-1201. Step 1')).toBe('PAY-1201')
     expect(findJiraKey('UI-\\d+', 'feat/btn', 'Button')).toBeNull()
     expect(findJiraKey('([', 'x')).toBeNull()
   })

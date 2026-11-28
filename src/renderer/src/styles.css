@@ -287,3 +287,11 @@ pre.y .c { color: var(--ink-3); }
 .toggle-line .sw { margin-top: 2px; flex: none; }
 
 .meter .path { overflow-wrap: anywhere; }
+.sect .seg { margin-left: 0; margin-bottom: 6px; }
+table.layers td.r, table.layers th.r { text-align: right; padding-right: 0; }
+.budget th.r, .budget td.r { padding-left: 24px; }
+.budget .dim, .budget td.dim { color: var(--ink-3); }
+.budget td { vertical-align: middle; }
+.budget td .mono { font-weight: 400; }
+.layers tr.total td { border-bottom: none; color: var(--ink-2); }
+.layers .input.narrow { width: 110px; margin-left: auto; }

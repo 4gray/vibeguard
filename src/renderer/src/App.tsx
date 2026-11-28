@@ -4,6 +4,7 @@ import { PrListScreen } from './screens/PrList'
 import { PrDetailScreen } from './screens/PrDetail'
 import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
 import { AccountScreen } from './screens/Account'
+import { BudgetScreen } from './screens/Budget'
 
 export function App() {
   const route = useRoute()
@@ -19,5 +20,7 @@ export function App() {
       return <AddRepoScreen />
     case 'account':
       return <AccountScreen />
+    case 'models':
+      return <BudgetScreen />
   }
 }

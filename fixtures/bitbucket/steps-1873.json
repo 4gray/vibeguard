@@ -2,7 +2,7 @@
   "page": 1, "pagelen": 10, "size": 3,
   "values": [
     { "type": "pipeline_step", "uuid": "{step-install}", "name": "install", "state": { "name": "COMPLETED", "result": { "name": "SUCCESSFUL" } }, "duration_in_seconds": 48 },
-    { "type": "pipeline_step", "uuid": "{step-lint}", "name": "lint и typecheck", "state": { "name": "COMPLETED", "result": { "name": "SUCCESSFUL" } }, "duration_in_seconds": 72 },
+    { "type": "pipeline_step", "uuid": "{step-lint}", "name": "lint and typecheck", "state": { "name": "COMPLETED", "result": { "name": "SUCCESSFUL" } }, "duration_in_seconds": 72 },
     { "type": "pipeline_step", "uuid": "{step-test}", "name": "test:integration", "state": { "name": "COMPLETED", "result": { "name": "FAILED" } }, "duration_in_seconds": 220 }
   ]
 }

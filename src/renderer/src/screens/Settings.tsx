@@ -33,7 +33,7 @@ export function SettingsRail({ current }: { current: string }) {
         <RailItem on={current === 'account'} onClick={() => go({ screen: 'account' })} count={configured || undefined}>
           {t.rail.connections}
         </RailItem>
-        <RailItem disabled title={t.rail.phase2} count={t.rail.phase2}>
+        <RailItem on={current === 'models'} onClick={() => go({ screen: 'models' })}>
           {t.rail.modelsBudget}
         </RailItem>
         <RailItem disabled title={t.rail.phase2} count={t.rail.phase2}>

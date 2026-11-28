@@ -3,14 +3,14 @@
   "values": [
     {
       "type": "pullrequest_comment", "id": 9003, "deleted": false,
-      "content": { "raw": "### Bug: Старое замечание\n\n<!-- **Medium Severity** -->" },
+      "content": { "raw": "### Bug: An old finding\n\n<!-- **Medium Severity** -->" },
       "user": { "display_name": "Cursor Bugbot", "uuid": "{b-3}", "nickname": "cursor-bugbot" },
       "resolution": { "type": "resolved", "created_on": "2026-11-28T16:00:00.000000+00:00" },
       "created_on": "2026-11-28T15:10:00.000000+00:00"
     },
     {
       "type": "pullrequest_comment", "id": 9004, "deleted": false,
-      "content": { "raw": "Почему lock в Redis, а не таблица ключей? Есть же ADR-017." },
+      "content": { "raw": "Why a Redis lock and not a keys table? We have ADR-017." },
       "user": { "display_name": "Anna K.", "uuid": "{a-1}", "nickname": "anna.k" },
       "inline": { "path": "src/refunds/refund.service.ts", "to": 84 },
       "created_on": "2026-11-28T15:45:00.000000+00:00"

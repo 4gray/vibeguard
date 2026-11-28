@@ -105,7 +105,7 @@ describe('demo mode end to end', () => {
 
   it('chats with the fake agent', async () => {
     const { api } = controller()
-    const chat = await api.sendChat('acme/payments-api#413', 'Что чинить первым?', 'composer-2.5')
+    const chat = await api.sendChat('acme/payments-api#413', 'What should I fix first?', 'composer-2.5')
     expect(chat).toHaveLength(5)
     expect(chat[4]).toMatchObject({ role: 'agent', model: 'composer-2.5' })
   })
@@ -161,7 +161,7 @@ describe('Cursor agent (mock SDK)', () => {
     await api.saveCursorKey('free-abc')
     expect(await api.testCursor()).toEqual({ ok: false, error: 'cursor-plan-required' })
     await api.saveCursorKey('team-key')
-    expect(await api.testCursor()).toMatchObject({ ok: true, user: 'Мок Cursor', models: 5 })
+    expect(await api.testCursor()).toMatchObject({ ok: true, user: 'Mock Cursor', models: 5 })
     expect((await api.getAccount()).connections.cursor.via).toBe('key')
   })
 
@@ -182,7 +182,7 @@ describe('Cursor agent (mock SDK)', () => {
 
     const d = await api.getPr('acme/payments-api#414')
     expect(d.agentKind).toBe('cursor')
-    expect(d.assessment?.summary).toContain('Мок Cursor')
+    expect(d.assessment?.summary).toContain('Mock Cursor')
     expect(d.assessment?.rules.length).toBe(9)
     expect(d.models).toContain('grok-4.20')
 
@@ -206,7 +206,7 @@ describe('Cursor agent (mock SDK)', () => {
     const { api, events, opened } = controller()
     await api.saveCursorKey('team-key')
     await api.setDemoWithCursor(true)
-    const chat = await api.sendChat('acme/payments-api#413', 'Что с тестом?', 'grok-4.20')
+    const chat = await api.sendChat('acme/payments-api#413', 'What about the test?', 'grok-4.20')
     const last = chat.at(-1)!
     expect(last).toMatchObject({ role: 'agent', model: 'grok-4.20' })
     const streamed = events.filter((e) => e.type === 'chat-delta').map((e) => (e.type === 'chat-delta' ? e.text : '')).join('')
@@ -214,6 +214,24 @@ describe('Cursor agent (mock SDK)', () => {
     const { path } = await api.openInCursor('acme/payments-api#413')
     expect(opened).toEqual([path])
     expect(path).toContain('payments-api')
+  })
+
+  it('answers in the UI language, English by default', async () => {
+    const { api, sdk } = controller()
+    expect((await api.getAccount()).language).toBe('en')
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    expect((await api.setLanguage('ru')).language).toBe('ru')
+    await api.assess(['acme/payments-api#414'], { force: true })
+    expect(sdk.calls.filter((c) => c.kind === 'create').at(-1)?.options?.systemPrompt).toContain('in Russian')
+  })
+
+  it('reports spend per day for the budget screen', async () => {
+    const { api } = controller()
+    const days = await api.getUsageHistory(14)
+    expect(days).toHaveLength(14)
+    expect(days[0]).toMatchObject({ tokens: 412_000, usd: 0.31 })
+    expect(days.slice(1).every((d) => d.tokens === 0)).toBe(true)
   })
 
   it('shows the agent as unavailable outside demo without a key', async () => {
@@ -231,7 +249,7 @@ describe('harness.yaml', () => {
       reviewModel: 'grok-4.20',
       jiraKeyPattern: 'PAY-\\d+',
       bugbotBlocking: ['high' as const, 'medium' as const],
-      criticalPaths: [{ glob: 'src/payments/**', label: 'платёжное ядро' }],
+      criticalPaths: [{ glob: 'src/payments/**', label: 'payment core' }],
       dailyBudgetUsd: 2
     }
     const yaml = toHarnessYaml(s)

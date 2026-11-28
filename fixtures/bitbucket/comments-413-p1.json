@@ -4,14 +4,14 @@
   "values": [
     {
       "type": "pullrequest_comment", "id": 9001, "deleted": false,
-      "content": { "type": "rendered", "raw": "### Bug: Lock снимается раньше, чем коммитится insert\n\n<!-- **High Severity** -->\n\n<!-- DESCRIPTION START -->\n`lock.release()` вызывается до `tx.commit()`.\n<!-- DESCRIPTION END -->", "markup": "markdown" },
+      "content": { "type": "rendered", "raw": "### Bug: The lock is released before the insert commits\n\n<!-- **High Severity** -->\n\n<!-- DESCRIPTION START -->\n`lock.release()` is called before `tx.commit()`.\n<!-- DESCRIPTION END -->", "markup": "markdown" },
       "user": { "display_name": "Cursor Bugbot", "uuid": "{b-3}", "nickname": "cursor-bugbot" },
       "inline": { "path": "src/refunds/refund.service.ts", "to": 88, "from": null },
       "created_on": "2026-11-28T15:40:00.000000+00:00"
     },
     {
       "type": "pullrequest_comment", "id": 9002, "deleted": false,
-      "content": { "raw": "### Bug: Неиспользуемый параметр `tx`\n\n<!-- **Low Severity** -->", "markup": "markdown" },
+      "content": { "raw": "### Bug: Unused parameter `tx`\n\n<!-- **Low Severity** -->", "markup": "markdown" },
       "user": { "display_name": "Cursor Bugbot", "uuid": "{b-3}", "nickname": "cursor-bugbot" },
       "inline": { "path": "src/refunds/refund.repo.ts", "to": null, "from": 31 },
       "created_on": "2026-11-28T15:40:02.000000+00:00"

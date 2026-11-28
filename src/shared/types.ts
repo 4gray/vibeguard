@@ -283,6 +283,8 @@ export interface ConnectionStatus {
   secureStorage: boolean
 }
 
+export type UiLanguage = 'en' | 'ru'
+
 /** Which agent answers right now; shown next to the model everywhere. */
 export type AgentKind = 'fake' | 'cursor' | 'unavailable'
 
@@ -291,6 +293,8 @@ export interface AccountState {
   /** demo PRs, but assessed and discussed by the real Cursor agent */
   demoWithCursor: boolean
   agent: AgentKind
+  /** language of the UI and of the agent's answers */
+  language: UiLanguage
   connections: ConnectionStatus
   me: UserRef
 }

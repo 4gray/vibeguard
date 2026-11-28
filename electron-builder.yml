@@ -1,6 +1,7 @@
-# Packaging config for electron-builder (not installed in phase 1: `pnpm add -D electron-builder`, then `pnpm exec electron-builder --mac`).
+# Packaging: `pnpm dist:mac` locally, or the "Release" workflow on GitHub (Actions → Release → Run workflow).
 appId: com.fourgray.vibeguard
 productName: VibeGuard
+artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   buildResources: build
   output: dist
@@ -8,15 +9,43 @@ files:
   - out/**
   - resources/**
   - package.json
+  - '!**/*.map'
 asarUnpack:
   - resources/**
+  # native SQLite and the Cursor SDK (it may spawn helpers) must live outside the asar archive
+  - node_modules/better-sqlite3/**
+  - node_modules/@cursor/sdk/**
+  # ripgrep and tree-sitter binaries for the local agent, one package per arch
+  - node_modules/@cursor/sdk-*/**
 extraResources:
   - from: fixtures/sample-repos
     to: fixtures/sample-repos
+# rebuild better-sqlite3 against Electron's ABI for each target arch
+npmRebuild: true
 mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # Signed and notarized by the Release workflow when the Apple secrets are set (docs/RELEASING.md).
+  # Without them, or locally without a Developer ID in the keychain, the build is unsigned.
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  gatekeeperAssess: false
+  notarize: false
+dmg:
+  title: ${productName} ${version}
+  writeUpdateInfo: false
 win:
   icon: build/icon.ico
 linux:
   icon: build/icon.png
+  target: [AppImage]
+  category: Development
+publish:
+  provider: github
+  owner: 4gray
+  repo: vibeguard
+  releaseType: draft

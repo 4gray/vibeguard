@@ -1,3 +1,3 @@
 # Migration check
 
-Проверка миграции на аддитивность.
+Checks that a migration is additive.

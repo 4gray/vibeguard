@@ -38,8 +38,8 @@ describe('computeRisk', () => {
       stackedAbove: 1,
       bugbot: [note('high'), note('low')],
       criticalPaths: [
-        { glob: 'src/refunds/*.service.ts', label: 'платёжное ядро' },
-        { glob: 'src/payments/locks/**', label: 'платёжное ядро' }
+        { glob: 'src/refunds/*.service.ts', label: 'payment core' },
+        { glob: 'src/payments/locks/**', label: 'payment core' }
       ]
     })
     expect(r.factors.map((f) => [f.kind, f.points])).toEqual([

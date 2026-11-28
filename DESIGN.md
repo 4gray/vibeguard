@@ -104,12 +104,12 @@ Density is high and calm: 13px body, tabular figures, no cards, no chips, no sta
 Two warm neutrals and ink; colour is a signal, never decoration.
 
 ### Primary
-- **Selection Cobalt** (#2846a8): the current selection and the single primary action per view (Сохранить, Отправить). Its wash (#e3e8f6) marks the user's own chat messages.
+- **Selection Cobalt** (#2846a8): the current selection and the single primary action per view (Save, Send). Its wash (#e3e8f6) marks the user's own chat messages.
 
 ### Signals
 - **Fail Brick** (#b3261e): a failing gate, a blocker count, a failed pipeline step, a high Bugbot note. Wash #f7e4e1 behind failure logs only.
 - **Warn Ochre** (#8a5a00): medium risk, rule warnings, medium Bugbot notes, a missing Jira ticket.
-- **Ok Moss** (#2f6b3a): used sparingly for "апрув" and met acceptance criteria; passing things are otherwise plain ink.
+- **Ok Moss** (#2f6b3a): used sparingly for "approved" and met acceptance criteria; passing things are otherwise plain ink.
 
 ### Neutral
 - **Paper** (#f4f3ef): content surface.
@@ -131,7 +131,7 @@ Two warm neutrals and ink; colour is a signal, never decoration.
 **Character:** One neutral grotesk at small sizes with tabular figures, so numbers line up like a timetable.
 
 ### Hierarchy
-- **Headline** (600, 22px, −0.025em): screen titles ("Мои pull requests", repo name). PR titles use 21px.
+- **Headline** (600, 22px, −0.025em): screen titles ("My pull requests", repo name). PR titles use 21px.
 - **Title** (600, 17px, −0.02em): verdict headline and risk level.
 - **Section** (600, 13–14px): column and settings section headings.
 - **Body** (400, 13px/1.45): table cells, notes, chat. PR titles in the list are 500 at 13.5px.

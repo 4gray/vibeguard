@@ -10,7 +10,8 @@ export const keys = {
   repos: ['repos'] as const,
   rules: (id: string) => ['rules', id] as const,
   account: ['account'] as const,
-  models: ['models'] as const
+  models: ['models'] as const,
+  usage: ['usage'] as const
 }
 
 export function usePrList(args: ListArgs) {
@@ -33,6 +34,10 @@ export function useModels() {
   return useQuery({ queryKey: keys.models, queryFn: () => api.listModels() })
 }
 
+export function useUsageHistory(days = 14) {
+  return useQuery({ queryKey: [...keys.usage, days], queryFn: () => api.getUsageHistory(days) })
+}
+
 export function useRulesOverview(repoId: string) {
   return useQuery({ queryKey: keys.rules(repoId), queryFn: () => api.getRulesOverview(repoId), enabled: !!repoId })
 }
@@ -51,7 +56,7 @@ export function errorText(e: unknown): string {
   return codeText(m)
 }
 
-/** "acme/x#1: cursor-auth" → "acme/x#1: Cursor не принял ключ…" */
+/** "acme/x#1: cursor-auth" → "acme/x#1: Cursor rejected the key…" */
 export function codeText(m: string): string {
   const codes = t.errors.codes as Record<string, string>
   const pre = /^(.+#\d+): (.+)$/.exec(m)

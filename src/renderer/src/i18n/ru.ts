@@ -1,5 +1,4 @@
-// All user-visible strings. To add English, copy this file to en.ts with the same shape
-// and switch the export in i18n/index.ts.
+// Russian strings. en.ts has the same shape (typed as Strings); i18n/index.ts picks one at startup.
 import type { GateId, RiskLevel, Severity } from '@shared/types'
 
 /** Russian plural: one (1, 21), few (2–4, 22–24), many (0, 5–20, 25…). */
@@ -14,6 +13,7 @@ export function plural(n: number, one: string, few: string, many: string): strin
 const blockers = (n: number) => `${n} ${plural(n, 'блокер', 'блокера', 'блокеров')}`
 
 export const ru = {
+  locale: 'ru-RU',
   app: 'VibeGuard',
   search: 'PR, тикет или ветка',
   modelsReview: 'Оценка',
@@ -25,6 +25,49 @@ export const ru = {
     fake: 'демо-агент',
     unavailable: 'Cursor не подключён',
     help: 'Кто отвечает: Cursor SDK с вашим ключом или демо-агент с готовыми ответами'
+  },
+
+  time: {
+    justNow: 'только что',
+    minutes: (n: number) => `${n} мин`,
+    hours: (n: number) => `${n} ч`,
+    yesterday: 'вчера',
+    days: (n: number) => `${n} ${plural(n, 'день', 'дня', 'дней')}`,
+    ago: (rel: string) => `${rel} назад`,
+    seconds: (n: number) => `${n} с`,
+    minSec: (m: number, s: number) => (s ? `${m} мин ${s} с` : `${m} мин`),
+    thousands: (n: number) => `${n} тыс.`,
+    millions: (n: string) => `${n} млн`
+  },
+
+  language: {
+    title: 'Язык интерфейса',
+    help: 'На этом же языке агент пишет оценки и отвечает в чате.',
+    names: { en: 'English', ru: 'Русский' }
+  },
+
+  budget: {
+    title: 'Модели и бюджет',
+    sub: 'Модели из вашего аккаунта Cursor, какие из них выбраны в репозиториях и сколько потрачено.',
+    agent: 'Сейчас отвечает',
+    agentLink: 'Подключения',
+    catalog: 'Каталог моделей',
+    catalogHelp: 'Список приходит из вашего аккаунта Cursor. Модель для оценки и чата выбирается в настройках репозитория.',
+    catalogDemo: 'Демо-каталог. Подключите Cursor, чтобы увидеть модели своего плана.',
+    catalogEmpty: 'Каталог появится, когда вы подключите Cursor.',
+    cols: { model: 'Модель', review: 'Оценка в', chat: 'Чат в' },
+    notInCatalog: 'нет в каталоге',
+    spend: 'Расход за 14 дней',
+    spendHelp: 'Токены и стоимость оценок и чата по данным Cursor. Входящий в план расход тоже считается, чтобы лимит работал.',
+    spendCols: { day: 'День', tokens: 'Токены', cost: 'Стоимость' },
+    today: 'сегодня',
+    noSpend: 'Пока ничего не потрачено',
+    total: 'Итого',
+    limits: 'Дневные лимиты',
+    limitsHelp: 'Оценка не запускается, когда расход за день дошёл до лимита репозитория. Автооценка ждёт до завтра.',
+    limitCols: { repo: 'Репозиторий', limit: 'Лимит в день', left: 'Осталось сегодня' },
+    save: 'Сохранить',
+    saved: 'Сохранено'
   },
 
   rail: {
@@ -149,7 +192,7 @@ export const ru = {
     pending: 'В очереди',
     stopped: 'Остановлен',
     none: '—'
-  } as const,
+  },
   reviewChanges: 'Изменения',
 
   risk: {

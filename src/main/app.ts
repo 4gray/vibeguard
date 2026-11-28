@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RulesOverview, VibeApi } from '@shared/ipc'
 import { homedir } from 'node:os'
-import type { AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
+import type { UiLanguage, AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { HARNESS_PATH, toHarnessYaml, triggerFromYaml } from '@shared/domain/harness'
 import type { BitbucketProvider } from './providers/bitbucket/types'
@@ -57,6 +57,7 @@ const K = {
   repos: 'repos',
   demoRepos: 'demo.repos',
   demoCursor: 'demo.withCursor',
+  lang: 'ui.language',
   cursorMeta: 'cursor.meta'
 }
 
@@ -94,8 +95,8 @@ export function defaultRepoSettings(workspace: string, slug: string, localPath: 
     evalTrigger: 'commit-no-draft',
     dailyBudgetUsd: 2,
     ruleLayers: [
-      { level: 'company', source: 'Confluence (позже)', enabled: false },
-      { level: 'team', source: 'Confluence (позже)', enabled: false },
+      { level: 'company', source: 'Confluence (later)', enabled: false },
+      { level: 'team', source: 'Confluence (later)', enabled: false },
       { level: 'repo', source: '.cursor/rules/*.mdc · AGENTS.md · .agents/', enabled: true },
       { level: 'skills', source: '.agents/skills/ · .cursor/skills/', enabled: false }
     ],
@@ -162,6 +163,10 @@ export class AppController {
     this.rebuild()
   }
 
+  private get language(): UiLanguage {
+    return this.d.store.getJson<UiLanguage>(K.lang) ?? 'en'
+  }
+
   private get demoWithCursor(): boolean {
     return this.d.store.getJson<boolean>(K.demoCursor) ?? false
   }
@@ -172,6 +177,7 @@ export class AppController {
     return new CursorAgentProvider({
       sdk: this.sdk,
       apiKey,
+      language: () => this.language,
       chatIds: {
         get: (k) => snapshots.getJson<string>(`chatAgent:${k}`) ?? undefined,
         set: (k, id) => snapshots.setJson(`chatAgent:${k}`, id)
@@ -286,7 +292,8 @@ export class AppController {
         secureStorage: this.d.vault.available()
       },
       demoWithCursor: this.demoWithCursor,
-      agent: this.agent.kind as AgentKind
+      agent: this.agent.kind as AgentKind,
+      language: this.language
     }
   }
 
@@ -406,6 +413,11 @@ export class AppController {
         this.rebuild()
         return this.account()
       },
+      setLanguage: async (lang) => {
+        this.d.store.setJson(K.lang, lang === 'ru' ? 'ru' : 'en')
+        return this.account()
+      },
+      getUsageHistory: async (days) => this.service.usageHistory(Math.max(1, Math.min(90, days))),
       openInCursor: async (key) => {
         const path = await this.service.prepareWorkspace(key)
         await this.d.platform.openInCursor(path)

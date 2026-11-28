@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VibeGuard mockups v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* World: a timetable. Quiet when things are fine, ink-heavy where they are not.
+   Colour is reserved for problems and for the current selection. */
+:root{
+  --paper:#f4f3ef;      /* content surface */
+  --rail:#eae8e2;       /* side rail, a second neutral */
+  --sheet:#fbfaf7;      /* raised reading surface */
+  --ink:#16171a;
+  --ink-2:#4a4d55;
+  --ink-3:#7b7e86;
+  --rule:#d9d6ce;
+  --rule-strong:#bfbcb3;
+  --sel:#2846a8;        /* selection & primary action only */
+  --sel-wash:#e3e8f6;
+  --fail:#b3261e;
+  --fail-wash:#f7e4e1;
+  --warn:#8a5a00;
+  --warn-wash:#f5ecd6;
+  --ok:#2f6b3a;
+  --radius:6px;
+}
+*{box-sizing:border-box}
+::selection{background:var(--sel);color:#fff}
+body{margin:0;background:#cfcdc6;color:var(--ink);font:13px/1.45 Geist,ui-sans-serif,sans-serif;font-feature-settings:"tnum" 1,"ss01" 1;-webkit-font-smoothing:antialiased}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:12px;letter-spacing:-.01em}
+.cap{font:600 14px Geist;color:#3a3b40;margin:28px 24px 10px}
+svg.i{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.screen{width:1440px;height:900px;margin:0 24px 28px;background:var(--paper);border-radius:10px;overflow:hidden;display:grid;grid-template-columns:232px 1fr;grid-template-rows:48px 1fr;box-shadow:0 18px 40px -18px rgba(20,20,20,.35)}
+
+/* title bar */
+.top{grid-column:1/3;display:flex;align-items:center;gap:18px;padding:0 18px;border-bottom:1px solid var(--rule);background:var(--rail)}
+.lights{display:flex;gap:7px}.lights i{width:11px;height:11px;border-radius:50%;background:#c9c6be}
+.word{font-weight:700;font-size:14px;letter-spacing:-.02em}
+.crumb{color:var(--ink-3)}.crumb b{color:var(--ink);font-weight:500}
+.top .fill{flex:1}
+.cmd{display:flex;align-items:center;gap:8px;width:340px;padding:6px 10px;border-radius:var(--radius);background:var(--sheet);border:1px solid var(--rule);color:var(--ink-3)}
+.cmd kbd{margin-left:auto;font:500 11px Geist;color:var(--ink-3)}
+.model{display:flex;align-items:baseline;gap:6px;color:var(--ink-3)}
+.model b{color:var(--ink);font-weight:600}
+.model .sep{color:var(--rule-strong)}
+.who{width:26px;height:26px;border-radius:50%;background:#2b2c30;color:#f4f3ef;display:grid;place-items:center;font:600 11px Geist}
+
+/* rail */
+.rail{background:var(--rail);border-right:1px solid var(--rule);padding:14px 10px;display:flex;flex-direction:column}
+.rail h6{margin:18px 10px 6px;font:600 12px Geist;color:var(--ink-3)}
+.rail h6:first-child{margin-top:4px}
+.rail a{display:flex;align-items:baseline;justify-content:space-between;padding:5px 10px;border-radius:5px;color:var(--ink-2);text-decoration:none}
+.rail a b{font-weight:500;color:var(--ink)}
+.rail a span{color:var(--ink-3);font-size:12px}
+.rail a.on{background:var(--sheet);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.rail a .f{color:var(--fail);font-weight:600}
+.rail .meter{margin-top:auto;padding:12px 10px 4px;border-top:1px solid var(--rule);color:var(--ink-3);font-size:12px;line-height:1.6}
+.rail .meter b{color:var(--ink);font-weight:500}
+
+.main{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+
+/* ---------- screen 1 ---------- */
+.head{display:flex;align-items:flex-end;gap:24px;padding:22px 28px 14px}
+.head h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-.025em}
+.seg{display:flex;gap:2px;margin-left:8px}
+.seg span{padding:4px 10px;border-radius:5px;color:var(--ink-3)}
+.seg span.on{background:var(--ink);color:var(--paper)}
+.seg em{font-style:normal;opacity:.65;margin-left:5px}
+.head .fill{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:var(--radius);border:1px solid var(--rule-strong);background:var(--sheet);color:var(--ink);font-weight:500}
+.btn.primary{background:var(--sel);border-color:var(--sel);color:#fff}
+.btn.ghost{border-color:transparent;background:none;color:var(--ink-2)}
+
+table.tt{width:calc(100% - 56px);margin:0 28px;border-collapse:collapse}
+.tt th{font:500 12px Geist;color:var(--ink-3);text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule-strong)}
+.tt td{padding:11px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+.tt tr.group td{padding:18px 10px 6px;border-bottom:none;color:var(--ink-2)}
+.tt tr.group b{color:var(--ink);font-weight:600}
+.tt tr.sel td{background:var(--sheet)}
+.tt .num{color:var(--ink-3);width:44px}
+.tt .title{font-weight:500;font-size:13.5px}
+.tt .branch{color:var(--ink-3);margin-top:2px}
+.tt .r{text-align:right}
+.quiet{color:var(--ink-3)}
+.bad{color:var(--fail);font-weight:600}
+.warn{color:var(--warn);font-weight:600}
+.okc{color:var(--ok)}
+.stackcell{position:relative;padding-left:28px!important}
+.stackcell::before{content:"";position:absolute;left:12px;top:0;bottom:0;width:1.5px;background:var(--ink-3)}
+.stackcell.first::before{top:18px}
+.stackcell.last::before{bottom:calc(100% - 18px)}
+.stackcell::after{content:"";position:absolute;left:8px;top:14px;width:8px;height:8px;border-radius:50%;background:var(--paper);border:1.5px solid var(--ink-2)}
+.stackcell.merged::after{background:var(--ink-2)}
+
+/* readiness gates: five ticks, filled = passed */
+.gates{display:inline-grid;grid-template-columns:repeat(5,10px);gap:3px;vertical-align:middle;margin-right:8px}
+.gates i{height:14px;border-radius:2px;background:var(--ink)}
+.gates i.o{background:transparent;box-shadow:inset 0 0 0 1.5px var(--rule-strong)}
+.gates i.x{background:var(--fail)}
+.gates i.w{background:var(--warn)}
+.ready{display:flex;align-items:center;white-space:nowrap}
+.sev{white-space:nowrap}
+.sev .h{color:var(--fail);font-weight:600}
+.sev .m{color:var(--warn);font-weight:600}
+.legend{display:flex;gap:18px;padding:14px 28px;color:var(--ink-3);font-size:12px;margin-top:auto;border-top:1px solid var(--rule)}
+
+/* ---------- screen 2 ---------- */
+.prhead{padding:18px 28px 0;display:grid;grid-template-columns:1fr auto;gap:6px 24px}
+.prhead h1{margin:0;font-size:21px;font-weight:600;letter-spacing:-.025em}
+.prhead h1 span{color:var(--ink-3);font-weight:500;margin-right:8px}
+.prmeta{grid-column:1;display:flex;gap:16px;color:var(--ink-3);align-items:center}
+.prmeta b{color:var(--ink);font-weight:500}
+.acts{grid-row:1/3;grid-column:2;display:flex;gap:8px;align-self:start}
+.stackrail{display:flex;align-items:center;gap:0;margin:14px 28px 0;padding-bottom:14px;border-bottom:1px solid var(--rule)}
+.stackrail .n{display:flex;align-items:center;gap:7px;padding:5px 10px;border-radius:5px;color:var(--ink-2)}
+.stackrail .n.on{background:var(--ink);color:var(--paper)}
+.stackrail .n .d{width:7px;height:7px;border-radius:50%;border:1.5px solid currentColor}
+.stackrail .n.done .d{background:currentColor}
+.stackrail .link{width:26px;height:1.5px;background:var(--rule-strong)}
+
+.verdict{display:grid;grid-template-columns:1fr 1fr;gap:0;margin:18px 28px 0;background:var(--sheet);border-radius:8px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 6px 16px -10px rgba(0,0,0,.18)}
+.verdict > div{padding:16px 20px}
+.verdict > div + div{border-left:1px solid var(--rule)}
+.verdict h2{margin:0 0 4px;font-size:17px;font-weight:600;letter-spacing:-.02em}
+.verdict p{margin:0;color:var(--ink-2);max-width:62ch}
+.gl{margin-top:12px;display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.gl div{padding-top:8px;border-top:3px solid var(--ink);font-size:12px;color:var(--ink-2)}
+.gl div b{display:block;color:var(--ink);font-weight:600;font-size:12.5px}
+.gl div.x{border-color:var(--fail)}.gl div.x b{color:var(--fail)}
+.gl div.w{border-color:var(--warn)}.gl div.w b{color:var(--warn)}
+.gl div.o{border-color:var(--rule-strong)}
+.riskline{display:flex;align-items:baseline;gap:10px}
+.riskline .lvl{font-size:17px;font-weight:600;color:var(--warn)}
+.factors{margin-top:10px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:12.5px}
+.factors span:nth-child(odd){color:var(--ink-3);text-align:right;font-variant-numeric:tabular-nums}
+.by{margin-top:10px;color:var(--ink-3);font-size:12px}
+.by b{color:var(--ink-2);font-weight:500}
+
+.cols{flex:1;min-height:0;display:grid;grid-template-columns:300px 1fr 360px;margin-top:18px;border-top:1px solid var(--rule)}
+.col{padding:16px 22px;overflow:hidden}
+.col + .col{border-left:1px solid var(--rule)}
+.col h3{margin:0 0 8px;font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:baseline}
+.col h3 small{font-weight:400;color:var(--ink-3);font-size:12px}
+.block + .block{margin-top:20px}
+.line{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+.line .k{color:var(--ink-2)}
+.log{margin-top:6px;padding:8px 10px;background:var(--fail-wash);border-radius:5px;color:#7a1a14}
+.note{padding:6px 0;border-bottom:1px solid var(--rule)}
+.note:last-child{border-bottom:0}
+.note .where{display:flex;justify-content:space-between}
+.note p{margin:2px 0 0;color:var(--ink-2)}
+table.rules{width:100%;border-collapse:collapse}
+.rules td{padding:9px 8px 9px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+.rules td.v{width:56px;font-weight:600;font-size:12px}
+.rules .src{color:var(--ink-3);font-size:12px;margin-top:1px}
+.rules .ev{margin-top:5px;color:var(--ink-2)}
+.rules tr.more td{color:var(--ink-3);border-bottom:0}
+.ac{display:grid;grid-template-columns:18px 1fr;gap:4px;padding:3px 0;color:var(--ink-2)}
+.ac svg{margin-top:2px}
+
+.chat{display:flex;flex-direction:column;height:100%}
+.chathead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.chathead b{font-size:13px}
+.picker{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:5px;background:var(--rail);color:var(--ink);font-weight:500;font-size:12px}
+.msgs{flex:1;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.msg .who2{font-size:12px;color:var(--ink-3);margin-bottom:3px}
+.msg .who2 b{color:var(--ink);font-weight:600}
+.msg p{margin:0;color:var(--ink)}
+.msg.me{align-self:flex-end;max-width:85%;background:var(--sel-wash);padding:8px 11px;border-radius:8px}
+.offer{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.offer span{padding:4px 9px;border-radius:5px;border:1px solid var(--rule-strong);color:var(--ink-2);font-size:12px}
+.compose{margin-top:12px;border:1px solid var(--rule-strong);border-radius:8px;background:var(--sheet)}
+.compose .t{padding:10px 12px;color:var(--ink-3)}
+.compose .b{display:flex;justify-content:space-between;align-items:center;padding:6px 8px 6px 12px;border-top:1px solid var(--rule);color:var(--ink-3);font-size:12px}
+
+/* ---------- screen 3 ---------- */
+.settings{flex:1;overflow:hidden;display:grid;grid-template-columns:1fr 380px}
+.form{padding:22px 32px;overflow:hidden}
+.form h1{margin:0;font-size:22px;font-weight:600;letter-spacing:-.025em}
+.form .sub{color:var(--ink-3);margin-top:2px}
+.sect{margin-top:26px}
+.sect h2{margin:0 0 10px;font-size:14px;font-weight:600}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}
+.field label{display:block;color:var(--ink-2);font-size:12px;margin-bottom:5px}
+.input{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border:1px solid var(--rule-strong);border-radius:var(--radius);background:var(--sheet)}
+.input .hint{color:var(--ink-3);font-size:12px}
+.help{color:var(--ink-3);font-size:12px;margin-top:4px}
+table.layers{width:100%;border-collapse:collapse}
+.layers th{font:500 12px Geist;color:var(--ink-3);text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--rule-strong)}
+.layers td{padding:10px 10px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+.layers td:first-child{font-weight:600;width:110px}
+.sw{width:30px;height:18px;border-radius:9px;background:var(--ink);position:relative;display:inline-block;vertical-align:middle}
+.sw::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:50%;background:var(--paper)}
+.sw.off{background:var(--rule-strong)}.sw.off::after{right:auto;left:2px}
+.aside{background:var(--rail);border-left:1px solid var(--rule);padding:22px 22px;display:flex;flex-direction:column;gap:12px}
+.aside h2{margin:0;font-size:14px;font-weight:600}
+.aside p{margin:0;color:var(--ink-2)}
+pre.y{margin:0;padding:14px;background:var(--sheet);border-radius:8px;font:12px/1.65 "Geist Mono",monospace;color:var(--ink-2);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+pre.y .k{color:var(--ink);font-weight:500}
+pre.y .c{color:var(--ink-3)}
+.foot{display:flex;justify-content:flex-end;gap:8px;margin-top:auto}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></symbol>
+  <symbol id="check" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></symbol>
+  <symbol id="cross" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="ext" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5"/></symbol>
+  <symbol id="refresh" viewBox="0 0 16 16"><path d="M13 3v3.5H9.5M3 13V9.5h3.5"/><path d="M12.6 6.5A5 5 0 0 0 3.6 6M3.4 9.5a5 5 0 0 0 9 .5"/></symbol>
+  <symbol id="chev" viewBox="0 0 16 16"><path d="M5 6.5 8 9.5l3-3"/></symbol>
+  <symbol id="send" viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></symbol>
+</svg>
+
+<!-- =================== 1. LIST =================== -->
+<p class="cap">1 · Мои pull requests</p>
+<section class="screen" id="s1">
+  <div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="word">VibeGuard</div>
+    <div class="cmd"><svg class="i"><use href="#search"/></svg>PR, тикет или ветка<kbd>⌘K</kbd></div>
+    <div class="fill"></div>
+    <div class="model">Оценка <b>grok-4.20</b><span class="sep">/</span>Чат <b>composer-2.5</b></div>
+    <div class="who">SB</div>
+  </div>
+  <nav class="rail">
+    <h6>Работа</h6>
+    <a class="on" href="#"><b>Мои PR</b><span>7</span></a>
+    <a href="#">Ждут моего ревью<span>4</span></a>
+    <a href="#">Блокирует меня<span class="f">2</span></a>
+    <h6>Репозитории</h6>
+    <a href="#">payments-api<span>4</span></a>
+    <a href="#">web-checkout<span>2</span></a>
+    <a href="#">shared-ui<span>1</span></a>
+    <h6>Эпики</h6>
+    <a href="#">PAY-1200 · Refunds v2<span>3</span></a>
+    <a href="#">WEB-880 · Checkout A/B<span>2</span></a>
+    <div class="meter">Обновлено в <b>18:24</b><br>Сегодня <b>412 тыс.</b> токенов · <b>$0.31</b></div>
+  </nav>
+  <main class="main">
+    <div class="head">
+      <h1>Мои pull requests</h1>
+      <div class="seg"><span class="on">Открытые<em>7</em></span><span>Смерженные<em>37</em></span><span>Отклонённые<em>3</em></span></div>
+      <div class="fill"></div>
+      <span class="btn ghost">Сортировка: готовность<svg class="i"><use href="#chev"/></svg></span>
+      <span class="btn"><svg class="i"><use href="#refresh"/></svg>Оценить изменённые (2)</span>
+    </div>
+    <table class="tt">
+      <thead><tr><th></th><th>Pull request</th><th>Готовность</th><th>Риск</th><th>Pipeline</th><th>Ревью</th><th>Bugbot</th><th>Jira</th><th class="r">Обновлён</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="9"><b>Стек Refunds v2</b> · 3 PR · план <span class="mono">plans/refunds-v2.md</span></td></tr>
+        <tr><td class="num stackcell first">412</td><td><div class="title">Refund domain model и миграция</div><div class="branch mono">refunds/1-model → main</div></td><td><span class="ready"><span class="gates"><i></i><i></i><i></i><i></i><i></i></span>Готов</span></td><td class="quiet">Низкий</td><td class="quiet">Прошёл</td><td>2 из 2</td><td class="quiet">—</td><td class="mono">PAY-1201</td><td class="r quiet">2 ч</td></tr>
+        <tr class="sel"><td class="num stackcell">413</td><td><div class="title">Refund service и идемпотентность</div><div class="branch mono">refunds/2-service → refunds/1-model</div></td><td><span class="ready"><span class="gates"><i class="x"></i><i class="o"></i><i class="w"></i><i class="x"></i><i></i></span><span class="bad">2 блокера</span></span></td><td class="warn">Средний</td><td class="bad">Упал: test</td><td>1 из 2</td><td class="sev"><span class="h">1 high</span> · 1 low</td><td class="mono">PAY-1202</td><td class="r quiet">1 ч</td></tr>
+        <tr><td class="num stackcell last">414</td><td><div class="title">REST-эндпоинты для refund</div><div class="branch mono">refunds/3-api → refunds/2-service</div></td><td><span class="ready"><span class="gates"><i class="o"></i><i class="o"></i><i class="o"></i><i class="o"></i><i></i></span><span class="quiet">Идёт сборка</span></span></td><td class="quiet">—</td><td class="quiet">Собирается</td><td class="quiet">0 из 2</td><td class="quiet">—</td><td class="mono">PAY-1203</td><td class="r quiet">40 мин</td></tr>
+
+        <tr class="group"><td colspan="9"><b>Отдельные PR</b></td></tr>
+        <tr><td class="num">866</td><td><div class="title">Округление валюты в сводке заказа</div><div class="branch mono">fix/rounding → main</div></td><td><span class="ready"><span class="gates"><i></i><i class="x"></i><i class="w"></i><i class="w"></i><i></i></span><span class="bad">Просят изменения</span></span></td><td class="warn">Средний</td><td class="quiet">Прошёл</td><td class="bad">Изменения</td><td class="sev"><span class="m">1 medium</span></td><td class="mono">WEB-861</td><td class="r quiet">3 дня</td></tr>
+        <tr><td class="num">409</td><td><div class="title">Обновить pg-драйвер до 9.1</div><div class="branch mono">chore/pg-9 → main</div></td><td><span class="ready"><span class="gates"><i></i><i class="o"></i><i></i><i></i><i class="x"></i></span><span class="bad">Конфликт</span></span></td><td class="warn">Средний</td><td class="quiet">Прошёл</td><td class="quiet">0 из 2</td><td class="quiet">—</td><td class="mono">PAY-1188</td><td class="r quiet">6 дней</td></tr>
+        <tr><td class="num">871</td><td><div class="title">Ленивая загрузка платёжных виджетов</div><div class="branch mono">feat/lazy-widgets → main</div></td><td><span class="ready"><span class="gates"><i></i><i class="o"></i><i></i><i></i><i></i></span>Ждёт ревью</span></td><td class="quiet">Низкий</td><td class="quiet">Прошёл</td><td>1 из 2</td><td class="quiet">—</td><td class="mono">WEB-884</td><td class="r quiet">вчера</td></tr>
+        <tr><td class="num">97</td><td><div class="title">Состояние загрузки у Button</div><div class="branch mono">feat/btn-loading → main</div></td><td><span class="ready"><span class="gates"><i></i><i></i><i></i><i class="w"></i><i></i></span>Готов</span></td><td class="quiet">Низкий</td><td class="quiet">Прошёл</td><td>2 из 2</td><td class="quiet">—</td><td class="warn">нет тикета</td><td class="r quiet">5 дней</td></tr>
+      </tbody>
+    </table>
+    <div class="legend"><span>Готовность, по порядку: pipeline · ревью · Bugbot · правила репо · мерж без конфликтов</span><span>Цвет только у того, что требует действия</span></div>
+  </main>
+</section>
+
+<!-- =================== 2. DETAIL =================== -->
+<p class="cap">2 · Pull request: факты, вердикт агента, чат</p>
+<section class="screen" id="s2">
+  <div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="word">VibeGuard</div>
+    <div class="crumb">payments-api / <b>#413</b></div>
+    <div class="fill"></div>
+    <div class="model">Оценка <b>grok-4.20</b><span class="sep">/</span>Чат <b>composer-2.5</b></div>
+    <div class="who">SB</div>
+  </div>
+  <nav class="rail">
+    <h6>Мои PR</h6>
+    <a href="#">412 · model<span>готов</span></a>
+    <a class="on" href="#"><b>413 · service</b><span class="f">2 блокера</span></a>
+    <a href="#">414 · api<span>сборка</span></a>
+    <a href="#">866 · rounding<span class="f">изменения</span></a>
+    <a href="#">409 · pg 9.1<span class="f">конфликт</span></a>
+    <h6>Контекст этого PR</h6>
+    <a href="#">PAY-1202<span>In Review</span></a>
+    <a href="#">Эпик PAY-1200<span>4 из 7</span></a>
+    <a href="#">ADR-017 · Идемпотентность</a>
+    <a href="#">Payments guidelines</a>
+    <div class="meter">Worktree <span class="mono">~/.vibeguard/wt/413</span><br>HEAD <span class="mono">a91f3c2</span></div>
+  </nav>
+  <main class="main">
+    <div class="prhead">
+      <h1><span>#413</span>Refund service и идемпотентность</h1>
+      <div class="acts"><span class="btn">Открыть в Cursor</span><span class="btn">Bitbucket<svg class="i"><use href="#ext"/></svg></span></div>
+      <div class="prmeta"><span class="mono">refunds/2-service → refunds/1-model</span><span><b>+612 −48</b> в 14 файлах</span><span>Открыт 1 ч назад</span><span class="mono">PAY-1202</span></div>
+    </div>
+    <div class="stackrail">
+      <span class="n done"><span class="d"></span>main</span><span class="link"></span>
+      <span class="n done"><span class="d"></span>#412 model</span><span class="link"></span>
+      <span class="n on"><span class="d"></span>#413 service</span><span class="link"></span>
+      <span class="n"><span class="d"></span>#414 api</span>
+    </div>
+
+    <div class="verdict">
+      <div>
+        <h2>Пока не готов к мержу: 2 блокера</h2>
+        <p>Интеграционный тест падает, и он же подтверждает гонку, которую отметил Bugbot. Правило ADR-017 нарушено в том же месте.</p>
+        <div class="gl">
+          <div class="x"><b>Pipeline</b>упал test</div>
+          <div><b>Ревью</b>1 из 2</div>
+          <div class="w"><b>Bugbot</b>1 high открыт</div>
+          <div class="x"><b>Правила</b>1 fail, 1 warn</div>
+          <div><b>Мерж</b>без конфликтов</div>
+        </div>
+      </div>
+      <div>
+        <div class="riskline"><span class="lvl">Риск мержа: средний</span><span class="quiet">58 из 100</span></div>
+        <div class="factors">
+          <span>+20</span><span>Меняет платёжное ядро: <span class="mono">refund.service.ts</span>, <span class="mono">payments/locks</span></span>
+          <span>+14</span><span>Открытое замечание Bugbot с severity high</span>
+          <span>+12</span><span>Средний размер: 612 строк, 14 файлов</span>
+          <span>+12</span><span>Под ним в стеке ещё 1 PR, который зависит от этого</span>
+          <span>−0</span><span>Миграций нет, публичный API не меняется</span>
+        </div>
+        <div class="by">Оценил <b>grok-4.20</b> по 9 правилам · коммит <span class="mono">a91f3c2</span> · 41 тыс. токенов · $0.03 · <u>переоценить</u></div>
+      </div>
+    </div>
+
+    <div class="cols">
+      <div class="col">
+        <div class="block">
+          <h3>Pipeline <small>#1873 · 5 мин 40 с</small></h3>
+          <div class="line"><span class="k">install</span><span class="quiet">48 с</span></div>
+          <div class="line"><span class="k">lint и typecheck</span><span class="quiet">1 мин 12 с</span></div>
+          <div class="line"><span class="bad">test:integration</span><span class="bad">упал</span></div>
+          <div class="log mono">RefundService › retries with same key<br>expected 1 refund, received 2</div>
+        </div>
+        <div class="block">
+          <h3>Ревью <small>нужно 2 апрува</small></h3>
+          <div class="line"><span class="k">Anna K.</span><span class="okc">апрув</span></div>
+          <div class="line"><span class="k">Dmitri P.</span><span class="quiet">не смотрел</span></div>
+          <div class="line"><span class="k">Открытых обсуждений</span><span>3</span></div>
+        </div>
+        <div class="block">
+          <h3>Bugbot <small>2 замечания</small></h3>
+          <div class="note"><div class="where"><span class="mono">refund.service.ts:88</span><span class="bad">high</span></div><p>Lock снимается раньше, чем коммитится insert</p></div>
+          <div class="note"><div class="where"><span class="mono">refund.repo.ts:31</span><span class="quiet">low</span></div><p>Неиспользуемый параметр <span class="mono">tx</span></p></div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="block">
+          <h3>Правила репозитория <small>7 соблюдены · 1 предупреждение · 1 нарушение</small></h3>
+          <table class="rules">
+            <tr><td class="v bad">Fail</td><td><b>Идемпотентность через таблицу ключей, не через Redis-lock</b><div class="src">ADR-017 · Confluence · уровень компании</div><div class="ev mono">refund.service.ts:84  redis.lock(key, 5000)</div></td></tr>
+            <tr><td class="v warn">Warn</td><td><b>Доменные ошибки наследуют DomainError</b><div class="src">.agents/rules/errors.md · уровень репо</div><div class="ev mono">refund.errors.ts:12  class RefundFailed extends Error</div></td></tr>
+            <tr><td class="v quiet">Pass</td><td><b>Миграции только аддитивные</b><div class="src">.cursor/rules/db.mdc</div></td></tr>
+            <tr><td class="v quiet">Pass</td><td><b>Публичные эндпоинты покрыты контрактными тестами</b><div class="src">Payments guidelines · уровень команды</div></td></tr>
+            <tr class="more"><td></td><td>Ещё 5 правил соблюдены</td></tr>
+          </table>
+        </div>
+        <div class="block">
+          <h3>Критерии приёмки PAY-1202 <small>2 из 3</small></h3>
+          <div class="ac"><svg class="i okc"><use href="#check"/></svg>Повторный запрос с тем же ключом не создаёт второй refund</div>
+          <div class="ac"><svg class="i okc"><use href="#check"/></svg>Частичный refund не превышает сумму платежа</div>
+          <div class="ac"><svg class="i bad"><use href="#cross"/></svg><span>Событие RefundCreated публикуется в outbox <span class="quiet">— в диффе не найдено</span></span></div>
+        </div>
+      </div>
+
+      <div class="col chat">
+        <div class="chathead"><b>Вопрос по #413</b><span class="picker">composer-2.5<svg class="i"><use href="#chev"/></svg></span></div>
+        <div class="msgs">
+          <div class="msg"><div class="who2"><b>Агент</b> · composer-2.5</div><p>Тест падает из-за той же гонки, что нашёл Bugbot в строке 88: lock снимается до коммита транзакции. Переход на таблицу ключей по ADR-017 закрывает оба замечания.</p></div>
+          <div class="msg me"><p>А outbox по критериям — это в этом PR или в #414?</p></div>
+          <div class="msg"><div class="who2"><b>Агент</b> · composer-2.5</div><p>По <span class="mono">plans/refunds-v2.md</span> outbox входит в шаг 2, то есть в этот PR. В #414 его тоже нет, так что критерий сейчас не закрыт ни одним PR стека.</p>
+            <div class="offer"><span>Предложить патч в worktree</span><span>Черновик ответа Bugbot</span></div></div>
+        </div>
+        <div class="compose"><div class="t">Спросите про этот PR</div><div class="b"><span>Только чтение · правки после подтверждения</span><span class="btn primary" style="padding:4px 8px"><svg class="i"><use href="#send"/></svg></span></div></div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<!-- =================== 3. SETTINGS =================== -->
+<p class="cap">3 · Настройки репозитория</p>
+<section class="screen" id="s3">
+  <div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="word">VibeGuard</div>
+    <div class="crumb">Настройки / <b>payments-api</b></div>
+    <div class="fill"></div>
+    <div class="model">Оценка <b>grok-4.20</b><span class="sep">/</span>Чат <b>composer-2.5</b></div>
+    <div class="who">SB</div>
+  </div>
+  <nav class="rail">
+    <h6>Репозитории</h6>
+    <a class="on" href="#"><b>payments-api</b></a>
+    <a href="#">web-checkout</a>
+    <a href="#">shared-ui</a>
+    <a href="#" style="color:var(--sel)">Добавить репозиторий</a>
+    <h6>Аккаунт</h6>
+    <a href="#">Подключения<span>3</span></a>
+    <a href="#">Модели и бюджет</a>
+    <a href="#">Правила компании</a>
+    <div class="meter">Bitbucket Cloud <b>подключён</b><br>Jira, Confluence <b>подключены</b><br>Cursor API key <b>пользовательский</b></div>
+  </nav>
+  <main class="main">
+    <div class="settings">
+      <div class="form">
+        <h1>payments-api</h1>
+        <div class="sub mono">bitbucket.org/acme/payments-api · ~/code/payments-api</div>
+
+        <div class="sect">
+          <h2>Агент</h2>
+          <div class="grid2">
+            <div class="field"><label>Модель для оценки PR</label><div class="input">grok-4.20<svg class="i"><use href="#chev"/></svg></div><div class="help">Входит в пул подписки. Список моделей берётся из вашего аккаунта Cursor.</div></div>
+            <div class="field"><label>Модель для чата</label><div class="input">composer-2.5<svg class="i"><use href="#chev"/></svg></div><div class="help">Можно переключить прямо в чате.</div></div>
+            <div class="field"><label>Когда оценивать</label><div class="input">На новый коммит, кроме draft<svg class="i"><use href="#chev"/></svg></div></div>
+            <div class="field"><label>Дневной лимит</label><div class="input">$2.00<span class="hint">потрачено $0.31</span></div></div>
+          </div>
+        </div>
+
+        <div class="sect">
+          <h2>Откуда брать правила</h2>
+          <table class="layers">
+            <thead><tr><th>Уровень</th><th>Источник</th><th>Найдено</th><th></th></tr></thead>
+            <tr><td>Компания</td><td><span class="mono">Confluence ENG · label:adr, label:guideline</span></td><td>23 страницы · 18:02</td><td><span class="sw"></span></td></tr>
+            <tr><td>Команда</td><td><span class="mono">Confluence PAY · Payments guidelines</span></td><td>1 страница · 18:02</td><td><span class="sw"></span></td></tr>
+            <tr><td>Репозиторий</td><td><span class="mono">.cursor/rules/*.mdc · AGENTS.md · .agents/</span></td><td>9 правил, 2 дубля скрыты</td><td><span class="sw"></span></td></tr>
+            <tr><td>Скиллы</td><td><span class="mono">.agents/skills/ · .cursor/skills/</span></td><td>3 скилла</td><td><span class="sw off"></span></td></tr>
+          </table>
+          <div class="help">Правило нижнего уровня перекрывает верхнее с тем же смыслом. В оценке у каждого правила виден источник.</div>
+        </div>
+
+        <div class="sect">
+          <h2>Сигналы статуса</h2>
+          <div class="grid2">
+            <div class="field"><label>Аккаунт Bugbot</label><div class="input mono">cursor-bugbot</div><div class="help">Severity high и medium считаются блокерами готовности.</div></div>
+            <div class="field"><label>Ключ Jira в ветке или заголовке</label><div class="input mono">PAY-\d+</div></div>
+          </div>
+        </div>
+      </div>
+      <aside class="aside">
+        <h2>Файл для репозитория</h2>
+        <p>Закоммитьте его, и коллеги получат ту же настройку при добавлении репо.</p>
+<pre class="y"><span class="c"># .agents/harness.yaml</span>
+<span class="k">models</span>:
+  review: grok-4.20
+  chat: composer-2.5
+<span class="k">rules</span>:
+  - .cursor/rules/*.mdc
+  - AGENTS.md
+  - .agents/rules/*.md
+  - confluence: ENG/label:adr
+<span class="k">jira</span>: { key: "PAY-\\d+" }
+<span class="k">bugbot</span>:
+  author: cursor-bugbot
+  blocking: [high, medium]
+<span class="k">plans</span>: plans/*.md
+<span class="k">budget</span>: { daily_usd: 2 }</pre>
+        <div class="foot"><span class="btn">Экспортировать</span><span class="btn primary">Сохранить</span></div>
+      </aside>
+    </div>
+  </main>
+</section>
+</body>
+</html>

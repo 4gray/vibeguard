@@ -1,0 +1,12 @@
+node_modules
+out
+dist
+.env
+.env.*
+*.local
+*.log
+.DS_Store
+coverage
+
+# sample repo fixtures intentionally contain a node_modules folder (loader must skip it)
+!fixtures/sample-repos/payments-api/node_modules/

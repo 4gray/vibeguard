@@ -35,12 +35,13 @@ export function computeRisk(input: RiskInput): Risk {
     const existing = factors.find((f) => f.kind === 'critical-path' && f.label === cp.label)
     if (existing && existing.kind === 'critical-path') {
       for (const h of hit) if (!existing.files.includes(h)) existing.files.push(h)
+      for (const s of shownFor(cp.glob, hit)) if (!existing.shown.includes(s)) existing.shown.push(s)
       continue
     }
     const points = Math.min(RISK_POINTS.criticalPath, RISK_POINTS.criticalPathCap - criticalTotal)
     if (points <= 0) continue
     criticalTotal += points
-    factors.push({ kind: 'critical-path', points, label: cp.label, files: hit })
+    factors.push({ kind: 'critical-path', points, label: cp.label, files: hit, shown: shownFor(cp.glob, hit) })
   }
 
   const worst = worstSeverity(input.bugbot.filter((n) => n.open).map((n) => n.severity))
@@ -79,4 +80,11 @@ export function computeRisk(input: RiskInput): Risk {
 
 export function riskLevel(score: number): RiskLevel {
   return score < 35 ? 'low' : score < 65 ? 'medium' : 'high'
+}
+
+/** What to show for a critical-path hit: the folder for "dir/**" globs, file names otherwise. */
+function shownFor(glob: string, files: string[]): string[] {
+  const m = /^(.*?)\/\*\*(?:\/\*)?$/.exec(glob)
+  if (m?.[1] && !/[*?{]/.test(m[1])) return [m[1].split('/').slice(-2).join('/')]
+  return [...new Set(files.map((f) => f.split('/').pop() ?? f))]
 }

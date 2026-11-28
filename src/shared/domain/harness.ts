@@ -25,12 +25,10 @@ export function toHarnessYaml(s: RepoSettings): string {
   const lines: string[] = [`# ${HARNESS_PATH}`, 'models:', `  review: ${s.reviewModel}`, `  chat: ${s.chatModel}`]
   lines.push(`assess_on: ${TRIGGER_YAML[s.evalTrigger]}`)
   const rules: string[] = []
-  for (const layer of s.ruleLayers) {
-    if (!layer.enabled) continue
-    if (layer.level === 'repo') rules.push(...REPO_RULE_PATTERNS.map((p) => `  - ${p}`))
-    else if (layer.level === 'skills') rules.push('  - skills: [.agents/skills/, .cursor/skills/]')
-    else rules.push(`  - ${layer.level}: ${q(layer.source)}`)
-  }
+  const on = (level: string) => s.ruleLayers.filter((l) => l.enabled && l.level === level)
+  if (on('repo').length) rules.push(...REPO_RULE_PATTERNS.map((p) => `  - ${p}`))
+  for (const l of [...on('company'), ...on('team')]) rules.push(`  - confluence: ${l.ref ?? q(l.source)}`)
+  if (on('skills').length) rules.push('  - skills: [.agents/skills/, .cursor/skills/]')
   if (rules.length) lines.push('rules:', ...rules)
   lines.push(`jira: { key: ${q(s.jiraKeyPattern)} }`)
   lines.push('bugbot:', `  author: ${s.bugbotAuthor}`, `  blocking: [${s.bugbotBlocking.join(', ')}]`)

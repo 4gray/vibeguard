@@ -51,6 +51,7 @@ describe('computeRisk', () => {
     ])
     const cp = r.factors[0]
     expect(cp?.kind === 'critical-path' && cp.files).toEqual(['src/refunds/refund.service.ts', 'src/payments/locks/redis-lock.ts'])
+    expect(cp?.kind === 'critical-path' && cp.shown).toEqual(['refund.service.ts', 'payments/locks'])
     expect(r.score).toBe(58)
     expect(r.level).toBe('medium')
   })

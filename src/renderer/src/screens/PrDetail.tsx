@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { ContextLink, Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
 import { t } from '../i18n'
@@ -11,7 +11,9 @@ import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
-import { DiffFileView, linesLabel, notesFrom, type Selection } from '../components/DiffView'
+import { countByPath, DiffFileView, linesLabel, notesFrom, type Selection } from '../components/DiffView'
+import { FileTree } from '../components/FileTree'
+import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
@@ -21,9 +23,20 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const [chatModel, setChatModel] = useState<string | null>(null)
   const model = chatModel ?? d?.settings.chatModel ?? ''
   const layout = useChatLayout()
+  const [tab, setTab] = useState<Tab>('overview')
+  const diff = useQuery({
+    queryKey: ['pr-diff', prKey, d?.pr.headCommit],
+    queryFn: () => api.getPrDiff(prKey),
+    enabled: !!d && tab === 'files'
+  })
+  const files = diff.data?.files
+  const paths = useMemo(() => files?.map((f) => f.path) ?? [], [files])
+  const inView = useFileInView(paths, prFileAnchor, '.prbody.scrolling')
+  const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId) : []), [d])
+  const tree = tab === 'files' && !!files?.length
 
   return (
-    <div className="screen">
+    <div className={`screen${tree ? ' tree-rail' : ''}`}>
       <TitleBar
         center={
           <Crumb
@@ -35,12 +48,21 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
         }
         {...(d ? { models: { review: d.settings.reviewModel, chat: model } } : {})}
       />
-      <DetailRail current={prKey} list={list.data} detail={d} />
+      {tree && files ? (
+        <nav className="rail">
+          <div className="scroll">
+            <FileTree files={files} title={t.prDiff.files} current={inView.current} onPick={inView.jump} notes={noteCounts} />
+          </div>
+          {d && <RailMeter d={d} />}
+        </nav>
+      ) : (
+        <DetailRail current={prKey} list={list.data} detail={d} />
+      )}
       <main className={`main prmain chat-${layout.mode}`} style={{ '--chat-w': `${layout.width}px` } as CSSProperties}>
         {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
         {d && (
           <>
-            <Detail d={d} model={model} />
+            <Detail d={d} model={model} tab={tab} setTab={setTab} diff={diff} />
             <ChatPanel d={d} model={model} setModel={setChatModel} layout={layout} />
           </>
         )}
@@ -165,9 +187,13 @@ function Resizer({ layout }: { layout: ChatLayout }) {
   )
 }
 
-function Detail({ d, model }: { d: PrDetail; model: string }) {
+type Tab = 'overview' | 'files'
+type DiffQuery = UseQueryResult<Awaited<ReturnType<typeof api.getPrDiff>>>
+
+const prFileAnchor = (path: string) => `pr-file-${path}`
+
+function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; tab: Tab; setTab: (t: Tab) => void; diff: DiffQuery }) {
   const demo = useAccount().data?.demoMode ?? true
-  const [tab, setTab] = useState<'overview' | 'files'>('overview')
   return (
     // on the files tab the whole column scrolls, so the diff gets the height once you scroll past the verdict
     <div className={`prbody${tab === 'files' ? ' scrolling' : ''}`}>
@@ -240,7 +266,7 @@ function Detail({ d, model }: { d: PrDetail; model: string }) {
           <RulesColumn d={d} />
         </div>
       ) : (
-        <PrFiles d={d} model={model} />
+        <PrFiles d={d} model={model} q={diff} />
       )}
     </div>
   )
@@ -248,8 +274,7 @@ function Detail({ d, model }: { d: PrDetail; model: string }) {
 
 // ---------- the PR's own diff ----------
 
-function PrFiles({ d, model }: { d: PrDetail; model: string }) {
-  const q = useQuery({ queryKey: ['pr-diff', d.row.key, d.pr.headCommit], queryFn: () => api.getPrDiff(d.row.key) })
+function PrFiles({ d, model, q }: { d: PrDetail; model: string; q: DiffQuery }) {
   const [sel, setSel] = useState<Selection | null>(null)
   const ask = useLineAsk(d.row.key, model)
   const notes = useMemo(() => {
@@ -269,7 +294,7 @@ function PrFiles({ d, model }: { d: PrDetail; model: string }) {
           <DiffFileView
             key={f.path}
             file={f}
-            anchor={`pr-file-${f.path}`}
+            anchor={prFileAnchor(f.path)}
             header={
               <>
                 <span className={`fs ${f.status}`}>{t.change.status[f.status]}</span>
@@ -930,13 +955,17 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
           </RailItem>
         ))}
       </div>
-      {detail && (
-        <div className="meter">
-          {t.rail.worktree} <span className="mono path">{homeShort(detail.worktreePath) || '—'}</span>
-          <br />
-          {t.rail.head} <span className="mono">{sha7(detail.pr.headCommit)}</span>
-        </div>
-      )}
+      {detail && <RailMeter d={detail} />}
     </nav>
+  )
+}
+
+function RailMeter({ d }: { d: PrDetail }) {
+  return (
+    <div className="meter">
+      {t.rail.worktree} <span className="mono path">{homeShort(d.worktreePath) || '—'}</span>
+      <br />
+      {t.rail.head} <span className="mono">{sha7(d.pr.headCommit)}</span>
+    </div>
   )
 }

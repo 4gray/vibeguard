@@ -314,6 +314,11 @@ export type AgentErrorCode =
   | 'no-local-clone'
   | 'commit-missing'
   | 'worktree-dirty'
+  | 'change-empty'
+  | 'change-not-found'
+  | 'change-closed'
+  | 'apply-wrong-branch'
+  | 'apply-conflict'
 
 export interface CursorTestResult {
   ok: boolean
@@ -339,6 +344,75 @@ export interface ChatMessage {
   createdOn: string
   /** follow-up actions the agent offers */
   offers?: string[]
+  /** the change this agent message proposes (see ChangeProposal) */
+  changeId?: string
+}
+
+// ---------- changes the agent proposes ----------
+
+export interface DiffLine {
+  kind: 'ctx' | 'add' | 'del'
+  /** line number in the old file (ctx, del) */
+  old?: number
+  /** line number in the new file (ctx, add) */
+  new?: number
+  text: string
+}
+
+export interface DiffHunk {
+  header: string
+  oldStart: number
+  newStart: number
+  lines: DiffLine[]
+}
+
+export interface ChangeFile {
+  path: string
+  /** for renames */
+  oldPath?: string
+  status: 'added' | 'modified' | 'deleted' | 'renamed'
+  additions: number
+  deletions: number
+  binary?: boolean
+  hunks: DiffHunk[]
+}
+
+/**
+ * A change the agent made in a scratch copy of the PR head. Nothing reaches the user's
+ * files until they review the diff and apply it (to their own checkout, uncommitted).
+ */
+export interface ChangeProposal {
+  id: string
+  prKey: string
+  /** 1 for a new change, +1 for each "ask for changes" round on top of the previous one */
+  revision: number
+  /** the change this one revises */
+  revises?: string
+  request: string
+  summary: string
+  model: string
+  /** PR head commit the change was made on */
+  baseCommit: string
+  createdOn: string
+  files: ChangeFile[]
+  /** unified diff with --binary, what `git apply` gets */
+  patch: string
+  state: 'ready' | 'applied' | 'discarded' | 'superseded'
+  applied?: { files: string[]; on: string; branch: string | null; path: string | null; demo?: boolean }
+  tokens: number
+  costUsd: number
+}
+
+/** Where "Apply" writes: the repo's local clone, as it is now. */
+export interface ApplyTarget {
+  path: string | null
+  /** false for a plain folder (demo fixtures): apply is simulated */
+  git: boolean
+  branch: string | null
+  /** the checkout is on the PR branch (or a GitButler workspace that contains it) */
+  onPrBranch: boolean
+  /** files with uncommitted edits in the checkout */
+  dirty: string[]
 }
 
 export interface Usage {

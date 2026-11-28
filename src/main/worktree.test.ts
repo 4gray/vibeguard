@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -92,5 +92,69 @@ describe('WorktreeManager', () => {
     expect(await wt.ensure(pr('abc'), nested)).toEqual({ path: nested, worktree: false })
     expect(await wt.diff(pr('abc'), { path: plain, worktree: false })).toBeNull()
     await expect(wt.ensure(pr('abc'), '')).rejects.toThrow('no-local-clone')
+  })
+
+  describe('scratch copies for agent edits', () => {
+    it('edits a second worktree at the PR head, diffs new files too, and resets on the next call', async () => {
+      const { dir, c2 } = repo()
+      const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })
+      const box = await wt.sandbox(pr(c2), dir)
+      expect(box).toBe(wt.editPathFor(pr(c2)))
+      expect(readFileSync(join(box, 'a.txt'), 'utf8')).toBe('one\ntwo\nthree\n')
+      writeFileSync(join(box, 'a.txt'), 'one\nTWO\nthree\n')
+      writeFileSync(join(box, 'b.txt'), 'new\n')
+      const patch = await wt.sandboxDiff(box)
+      expect(patch).toContain('-two')
+      expect(patch).toContain('+TWO')
+      expect(patch).toContain('new file mode')
+      // the user's checkout is untouched
+      expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('one\n')
+
+      const again = await wt.sandbox(pr(c2), dir)
+      expect(existsSync(join(again, 'b.txt'))).toBe(false)
+      expect(await wt.sandboxDiff(again)).toBe('')
+      // a revision starts from the earlier change
+      const rev = await wt.sandbox(pr(c2), dir, patch)
+      expect(readFileSync(join(rev, 'b.txt'), 'utf8')).toBe('new\n')
+      expect(await wt.sandboxDiff(rev)).toBe(patch)
+    })
+
+    it('copies a plain folder into a throwaway repo, without node_modules', async () => {
+      const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })
+      const plain = mkdtempSync(join(tmpdir(), 'vg-plain-'))
+      writeFileSync(join(plain, 'x.md'), 'x\n')
+      mkdirSync(join(plain, 'node_modules'))
+      writeFileSync(join(plain, 'node_modules', 'junk.js'), '')
+      const box = await wt.sandbox(pr('abc'), plain)
+      expect(existsSync(join(box, 'node_modules'))).toBe(false)
+      writeFileSync(join(box, 'x.md'), 'y\n')
+      expect(await wt.sandboxDiff(box)).toContain('+y')
+      expect(readFileSync(join(plain, 'x.md'), 'utf8')).toBe('x\n')
+      expect(await wt.checkout(plain)).toEqual({ git: false, branch: null, dirty: [] })
+    })
+
+    it('applies selected files to the checkout uncommitted, all or nothing', async () => {
+      const { dir, c2 } = repo()
+      git(dir, 'checkout', '-q', 'feature')
+      const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })
+      const box = await wt.sandbox(pr(c2), dir)
+      writeFileSync(join(box, 'a.txt'), 'one\nTWO\nthree\n')
+      writeFileSync(join(box, 'b.txt'), 'new\n')
+      const patch = await wt.sandboxDiff(box)
+
+      expect(await wt.checkout(dir)).toEqual({ git: true, branch: 'feature', dirty: [] })
+      await wt.applyToCheckout(dir, patch, ['b.txt'])
+      expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('new\n')
+      expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('one\ntwo\nthree\n')
+      // not staged, not committed
+      expect(git(dir, 'status', '--porcelain')).toBe('?? b.txt')
+      expect(git(dir, 'rev-parse', 'HEAD')).toBe(c2)
+
+      rmSync(join(dir, 'b.txt'))
+      writeFileSync(join(dir, 'a.txt'), 'something else entirely\n')
+      expect((await wt.checkout(dir)).dirty).toEqual(['a.txt'])
+      await expect(wt.applyToCheckout(dir, patch, [])).rejects.toThrow('apply-conflict')
+      expect(existsSync(join(dir, 'b.txt'))).toBe(false)
+    })
   })
 })

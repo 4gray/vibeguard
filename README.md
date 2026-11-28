@@ -39,7 +39,7 @@ Turn it off in **Настройки → Подключения → Демо-ре
 
 ## Connecting real Bitbucket (on the work Mac)
 
-1. Create an Atlassian API token with scopes **read:repository, read:pullrequest, read:pipeline**: <https://id.atlassian.com/manage-profile/security/api-tokens>.
+1. Create an Atlassian **API token with scopes**, app **Bitbucket**, scopes **read:repository:bitbucket, read:pullrequest:bitbucket, read:pipeline:bitbucket, read:user:bitbucket** (the last one is for `/2.0/user`, used to find your PRs). Optional: `read:project:bitbucket` is not needed; branch restrictions (required approvals) need repo admin, without it the app assumes 0: <https://id.atlassian.com/manage-profile/security/api-tokens>.
 2. In the app: avatar → **Подключения**. Turn **Демо-режим** off, enter the Atlassian account email, workspace and the token, then **Сохранить** and **Проверить**.
 3. Add repositories: **Добавить репозиторий** → workspace, repo slug and the local clone folder. If the clone contains `.agents/harness.yaml`, its settings are applied.
 4. The list now shows your open PRs from those repos (`author.uuid = you`), and **Ждут моего ревью** shows PRs where you are a reviewer.

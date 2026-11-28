@@ -1,5 +1,5 @@
 // Demo dataset that mirrors docs/design/mockups-v2.html. Times are relative to "now" so the
-// list always reads "2 ч", "вчера", … regardless of when the app is opened.
+// list always reads "2 h", "yesterday", … regardless of when the app is opened.
 import type {
   DiffFile,
   DiffStat,
@@ -61,9 +61,9 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence PAY · Payments guidelines', 'PAY/Payments guidelines'),
       jiraKeyPattern: 'PAY-\\d+',
       criticalPaths: [
-        { glob: 'src/refunds/*.service.ts', label: 'платёжное ядро' },
-        { glob: 'src/payments/locks/**', label: 'платёжное ядро' },
-        { glob: 'pnpm-lock.yaml', label: 'зависимости' }
+        { glob: 'src/refunds/*.service.ts', label: 'payment core' },
+        { glob: 'src/payments/locks/**', label: 'payment core' },
+        { glob: 'pnpm-lock.yaml', label: 'dependencies' }
       ]
     },
     {
@@ -75,8 +75,8 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       ruleLayers: layers('Confluence ENG · label:adr, label:guideline', 'Confluence WEB · Frontend guidelines', 'WEB/Frontend guidelines'),
       jiraKeyPattern: 'WEB-\\d+',
       criticalPaths: [
-        { glob: 'src/checkout/payment/**', label: 'оплату' },
-        { glob: 'src/lib/money.ts', label: 'денежную логику' }
+        { glob: 'src/checkout/payment/**', label: 'payments' },
+        { glob: 'src/lib/money.ts', label: 'money logic' }
       ]
     },
     {
@@ -148,7 +148,7 @@ function pipeline(
 
 const greenSteps: PipelineStep[] = [
   { name: 'install', status: 'passed', durationSec: 44 },
-  { name: 'lint и typecheck', status: 'passed', durationSec: 69 },
+  { name: 'lint and typecheck', status: 'passed', durationSec: 69 },
   { name: 'test', status: 'passed', durationSec: 151 }
 ]
 
@@ -235,8 +235,8 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
     {
       repo: 'payments-api',
       id: 412,
-      title: 'Refund domain model и миграция',
-      description: 'PAY-1201. Шаг 1 плана plans/refunds-v2.md.',
+      title: 'Refund domain model and migration',
+      description: 'PAY-1201. Step 1 of plans/refunds-v2.md.',
       source: 'refunds/1-model',
       destination: 'main',
       updatedMin: 120,
@@ -251,7 +251,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
         ['src/refunds/refund.model.test.ts', 21, 0, 'added'],
         ['src/db/schema.ts', 6, 12]
       ]),
-      comments: [bugbotClean(now), comment(now, ANNA, 'Модель ок, миграция аддитивная 👍', 140)],
+      comments: [bugbotClean(now), comment(now, ANNA, 'Model is fine, the migration is additive 👍', 140)],
       pipelines: [pipeline(now, pr.headCommit, 1869, 'passed', greenSteps, 125)],
       mergeChecks: noConflicts
     })
@@ -261,8 +261,8 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
     {
       repo: 'payments-api',
       id: 413,
-      title: 'Refund service и идемпотентность',
-      description: 'PAY-1202. Шаг 2 плана plans/refunds-v2.md: сервис, идемпотентность по ключу, событие RefundCreated.',
+      title: 'Refund service and idempotency',
+      description: 'PAY-1202. Step 2 of plans/refunds-v2.md: the service, idempotency by key, the RefundCreated event.',
       source: 'refunds/2-service',
       destination: 'refunds/1-model',
       updatedMin: 60,
@@ -290,20 +290,20 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
         bugbot(
           now,
           'High',
-          'Lock снимается раньше, чем коммитится insert',
+          'The lock is released before the insert commits',
           'src/refunds/refund.service.ts',
           88,
-          '`lock.release()` вызывается до `tx.commit()`. Два параллельных запроса с одним ключом создадут два refund.'
+          '`lock.release()` is called before `tx.commit()`. Two parallel requests with the same key create two refunds.'
         ),
-        bugbot(now, 'Low', 'Неиспользуемый параметр `tx`', 'src/refunds/refund.repo.ts', 31, 'Параметр `tx` не используется в `findByKey`.'),
-        comment(now, ANNA, 'Почему lock в Redis, а не таблица ключей? Есть же ADR-017.', 55, {
+        bugbot(now, 'Low', 'Unused parameter `tx`', 'src/refunds/refund.repo.ts', 31, 'The `tx` parameter is not used in `findByKey`.'),
+        comment(now, ANNA, 'Why a Redis lock and not a keys table? We have ADR-017.', 55, {
           inline: { path: 'src/refunds/refund.service.ts', line: 84 }
         }),
-        comment(now, DMITRI, 'Посмотрю завтра, пока вопрос: что с outbox?', 52),
-        comment(now, ANNA, 'RefundFailed стоит унаследовать от DomainError', 50, {
+        comment(now, DMITRI, 'Will look tomorrow. One question for now: what about the outbox?', 52),
+        comment(now, ANNA, 'RefundFailed should extend DomainError', 50, {
           inline: { path: 'src/refunds/refund.errors.ts', line: 12 }
         }),
-        comment(now, ANNA, 'Поправил тип суммы', 58, { resolved: true })
+        comment(now, ANNA, 'Fixed the amount type', 58, { resolved: true })
       ],
       pipelines: [
         pipeline(
@@ -313,7 +313,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
           'failed',
           [
             { name: 'install', status: 'passed', durationSec: 48 },
-            { name: 'lint и typecheck', status: 'passed', durationSec: 72 },
+            { name: 'lint and typecheck', status: 'passed', durationSec: 72 },
             {
               name: 'test:integration',
               status: 'failed',
@@ -332,8 +332,8 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
     {
       repo: 'payments-api',
       id: 414,
-      title: 'REST-эндпоинты для refund',
-      description: 'PAY-1203. Шаг 3 плана plans/refunds-v2.md.',
+      title: 'REST endpoints for refunds',
+      description: 'PAY-1203. Step 3 of plans/refunds-v2.md.',
       source: 'refunds/3-api',
       destination: 'refunds/2-service',
       updatedMin: 40,
@@ -356,7 +356,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
           'running',
           [
             { name: 'install', status: 'passed', durationSec: 46 },
-            { name: 'lint и typecheck', status: 'running' },
+            { name: 'lint and typecheck', status: 'running' },
             { name: 'test:integration', status: 'pending' }
           ],
           3
@@ -371,7 +371,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
     {
       repo: 'web-checkout',
       id: 866,
-      title: 'Округление валюты в сводке заказа',
+      title: 'Currency rounding in the order summary',
       description: 'WEB-861',
       source: 'fix/rounding',
       destination: 'main',
@@ -385,8 +385,8 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
         ['src/lib/money.test.ts', 40, 0]
       ]),
       comments: [
-        bugbot(now, 'Medium', 'toFixed(2) округляет 1.005 вниз', 'src/lib/money.ts', 17, 'Используйте округление в минорных единицах.'),
-        comment(now, LENA, 'Давай через formatMoney(), а не toFixed', 3 * 24 * 60 + 20)
+        bugbot(now, 'Medium', 'toFixed(2) rounds 1.005 down', 'src/lib/money.ts', 17, 'Round in minor units.'),
+        comment(now, LENA, "Let's use formatMoney() instead of toFixed", 3 * 24 * 60 + 20)
       ],
       pipelines: [pipeline(now, pr.headCommit, 5402, 'passed', greenSteps, 3 * 24 * 60 + 5)],
       mergeChecks: noConflicts
@@ -397,7 +397,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
     {
       repo: 'payments-api',
       id: 409,
-      title: 'Обновить pg-драйвер до 9.1',
+      title: 'Upgrade the pg driver to 9.1',
       description: 'PAY-1188',
       source: 'chore/pg-9',
       destination: 'main',
@@ -420,7 +420,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
     {
       repo: 'web-checkout',
       id: 871,
-      title: 'Ленивая загрузка платёжных виджетов',
+      title: 'Lazy-load the payment widgets',
       description: 'WEB-884',
       source: 'feat/lazy-widgets',
       destination: 'main',
@@ -443,7 +443,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
     {
       repo: 'shared-ui',
       id: 97,
-      title: 'Состояние загрузки у Button',
+      title: 'Loading state for Button',
       source: 'feat/btn-loading',
       destination: 'main',
       updatedMin: 5 * 24 * 60,
@@ -463,10 +463,10 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
 
   // ----- waiting for my review -----
   const reviewSpecs: PrSpec[] = [
-    { repo: 'payments-api', id: 415, title: 'Подписи вебхуков провайдера', description: 'PAY-1210', source: 'feat/webhook-sig', destination: 'main', author: ANNA, updatedMin: 90, reviewers: [rv(ME, 'none'), rv(DMITRI, 'approved')] },
-    { repo: 'payments-api', id: 411, title: 'Метрики ретраев ledger-клиента', description: 'PAY-1195', source: 'chore/ledger-metrics', destination: 'main', author: DMITRI, updatedMin: 5 * 60, reviewers: [rv(ME, 'none'), rv(ANNA, 'none')] },
-    { repo: 'web-checkout', id: 869, title: 'Apple Pay на странице оплаты', description: 'WEB-870', source: 'feat/apple-pay', destination: 'main', author: LENA, updatedMin: 26 * 60, reviewers: [rv(ME, 'none'), rv(ANNA, 'approved')] },
-    { repo: 'shared-ui', id: 95, title: 'Токены отступов v2', description: 'UI-40', source: 'feat/spacing-v2', destination: 'main', author: LENA, updatedMin: 2 * 24 * 60, reviewers: [rv(ME, 'none'), rv(DMITRI, 'none')] }
+    { repo: 'payments-api', id: 415, title: 'Provider webhook signatures', description: 'PAY-1210', source: 'feat/webhook-sig', destination: 'main', author: ANNA, updatedMin: 90, reviewers: [rv(ME, 'none'), rv(DMITRI, 'approved')] },
+    { repo: 'payments-api', id: 411, title: 'Retry metrics for the ledger client', description: 'PAY-1195', source: 'chore/ledger-metrics', destination: 'main', author: DMITRI, updatedMin: 5 * 60, reviewers: [rv(ME, 'none'), rv(ANNA, 'none')] },
+    { repo: 'web-checkout', id: 869, title: 'Apple Pay on the checkout page', description: 'WEB-870', source: 'feat/apple-pay', destination: 'main', author: LENA, updatedMin: 26 * 60, reviewers: [rv(ME, 'none'), rv(ANNA, 'approved')] },
+    { repo: 'shared-ui', id: 95, title: 'Spacing tokens v2', description: 'UI-40', source: 'feat/spacing-v2', destination: 'main', author: LENA, updatedMin: 2 * 24 * 60, reviewers: [rv(ME, 'none'), rv(DMITRI, 'none')] }
   ]
   for (const s of reviewSpecs) {
     add(
@@ -487,18 +487,18 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
   // ----- history: 37 merged, 3 declined -----
   const repos = ['payments-api', 'web-checkout', 'shared-ui']
   const mergedTitles = [
-    'Ретраи для ledger-клиента',
-    'Маскирование PAN в логах',
-    'Пагинация списка платежей',
-    'Таймзона в отчётах',
-    'Валидация IBAN',
-    'Обновить Node до 22',
-    'Кеш курсов валют',
-    'Новый формат чека',
-    'Тёмная тема для виджета',
-    'Удалить старый SDK оплаты',
-    'Флаг для A/B checkout',
-    'Индекс по payment_id'
+    'Retries for the ledger client',
+    'Mask PAN in logs',
+    'Paginate the payments list',
+    'Time zone in reports',
+    'IBAN validation',
+    'Upgrade Node to 22',
+    'Cache exchange rates',
+    'New receipt format',
+    'Dark theme for the widget',
+    'Remove the old payment SDK',
+    'Flag for the A/B checkout',
+    'Index on payment_id'
   ]
   for (let i = 0; i < 40; i++) {
     const repo = repos[i % 3] as string

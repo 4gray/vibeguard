@@ -1,12 +1,12 @@
-# payments-api — инструкции для агентов
+# payments-api — instructions for agents
 
-## Код
+## Code
 
-- Деньги храним в минорных единицах, не во float
-- Каждая публичная функция сервиса покрыта unit-тестом
-- Не добавлять зависимости без ADR
+- Money is stored in minor units, never as float
+- Every public service function has a unit test
+- No new dependencies without an ADR
 
 ```bash
 pnpm test
-- это не правило, это пример внутри блока кода
+- not a rule, an example inside a code block
 ```

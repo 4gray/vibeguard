@@ -13,41 +13,41 @@ const pass = (title: string, source: string, level: Assessment['rules'][number][
 export const CANNED_ASSESSMENTS: Record<string, Canned> = {
   'payments-api#413': {
     summary:
-      'Интеграционный тест падает, и он же подтверждает гонку, которую отметил Bugbot. Правило ADR-017 нарушено в том же месте.',
+      'The integration test fails, and it confirms the race Bugbot flagged. ADR-017 is broken in the same place.',
     rules: [
       {
-        title: 'Идемпотентность через таблицу ключей, не через Redis-lock',
+        title: 'Idempotency via a keys table, not a Redis lock',
         verdict: 'fail',
-        source: 'ADR-017 · Confluence · уровень компании',
+        source: 'ADR-017 · Confluence · company level',
         level: 'company',
         evidence: 'refund.service.ts:84  redis.lock(key, 5000)'
       },
       {
-        title: 'Доменные ошибки наследуют DomainError',
+        title: 'Domain errors extend DomainError',
         verdict: 'warn',
-        source: '.agents/rules/errors.md · уровень репо',
+        source: '.agents/rules/errors.md · repo level',
         level: 'repo',
         evidence: 'refund.errors.ts:12  class RefundFailed extends Error'
       },
-      pass('Миграции только аддитивные', '.cursor/rules/db.mdc'),
-      pass('Публичные эндпоинты покрыты контрактными тестами', 'Payments guidelines · уровень команды', 'team'),
-      pass('Деньги храним в минорных единицах, не во float', '.cursor/rules/money.mdc'),
-      pass('Логи без персональных данных', '.cursor/rules/logging.mdc'),
-      pass('Внешние вызовы только через клиентов из src/clients', '.cursor/rules/clients.mdc'),
-      pass('Refund всегда ссылается на исходный платёж', 'src/refunds/AGENTS.md'),
-      pass('Время только в UTC', '.agents/rules/time.md')
+      pass('Migrations are additive only', '.cursor/rules/db.mdc'),
+      pass('Public endpoints are covered by contract tests', 'Payments guidelines · team level', 'team'),
+      pass('Money is stored in minor units, never as float', '.cursor/rules/money.mdc'),
+      pass('No personal data in logs', '.cursor/rules/logging.mdc'),
+      pass('External calls only through clients from src/clients', '.cursor/rules/clients.mdc'),
+      pass('A refund always references the original payment', 'src/refunds/AGENTS.md'),
+      pass('Time only in UTC', '.agents/rules/time.md')
     ],
     jiraKey: 'PAY-1202',
     acceptance: [
-      { text: 'Повторный запрос с тем же ключом не создаёт второй refund', met: true },
-      { text: 'Частичный refund не превышает сумму платежа', met: true },
-      { text: 'Событие RefundCreated публикуется в outbox', met: false, note: 'в диффе не найдено' }
+      { text: 'A repeated request with the same key does not create a second refund', met: true },
+      { text: 'A partial refund never exceeds the payment amount', met: true },
+      { text: 'The RefundCreated event is published to the outbox', met: false, note: 'not found in the diff' }
     ],
     riskFactors: [],
     context: [
       { label: 'PAY-1202', meta: 'In Review', kind: 'jira' },
-      { label: 'Эпик PAY-1200', meta: '4 из 7', kind: 'epic' },
-      { label: 'ADR-017 · Идемпотентность', kind: 'doc' },
+      { label: 'Epic PAY-1200', meta: '4 of 7', kind: 'epic' },
+      { label: 'ADR-017 · Idempotency', kind: 'doc' },
       { label: 'Payments guidelines', kind: 'doc' }
     ],
     epic: { key: 'PAY-1200', title: 'Refunds v2', done: 4, total: 7 },
@@ -55,72 +55,72 @@ export const CANNED_ASSESSMENTS: Record<string, Canned> = {
     costUsd: 0.03
   },
   'payments-api#412': {
-    summary: 'Модель и миграция соответствуют плану. Миграция аддитивная, тесты на модель есть.',
+    summary: 'The model and migration follow the plan. The migration is additive and the model has tests.',
     rules: [
-      pass('Миграции только аддитивные', '.cursor/rules/db.mdc'),
-      pass('Деньги храним в минорных единицах, не во float', '.cursor/rules/money.mdc'),
-      pass('Refund всегда ссылается на исходный платёж', 'src/refunds/AGENTS.md'),
-      pass('Время только в UTC', '.agents/rules/time.md'),
-      pass('Каждая публичная функция сервиса покрыта unit-тестом', 'AGENTS.md')
+      pass('Migrations are additive only', '.cursor/rules/db.mdc'),
+      pass('Money is stored in minor units, never as float', '.cursor/rules/money.mdc'),
+      pass('A refund always references the original payment', 'src/refunds/AGENTS.md'),
+      pass('Time only in UTC', '.agents/rules/time.md'),
+      pass('Every public service function has a unit test', 'AGENTS.md')
     ],
     jiraKey: 'PAY-1201',
     acceptance: [
-      { text: 'Таблица refunds создаётся миграцией без изменения payments', met: true },
-      { text: 'Сумма refund хранится в минорных единицах', met: true }
+      { text: 'The refunds table is created by a migration that leaves payments untouched', met: true },
+      { text: 'The refund amount is stored in minor units', met: true }
     ],
     riskFactors: [],
     context: [
       { label: 'PAY-1201', meta: 'In Review', kind: 'jira' },
-      { label: 'Эпик PAY-1200', meta: '4 из 7', kind: 'epic' }
+      { label: 'Epic PAY-1200', meta: '4 of 7', kind: 'epic' }
     ],
     epic: { key: 'PAY-1200', title: 'Refunds v2', done: 4, total: 7 },
     tokens: 28_000,
     costUsd: 0.02
   },
   'payments-api#409': {
-    summary: 'Обновление драйвера без изменений API. Конфликт в lock-файле нужно разрешить ребейзом на main.',
-    rules: [pass('Не добавлять зависимости без ADR', 'AGENTS.md'), pass('Логи без персональных данных', '.cursor/rules/logging.mdc')],
+    summary: 'A driver upgrade with no API changes. The lock-file conflict needs a rebase on main.',
+    rules: [pass('No new dependencies without an ADR', 'AGENTS.md'), pass('No personal data in logs', '.cursor/rules/logging.mdc')],
     jiraKey: 'PAY-1188',
-    acceptance: [{ text: 'Пул соединений работает на pg 9.1', met: true }],
-    riskFactors: [{ points: 16, text: 'Мажорное обновление драйвера БД: меняется работа пула соединений' }],
+    acceptance: [{ text: 'The connection pool works on pg 9.1', met: true }],
+    riskFactors: [{ points: 16, text: 'Major database driver upgrade: connection pooling behaves differently' }],
     context: [{ label: 'PAY-1188', meta: 'In Progress', kind: 'jira' }],
     tokens: 19_000,
     costUsd: 0.01
   },
   'web-checkout#866': {
-    summary: 'Округление исправлено, но через toFixed: Bugbot прав, 1.005 даст 1.00. Ревьюер просит formatMoney().',
+    summary: 'Rounding is fixed, but with toFixed: Bugbot is right that 1.005 gives 1.00. The reviewer asks for formatMoney().',
     rules: [
       {
-        title: 'Суммы форматируем через formatMoney()',
+        title: 'Amounts are formatted with formatMoney()',
         verdict: 'warn',
-        source: 'AGENTS.md · уровень репо',
+        source: 'AGENTS.md · repo level',
         level: 'repo',
         evidence: 'OrderSummary.tsx:41  total.toFixed(2)'
       },
-      pass('Компоненты оплаты грузятся лениво', 'AGENTS.md')
+      pass('Payment components load lazily', 'AGENTS.md')
     ],
     jiraKey: 'WEB-861',
     acceptance: [
-      { text: 'Итог в сводке совпадает с суммой списания', met: true },
-      { text: 'Округление банковское для всех валют', met: false, note: 'нет теста для JPY' }
+      { text: 'The summary total matches the charged amount', met: true },
+      { text: "Banker's rounding for every currency", met: false, note: 'no test for JPY' }
     ],
-    riskFactors: [{ points: 8, text: 'Меняет отображение суммы, которую видит покупатель' }],
+    riskFactors: [{ points: 8, text: 'Changes how the amount the customer sees is displayed' }],
     context: [
       { label: 'WEB-861', meta: 'In Review', kind: 'jira' },
-      { label: 'Эпик WEB-880', meta: '2 из 5', kind: 'epic' }
+      { label: 'Epic WEB-880', meta: '2 of 5', kind: 'epic' }
     ],
     epic: { key: 'WEB-880', title: 'Checkout A/B', done: 2, total: 5 },
     tokens: 22_000,
     costUsd: 0.02
   },
   'shared-ui#97': {
-    summary: 'Состояние загрузки добавлено, story есть. Spinner использует цвет не из токенов.',
+    summary: 'The loading state is added and has a story. The spinner uses a colour that is not from the tokens.',
     rules: [
-      pass('Каждый компонент имеет story в Storybook', 'AGENTS.md'),
+      pass('Every component has a Storybook story', 'AGENTS.md'),
       {
-        title: 'Цвета только из токенов',
+        title: 'Colours only from tokens',
         verdict: 'warn',
-        source: 'AGENTS.md · уровень репо',
+        source: 'AGENTS.md · repo level',
         level: 'repo',
         evidence: 'Spinner.tsx:9  stroke="#2846a8"'
       }
@@ -148,16 +148,16 @@ export function demoChat(prRef: string, now = Date.now()): ChatMessage[] {
       role: 'agent',
       model: 'composer-2.5',
       createdOn: t(20),
-      text: 'Тест падает из-за той же гонки, что нашёл Bugbot в строке 88: lock снимается до коммита транзакции. Переход на таблицу ключей по ADR-017 закрывает оба замечания.'
+      text: 'The test fails because of the same race Bugbot found on line 88: the lock is released before the transaction commits. Moving to a keys table per ADR-017 closes both findings.'
     },
-    { id: 'demo-2', role: 'user', createdOn: t(12), text: 'А outbox по критериям — это в этом PR или в #414?' },
+    { id: 'demo-2', role: 'user', createdOn: t(12), text: 'Is the outbox from the criteria in this PR or in #414?' },
     {
       id: 'demo-3',
       role: 'agent',
       model: 'composer-2.5',
       createdOn: t(11),
-      text: 'По `plans/refunds-v2.md` outbox входит в шаг 2, то есть в этот PR. В #414 его тоже нет, так что критерий сейчас не закрыт ни одним PR стека.',
-      offers: ['Предложить патч в worktree', 'Черновик ответа Bugbot']
+      text: 'Per `plans/refunds-v2.md` the outbox belongs to step 2, so this PR. #414 does not have it either, so no PR in the stack covers that criterion yet.',
+      offers: ['Suggest a patch in the worktree', 'Draft a reply to Bugbot']
     }
   ]
 }

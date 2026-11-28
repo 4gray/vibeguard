@@ -1,7 +1,7 @@
 ---
-description: Миграции только аддитивные
+description: Migrations are additive only
 globs: migrations/**/*.sql
 alwaysApply: false
 ---
-Не удаляйте и не переименовывайте колонки в той же миграции, где меняется код.
-Сначала добавляем, потом переносим данные, удаляем отдельным релизом.
+Do not drop or rename columns in the same migration that changes the code.
+Add first, then move the data, and drop in a separate release.

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import type { AgentRiskFactor, PrComment, PullRequest, RepoRule, RuleResult, DiffStat } from '@shared/types'
+import type { AgentRiskFactor, PrComment, PullRequest, RepoRule, RuleResult, DiffStat, UiLanguage } from '@shared/types'
 import { AgentError } from './errors'
 
 /** Caps that keep one assessment inside a predictable token budget. */
@@ -24,16 +24,20 @@ export function rulesHash(rules: RepoRule[]): string {
   return h.digest('hex').slice(0, 12)
 }
 
-export const ASSESS_SYSTEM_PROMPT = [
-  'Ты проверяешь pull request на соответствие правилам репозитория.',
-  'Рабочая папка — копия репозитория на head-коммите PR. Можно читать файлы (read, grep, glob, ls), но ничего не меняй.',
-  'Проверяй только изменения этого PR, а не весь репозиторий.',
-  'Ответь ОДНИМ JSON-объектом без Markdown и без текста вокруг. Схема в сообщении пользователя.',
-  'Пиши summary и тексты по-русски, коротко и по делу.'
-].join('\n')
+export const LANGUAGE_NAME: Record<UiLanguage, string> = { en: 'English', ru: 'Russian' }
+
+export function assessSystemPrompt(language: UiLanguage): string {
+  return [
+    "You check a pull request against the repository's own rules.",
+    'The working folder is a copy of the repository at the PR head commit. You may read files (read, grep, glob, ls); change nothing.',
+    'Judge only what this PR changes, not the whole repository.',
+    'Reply with ONE JSON object, no Markdown and no text around it. The schema is in the user message.',
+    `Write the summary, evidence and risk texts in ${LANGUAGE_NAME[language]}, short and to the point.`
+  ].join('\n')
+}
 
 function clip(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n)}\n…[обрезано ${s.length - n} символов]` : s
+  return s.length > n ? `${s.slice(0, n)}\n…[${s.length - n} more characters cut]` : s
 }
 
 export interface AssessPromptInput {
@@ -45,50 +49,53 @@ export interface AssessPromptInput {
   patch: string | null
 }
 
+/** Marker the mock SDK (and tests) use to tell an assessment prompt from a chat message. */
+export const RESPONSE_FORMAT_HEADING = '## Response format'
+
 export function buildAssessPrompt(i: AssessPromptInput): string {
   const out: string[] = []
   out.push(`# PR #${i.pr.id}: ${i.pr.title}`)
-  out.push(`Ветка ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit}`)
-  if (i.pr.description.trim()) out.push('', '## Описание', clip(i.pr.description.trim(), LIMITS.description))
+  out.push(`Branch ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit}`)
+  if (i.pr.description.trim()) out.push('', '## Description', clip(i.pr.description.trim(), LIMITS.description))
 
-  out.push('', `## Изменённые файлы (+${i.diff.linesAdded} −${i.diff.linesRemoved})`)
+  out.push('', `## Changed files (+${i.diff.linesAdded} −${i.diff.linesRemoved})`)
   for (const f of i.diff.files.slice(0, 200)) out.push(`- ${f.status} ${f.path} (+${f.linesAdded} −${f.linesRemoved})`)
-  if (i.diff.files.length > 200) out.push(`- … ещё ${i.diff.files.length - 200}`)
+  if (i.diff.files.length > 200) out.push(`- … ${i.diff.files.length - 200} more`)
 
-  if (i.patch) out.push('', '## Дифф', '```diff', clip(i.patch, LIMITS.patch), '```')
-  else out.push('', 'Полного диффа нет: смотри изменённые файлы в рабочей папке.')
+  if (i.patch) out.push('', '## Diff', '```diff', clip(i.patch, LIMITS.patch), '```')
+  else out.push('', 'No full diff available: read the changed files in the working folder.')
 
   const open = i.comments.filter((c) => !c.deleted && !c.resolved).slice(0, LIMITS.comments)
   if (open.length) {
-    out.push('', '## Открытые комментарии ревью (контекст, не правила)')
+    out.push('', '## Open review comments (context, not rules)')
     for (const c of open) {
       const where = c.inline ? ` [${c.inline.path}${c.inline.line ? `:${c.inline.line}` : ''}]` : ''
       out.push(`- ${c.author.displayName}${where}: ${clip(c.body.replace(/\s+/g, ' '), LIMITS.commentBody)}`)
     }
   }
 
-  out.push('', '## Правила')
+  out.push('', '## Rules')
   let used = 0
   for (const r of i.rules) {
     const body = clip(r.body.trim(), LIMITS.ruleBody)
     used += body.length
-    const scope = r.globs?.length ? ` (файлы: ${r.globs.join(', ')})` : ''
-    out.push(`### id=${r.id} · ${r.title}${scope}`, `Источник: ${r.source.path}`)
+    const scope = r.globs?.length ? ` (files: ${r.globs.join(', ')})` : ''
+    out.push(`### id=${r.id} · ${r.title}${scope}`, `Source: ${r.source.path}`)
     if (used <= LIMITS.rulesTotal && body !== r.title) out.push(body)
     out.push('')
   }
 
   out.push(
-    '## Формат ответа',
-    'Верни JSON строго такого вида:',
-    '{"summary": "1–2 предложения: главное для мержа",',
-    ' "rules": [{"id": "<id правила>", "verdict": "pass" | "warn" | "fail", "evidence": "файл:строка  фрагмент (для warn/fail)"}],',
-    ` "riskFactors": [{"points": <целое от -${LIMITS.riskPoints} до ${LIMITS.riskPoints}>, "text": "почему этот PR рискованнее или безопаснее"}]}`,
+    RESPONSE_FORMAT_HEADING,
+    'Return JSON of exactly this shape:',
+    '{"summary": "1–2 sentences: what matters for merging",',
+    ' "rules": [{"id": "<rule id>", "verdict": "pass" | "warn" | "fail", "evidence": "file:line  snippet (for warn/fail)"}],',
+    ` "riskFactors": [{"points": <integer from -${LIMITS.riskPoints} to ${LIMITS.riskPoints}>, "text": "why this PR is riskier or safer"}]}`,
     '',
-    `- Вердикт для КАЖДОГО правила из списка, id копируй как есть.`,
-    '- pass: правило соблюдено или к изменениям не относится. warn: сомнительно. fail: явно нарушено в этом PR.',
-    '- fail и warn только с evidence из диффа.',
-    `- riskFactors: до ${LIMITS.riskFactors} факторов, которых нет в фактах выше (размер диффа, миграции и Bugbot уже учтены). Можно пустой массив.`
+    '- A verdict for EVERY rule in the list; copy the id as is.',
+    '- pass: the rule holds or does not apply to these changes. warn: doubtful. fail: clearly broken by this PR.',
+    '- warn and fail only with evidence from the diff.',
+    `- riskFactors: up to ${LIMITS.riskFactors} factors not already in the facts above (diff size, migrations and Bugbot are counted). An empty array is fine.`
   )
   return out.join('\n')
 }
@@ -134,7 +141,9 @@ export interface ParsedAssessment {
  * Validates the agent's JSON and maps rule ids back to our rules. Unknown ids are dropped;
  * rules without a verdict become warn ("not checked") so nothing silently passes.
  */
-export function parseAssessment(text: string, rules: RepoRule[]): ParsedAssessment {
+const NO_VERDICT: Record<UiLanguage, string> = { en: 'the agent returned no verdict', ru: 'агент не вернул вердикт' }
+
+export function parseAssessment(text: string, rules: RepoRule[], language: UiLanguage = 'en'): ParsedAssessment {
   const parsed = Output.safeParse(extractJson(text))
   if (!parsed.success) throw new AgentError('cursor-bad-output', parsed.error.issues[0]?.message)
   const out = parsed.data
@@ -144,7 +153,7 @@ export function parseAssessment(text: string, rules: RepoRule[]): ParsedAssessme
     const v = byId.get(rule.id)
     if (!v) {
       missing++
-      return { title: rule.title, verdict: 'warn', source: rule.source.path, level: 'repo', evidence: 'агент не вернул вердикт' }
+      return { title: rule.title, verdict: 'warn', source: rule.source.path, level: 'repo', evidence: NO_VERDICT[language] }
     }
     const evidence = v.evidence?.trim()
     return {
@@ -168,4 +177,4 @@ export function parseAssessment(text: string, rules: RepoRule[]): ParsedAssessme
 }
 
 export const REPAIR_PROMPT =
-  'Предыдущий ответ не разобрался как JSON по схеме. Верни только JSON-объект {"summary","rules","riskFactors"} без какого-либо текста вокруг.'
+  'The previous reply did not parse as JSON of the schema. Return only the JSON object {"summary","rules","riskFactors"} with no text around it.'

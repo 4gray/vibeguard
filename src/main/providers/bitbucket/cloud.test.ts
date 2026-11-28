@@ -96,7 +96,7 @@ describe('CloudBitbucketProvider (recorded JSON)', () => {
     const steps = await p.listPipelineSteps(repo, latest!.id)
     expect(steps.map((s) => [s.name, s.status, s.durationSec])).toEqual([
       ['install', 'passed', 48],
-      ['lint и typecheck', 'passed', 72],
+      ['lint and typecheck', 'passed', 72],
       ['test:integration', 'failed', 220]
     ])
     expect(steps[2]?.failureExcerpt).toBe('RefundService › retries with same key\nexpected 1 refund, received 2')

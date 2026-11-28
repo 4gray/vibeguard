@@ -13,7 +13,7 @@ describe('loadRepoRules on the sample repo', () => {
 
   it('keeps the .mdc copy of a duplicated rule and records where the others were', async () => {
     const r = await loadRepoRules(SAMPLE)
-    const mig = r.rules.find((x) => x.title === 'Миграции только аддитивные')
+    const mig = r.rules.find((x) => x.title === 'Migrations are additive only')
     expect(mig?.source).toEqual({ kind: 'cursor-mdc', path: '.cursor/rules/db.mdc' })
     expect(mig?.globs).toEqual(['migrations/**/*.sql'])
     expect(mig?.duplicateSources).toEqual(['src/refunds/AGENTS.md'])
@@ -38,8 +38,8 @@ describe('loadRepoRules on the sample repo', () => {
       ])
     )
     expect(r.rules.some((x) => x.title.includes('node_modules'))).toBe(false)
-    expect(r.rules.some((x) => x.title.includes('пример внутри блока кода'))).toBe(false)
-    expect(r.rules.find((x) => x.source.path === '.agents/rules/errors.md')?.title).toBe('Доменные ошибки наследуют DomainError')
+    expect(r.rules.some((x) => x.title.includes('an example inside a code block'))).toBe(false)
+    expect(r.rules.find((x) => x.source.path === '.agents/rules/errors.md')?.title).toBe('Domain errors extend DomainError')
     expect(r.skills).toEqual(['migration-check', 'refund-debug', 'release-notes'])
   })
 

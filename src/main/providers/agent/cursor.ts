@@ -1,18 +1,20 @@
-import type { Assessment, ChatMessage } from '@shared/types'
+import type { Assessment, ChatMessage, UiLanguage } from '@shared/types'
 import type { AgentProvider, AssessInput, ChatInput, ChatReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
-import { ASSESS_SYSTEM_PROMPT, REPAIR_PROMPT, buildAssessPrompt, parseAssessment, rulesHash } from './assessPrompt'
+import { LANGUAGE_NAME, REPAIR_PROMPT, assessSystemPrompt, buildAssessPrompt, parseAssessment, rulesHash } from './assessPrompt'
 
 /** Assessment and chat only read the worktree. Edits come later, behind an explicit confirmation. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
 
-export const CHAT_SYSTEM_PROMPT = [
-  'Ты помогаешь автору довести pull request до мержа.',
-  'Рабочая папка — копия репозитория на head-коммите PR. Можно только читать файлы, ничего не меняй.',
-  'Отвечай по-русски, коротко. Пути к файлам и идентификаторы пиши в `обратных кавычках`.',
-  'Если для ответа нужно изменить код, опиши правку, но не применяй её.'
-].join('\n')
+export function chatSystemPrompt(language: UiLanguage): string {
+  return [
+    'You help the author get a pull request ready to merge.',
+    'The working folder is a copy of the repository at the PR head commit. You may only read files; change nothing.',
+    `Answer in ${LANGUAGE_NAME[language]}, briefly. Put file paths and identifiers in \`backticks\`.`,
+    'If the answer needs a code change, describe the change but do not apply it.'
+  ].join('\n')
+}
 
 /** Where chat agent ids live between launches, so a PR's conversation resumes after restart. */
 export interface ChatAgentIds {
@@ -24,6 +26,8 @@ export interface CursorAgentDeps {
   sdk: CursorSdk
   apiKey: string
   chatIds: ChatAgentIds
+  /** language for the agent's answers, follows the UI */
+  language?: () => UiLanguage
   now?: () => number
 }
 
@@ -45,6 +49,10 @@ export class CursorAgentProvider implements AgentProvider {
 
   private now(): number {
     return this.d.now?.() ?? Date.now()
+  }
+
+  private lang(): UiLanguage {
+    return this.d.language?.() ?? 'en'
   }
 
   listModels(): Promise<string[]> {
@@ -78,19 +86,19 @@ export class CursorAgentProvider implements AgentProvider {
     const ref = `${input.pr.repo}#${input.pr.id}`
     let agent: SdkAgent | null = null
     try {
-      agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · оценка ${ref}`, ASSESS_SYSTEM_PROMPT))
+      agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · assess ${ref}`, assessSystemPrompt(this.lang())))
       const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: input.rules, patch: input.patch })
       let result = await finished(await agent.send(prompt))
       let tokens = result.usage?.totalTokens ?? 0
       let parsed
       try {
-        parsed = parseAssessment(result.result ?? '', input.rules)
+        parsed = parseAssessment(result.result ?? '', input.rules, this.lang())
       } catch (e) {
         if (!(e instanceof AgentError) || e.code !== 'cursor-bad-output') throw e
         // one repair turn on the same conversation; the model still has the full context
         result = await finished(await agent.send(REPAIR_PROMPT))
         tokens += result.usage?.totalTokens ?? 0
-        parsed = parseAssessment(result.result ?? '', input.rules)
+        parsed = parseAssessment(result.result ?? '', input.rules, this.lang())
       }
       const usage = await agent.getUsage().catch(() => null)
       return {
@@ -120,7 +128,7 @@ export class CursorAgentProvider implements AgentProvider {
     const cached = this.chats.get(key)
     if (cached && cached.cwd === cwd) return { s: cached, fresh: false }
     if (cached) this.resetChat(key)
-    const opts = this.options(input.model, cwd, `VibeGuard · чат ${input.pr.repo}#${input.pr.id}`, CHAT_SYSTEM_PROMPT)
+    const opts = this.options(input.model, cwd, `VibeGuard · chat ${input.pr.repo}#${input.pr.id}`, chatSystemPrompt(this.lang()))
     const known = this.d.chatIds.get(key)
     let agent: SdkAgent | null = null
     if (known) agent = await this.d.sdk.resumeAgent(known, opts).catch(() => null)
@@ -199,11 +207,11 @@ async function pipeText(run: SdkRun, onText: (chunk: string) => void): Promise<v
 
 function chatPreamble(i: ChatInput): string {
   const lines = [
-    `Контекст: PR #${i.pr.id} «${i.pr.title}», ветка ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit.slice(0, 7)}.`
+    `Context: PR #${i.pr.id} "${i.pr.title}", branch ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit.slice(0, 7)}.`
   ]
   const a = i.assessment
   if (a) {
-    lines.push(`Последняя оценка (коммит ${a.commit.slice(0, 7)}): ${a.summary}`)
+    lines.push(`Latest assessment (commit ${a.commit.slice(0, 7)}): ${a.summary}`)
     const flagged = a.rules.filter((r) => r.verdict !== 'pass')
     for (const r of flagged) lines.push(`- ${r.verdict.toUpperCase()} ${r.title} (${r.source})${r.evidence ? `: ${r.evidence}` : ''}`)
   }

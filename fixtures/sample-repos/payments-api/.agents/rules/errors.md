@@ -1,3 +1,3 @@
-# Доменные ошибки наследуют DomainError
+# Domain errors extend DomainError
 
-Так обработчик HTTP превращает их в 4xx с кодом, а не в 500.
+That way the HTTP handler turns them into a 4xx with a code, not a 500.

@@ -60,6 +60,8 @@ describe('CursorAgentProvider.assess', () => {
       tools: READ_ONLY_TOOLS,
       local: { cwd: '/tmp/wt/413', settingSources: [] }
     })
+    expect(create?.options).not.toHaveProperty('systemPrompt')
+    expect(sdk.calls.find((c) => c.kind === 'send')?.message).toMatch(/^You check a pull request/)
     // the assessment agent is single-use
     expect(sdk.calls.at(-1)).toMatchObject({ kind: 'close' })
   })
@@ -74,7 +76,9 @@ describe('CursorAgentProvider.assess', () => {
       }
     })
     const a = await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() }).assess(input())
-    expect(sdk.calls.filter((c) => c.kind === 'send')).toHaveLength(2)
+    const sends = sdk.calls.filter((c) => c.kind === 'send')
+    expect(sends).toHaveLength(2)
+    expect(sends[1]?.message).toMatch(/^You check a pull request[\s\S]*The previous reply did not parse as JSON/)
     expect(a.rules.map((r) => r.verdict)).toEqual(['fail', 'warn'])
     expect(a.missingVerdicts).toBe(1)
     expect(a.riskFactors).toEqual([{ points: 8, text: 'Touches refund logic' }])
@@ -119,8 +123,9 @@ describe('CursorAgentProvider.chat', () => {
     expect(r2.tokens).toBeGreaterThan(0)
     const sends = sdk.calls.filter((c) => c.kind === 'send')
     expect(sdk.calls.filter((c) => c.kind === 'create')).toHaveLength(1)
-    expect(sends[0]?.message).toContain('Context: PR #413')
-    expect(sends[1]?.message).toBe('How do I fix it?')
+    expect(sends[0]?.message).toMatch(/^You help the author[\s\S]*Context: PR #413[\s\S]*Why does the test fail\?$/)
+    expect(sends[1]?.message).toMatch(/^You help the author[\s\S]*How do I fix it\?$/)
+    expect(sends[1]?.message).not.toContain('Context: PR #413')
     expect(sends[1]?.model).toBe('composer-2.5')
     expect(store.map.get(PR.key)).toBe(sends[0]?.agentId)
   })
@@ -130,7 +135,9 @@ describe('CursorAgentProvider.chat', () => {
     const store = ids()
     await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store }).chat(chatInput('Hello'))
     await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store }).chat(chatInput('One more question', 2))
-    expect(sdk.calls.filter((c) => c.kind === 'resume')).toHaveLength(1)
-    expect(sdk.calls.filter((c) => c.kind === 'send').at(-1)?.message).toBe('One more question')
+    const resumes = sdk.calls.filter((c) => c.kind === 'resume')
+    expect(resumes).toHaveLength(1)
+    expect(resumes[0]?.options).not.toHaveProperty('systemPrompt')
+    expect(sdk.calls.filter((c) => c.kind === 'send').at(-1)?.message).toMatch(/^You help the author[\s\S]*One more question$/)
   })
 })

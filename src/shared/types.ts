@@ -103,7 +103,7 @@ export interface BugbotNote {
 // ---------- rules ----------
 
 export type RuleLevel = 'company' | 'team' | 'repo'
-export type RuleSourceKind = 'cursor-mdc' | 'agents-md' | 'agents-dir'
+export type RuleSourceKind = 'cursor-mdc' | 'agents-md' | 'agents-dir' | 'confluence'
 
 export interface RepoRule {
   id: string
@@ -114,6 +114,10 @@ export interface RepoRule {
   alwaysApply?: boolean
   /** other files that contained the same rule and were hidden as duplicates */
   duplicateSources: string[]
+  /** repo when absent; company and team rules come from Confluence */
+  level?: RuleLevel
+  /** link to the page, for Confluence rules */
+  url?: string
 }
 
 export interface RulesLoadResult {
@@ -133,6 +137,8 @@ export interface RuleResult {
   source: string
   level: RuleLevel
   evidence?: string
+  /** the Confluence page, for company and team rules */
+  url?: string
 }
 
 export interface AcceptanceCriterion {
@@ -150,6 +156,58 @@ export interface ContextLink {
   label: string
   meta?: string
   kind: 'jira' | 'epic' | 'doc'
+  url?: string
+}
+
+// ---------- Jira and Confluence ----------
+
+export type JiraStatusCategory = 'new' | 'indeterminate' | 'done'
+
+export interface JiraEpic {
+  key: string
+  title: string
+  done: number
+  total: number
+  url?: string
+}
+
+/** The PR's Jira issue, read with the Atlassian connection (or from fixtures in demo). */
+export interface JiraIssue {
+  key: string
+  url: string
+  summary: string
+  status: string
+  statusCategory: JiraStatusCategory
+  type: string
+  /** criteria from the "Acceptance criteria" section of the description (or a configured field) */
+  acceptance: string[]
+  epic?: JiraEpic
+  fetchedAt: string
+}
+
+/** A Confluence space, optionally narrowed to pages with one label. */
+export interface ConfluenceSource {
+  space: string
+  label?: string
+}
+
+export interface ConfluencePageInfo {
+  id: string
+  title: string
+  url: string
+  space: string
+  version?: number
+}
+
+/** Company-wide rules: the same Confluence sources for every repo. */
+export interface CompanyRules {
+  sources: ConfluenceSource[]
+}
+
+export interface CompanyRulesOverview extends CompanyRules {
+  /** pages found per source, in the same order; null when the source could not be read */
+  found: ({ pages: ConfluencePageInfo[] } | { error: string })[]
+  available: boolean
 }
 
 export interface Assessment {
@@ -170,6 +228,8 @@ export interface Assessment {
   rulesHash?: string
   /** rules the agent did not return a verdict for (shown as warn) */
   missingVerdicts?: number
+  /** rule sources that could not be read for this assessment, e.g. "Confluence" */
+  skippedSources?: string[]
 }
 
 // ---------- readiness ----------
@@ -263,6 +323,8 @@ export interface RepoSettings {
   bugbotAuthor: string
   bugbotBlocking: Severity[]
   jiraKeyPattern: string
+  /** Jira field with the acceptance criteria (e.g. customfield_10042); default: the description section */
+  jiraAcceptanceField?: string
   criticalPaths: CriticalPath[]
   migrationGlobs: string[]
   plansGlob: string
@@ -280,6 +342,8 @@ export interface CursorConnection {
 export interface ConnectionStatus {
   bitbucket: { configured: boolean; email?: string; workspace?: string }
   cursor: CursorConnection
+  /** Jira and Confluence Cloud: site, email and an API token */
+  atlassian: { configured: boolean; site?: string; email?: string }
   secureStorage: boolean
 }
 

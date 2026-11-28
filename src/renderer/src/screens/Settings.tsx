@@ -15,7 +15,9 @@ import { RailItem, SelectField, Switch } from '../components/ui'
 export function SettingsRail({ current }: { current: string }) {
   const repos = useRepos().data ?? []
   const acc = useAccount().data
-  const configured = acc ? Number(acc.connections.bitbucket.configured) + Number(acc.connections.cursor.configured) : 0
+  const configured = acc
+    ? Number(acc.connections.bitbucket.configured) + Number(acc.connections.cursor.configured) + Number(acc.connections.atlassian.configured)
+    : 0
   return (
     <nav className="rail">
       <div className="scroll">
@@ -36,7 +38,7 @@ export function SettingsRail({ current }: { current: string }) {
         <RailItem on={current === 'models'} onClick={() => go({ screen: 'models' })}>
           {t.rail.modelsBudget}
         </RailItem>
-        <RailItem disabled title={t.rail.phase2} count={t.rail.phase2}>
+        <RailItem on={current === 'company-rules'} onClick={() => go({ screen: 'company-rules' })}>
           {t.rail.companyRules}
         </RailItem>
       </div>
@@ -51,6 +53,8 @@ export function SettingsRail({ current }: { current: string }) {
           {t.settings.meterBitbucket} <b>{acc.connections.bitbucket.configured ? t.settings.connected : t.settings.notConnected}</b>
           <br />
           {t.settings.meterCursor} <b>{acc.connections.cursor.configured ? t.settings.keySet : t.settings.keyNotSet}</b>
+          <br />
+          {t.settings.meterAtlassian} <b>{acc.demoMode || acc.connections.atlassian.configured ? t.settings.connected : t.settings.notConnected}</b>
           <br />
           {t.settings.meterAgent} <b>{t.agentVia[acc.agent]}</b>
         </div>
@@ -157,7 +161,36 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
     if (f.level === 'repo') return t.settings.foundRules(Number(kind), Number(a))
     if (kind === 'skills') return t.settings.foundSkills(Number(a))
     if (kind === 'pages') return t.settings.foundPages(Number(a))
-    return t.settings.phase2
+    if (kind === 'no-atlassian') return t.settings.noAtlassian
+    if (kind === 'no-sources') return t.settings.noSources
+    if (kind === 'no-ref') return t.settings.noRef
+    if (kind === 'error') return t.settings.readError
+    return '…'
+  }
+  const setTeamRef = (ref: string) =>
+    set(
+      'ruleLayers',
+      s.ruleLayers.map((l) => (l.level === 'team' ? { ...l, ref, source: ref.trim() ? `Confluence ${ref.trim()}` : 'Confluence' } : l))
+    )
+  const sourceCell = (l: RuleLayer) => {
+    if (l.level === 'company') {
+      return (
+        <>
+          <button type="button" className="linkish" onClick={() => go({ screen: 'company-rules' })}>
+            {t.settings.companySource}
+          </button>
+          <div className="quiet" style={{ fontSize: 12 }}>{t.settings.companySourceHelp}</div>
+        </>
+      )
+    }
+    if (l.level === 'team') {
+      return (
+        <div className="input mono ref">
+          <input aria-label={t.settings.teamRefLabel} value={l.ref ?? ''} placeholder={t.settings.teamRefPlaceholder} onChange={(e) => setTeamRef(e.target.value)} spellCheck={false} />
+        </div>
+      )
+    }
+    return <span className="mono">{l.source}</span>
   }
 
   return (
@@ -227,9 +260,7 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
                 return (
                   <tr key={l.level}>
                     <td>{t.settings.levels[l.level]}</td>
-                    <td>
-                      <span className="mono">{l.source}</span>
-                    </td>
+                    <td>{sourceCell(l)}</td>
                     <td className={avail ? '' : 'quiet'}>{found(l)}</td>
                     <td>
                       <Switch on={l.enabled} disabled={!avail} label={t.settings.levels[l.level]} onChange={(v) => setLayer(l.level, v)} />
@@ -265,6 +296,26 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
                 <input id="jira" value={s.jiraKeyPattern} onChange={(e) => set('jiraKeyPattern', e.target.value)} spellCheck={false} />
               </div>
               {!regexOk && <div className="help err">{t.settings.badRegex}</div>}
+            </div>
+            <div className="field">
+              <label htmlFor="jiraac">{t.settings.jiraAcceptanceField}</label>
+              <div className="input mono">
+                <input
+                  id="jiraac"
+                  value={s.jiraAcceptanceField ?? ''}
+                  placeholder={t.settings.jiraAcceptancePlaceholder}
+                  onChange={(e) => {
+                    const v = e.target.value.trim()
+                    setS((prev) => {
+                      const { jiraAcceptanceField: _drop, ...rest } = prev
+                      return v ? { ...rest, jiraAcceptanceField: v } : rest
+                    })
+                    setStatus('')
+                  }}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="help">{t.settings.jiraAcceptanceHelp}</div>
             </div>
           </div>
         </div>

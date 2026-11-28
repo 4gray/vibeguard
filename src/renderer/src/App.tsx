@@ -6,6 +6,7 @@ import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
 import { AccountScreen } from './screens/Account'
 import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
+import { CompanyRulesScreen } from './screens/CompanyRules'
 
 export function App() {
   const route = useRoute()
@@ -25,5 +26,7 @@ export function App() {
       return <AccountScreen />
     case 'models':
       return <BudgetScreen />
+    case 'company-rules':
+      return <CompanyRulesScreen />
   }
 }

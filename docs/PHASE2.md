@@ -49,9 +49,8 @@ Phase 1 built the deterministic harness (facts, readiness, risk, rules loader) w
 6. Note anything off in the Bitbucket mapping against live responses (phase 1 only saw recorded JSON) and in the SDK behaviour: whether assistant stream messages are deltas or whole messages, the real model ids for Grok, `getUsage().cost` on a Teams plan.
 
 ## Not in phase 2 (next)
-- Jira and Confluence (acceptance criteria, company/team rule layers, ADRs), probably via the Atlassian MCP server passed to the agent as `mcpServers`.
-- Auto-update.
-- The "Company rules" settings page.
+- Jira and Confluence and the "Company rules" page: done in [phase 3](PHASE3.md).
+- Auto-update: postponed while the repository is private.
 
 ## Follow-up in the same phase
 - **Packaging**: electron-builder builds unsigned DMGs for Apple Silicon and Intel (`pnpm dist:mac`). `better-sqlite3` is rebuilt for Electron per arch; the SDK's per-platform binaries (`@cursor/sdk-darwin-*`: ripgrep, tree-sitter) are installed for both Mac arches via `pnpm.supportedArchitectures` and unpacked from the asar.

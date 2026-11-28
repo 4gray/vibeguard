@@ -9,6 +9,7 @@ export type Route =
   | { screen: 'add-repo' }
   | { screen: 'account' }
   | { screen: 'models' }
+  | { screen: 'company-rules' }
 
 const list = (filter: PrFilter): Route => ({ screen: 'list', filter })
 
@@ -26,6 +27,8 @@ export function parseRoute(hash: string): Route {
       return { screen: 'account' }
     case 'models':
       return { screen: 'models' }
+    case 'company-rules':
+      return { screen: 'company-rules' }
     default:
       switch (parts[1]) {
         case 'review':
@@ -57,6 +60,8 @@ export function href(r: Route): string {
       return '#/account'
     case 'models':
       return '#/models'
+    case 'company-rules':
+      return '#/company-rules'
     case 'list': {
       const f = r.filter
       if (f.kind === 'repo') return `#/list/repo/${e(f.repoId)}`

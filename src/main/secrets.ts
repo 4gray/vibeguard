@@ -7,7 +7,7 @@ export interface Cipher {
   decryptString(encrypted: Buffer): string
 }
 
-export type SecretName = 'bitbucket.token' | 'cursor.apiKey'
+export type SecretName = 'bitbucket.token' | 'cursor.apiKey' | 'atlassian.token'
 
 export class SecureStorageUnavailableError extends Error {
   constructor() {

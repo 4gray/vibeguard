@@ -50,11 +50,11 @@ Phase 1 built the deterministic harness (facts, readiness, risk, rules loader) w
 ## Not in phase 2 (next)
 - Jira and Confluence (acceptance criteria, company/team rule layers, ADRs), probably via the Atlassian MCP server passed to the agent as `mcpServers`.
 - Agent edits from chat ("edits after confirmation"): needs a write-tools agent and a diff review step.
-- Code signing and notarization (needs an Apple Developer ID) and auto-update.
+- Auto-update.
 - The "Company rules" settings page.
 
 ## Follow-up in the same phase
 - **Packaging**: electron-builder builds unsigned DMGs for Apple Silicon and Intel (`pnpm dist:mac`). `better-sqlite3` is rebuilt for Electron per arch; the SDK's per-platform binaries (`@cursor/sdk-darwin-*`: ripgrep, tree-sitter) are installed for both Mac arches via `pnpm.supportedArchitectures` and unpacked from the asar.
-- **Release workflow**: Actions → Release → Run workflow (optional version). Runs typecheck, lint and tests on macOS, builds both DMGs and attaches them to a **draft** GitHub release. CI runs the checks on every PR.
+- **Release workflow**: Actions → Release → Run workflow (optional version). Runs typecheck, lint and tests on macOS, builds both DMGs and attaches them to a **draft** GitHub release, signed and notarized when the Apple secrets are set ([RELEASING.md](RELEASING.md)). CI runs the checks on every PR.
 - **English UI by default** with a language switch (Settings → Connections). The agent writes assessments and chat answers in the UI language; prompts are English. Demo data and fixtures are in English.
 - **Models and budget** screen: the Cursor model catalog with which repo uses which model, spend per day for 14 days, and per-repo daily limits.

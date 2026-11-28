@@ -20,6 +20,12 @@ export const ru = {
   modelsChat: 'Чат',
   settingsTitle: 'Настройки',
   demoBadge: 'демо',
+  agentVia: {
+    cursor: 'через Cursor',
+    fake: 'демо-агент',
+    unavailable: 'Cursor не подключён',
+    help: 'Кто отвечает: Cursor SDK с вашим ключом или демо-агент с готовыми ответами'
+  },
 
   rail: {
     work: 'Работа',
@@ -40,7 +46,7 @@ export const ru = {
     connections: 'Подключения',
     modelsBudget: 'Модели и бюджет',
     companyRules: 'Правила компании',
-    phase2: 'фаза 2'
+    phase2: 'позже'
   },
 
   list: {
@@ -169,7 +175,9 @@ export const ru = {
 
   detail: {
     openInCursor: 'Открыть в Cursor',
-    cursorLater: 'Интеграция с Cursor появится в фазе 2',
+    cursorNoClone: 'Укажите локальную папку репозитория в настройках, чтобы открыть PR в Cursor',
+    cursorOpening: 'Готовлю worktree…',
+    cursorOpened: (p: string) => `Открыто в Cursor: ${p}`,
     bitbucket: 'Bitbucket',
     demoLink: 'В демо-режиме ссылки ведут на несуществующий репозиторий',
     diffSummary: (files: number) => ` в ${files} ${plural(files, 'файле', 'файлах', 'файлах')}`,
@@ -227,7 +235,11 @@ export const ru = {
     readOnly: 'Только чтение · правки после подтверждения',
     send: 'Отправить',
     thinking: 'думает…',
-    chatUnavailable: 'Чат заработает после подключения Cursor (фаза 2).',
+    chatUnavailable: 'Чат заработает, когда вы подключите Cursor в настройках.',
+    agentFake: 'демо-агент',
+    agentCursor: 'Cursor',
+    autoAssessing: (n: number) => `Оцениваю новые коммиты: ${n}`,
+    cachedAssessment: 'Оценка для этого коммита уже есть',
     chatError: 'Не удалось отправить сообщение'
   },
 
@@ -236,6 +248,7 @@ export const ru = {
     agent: 'Агент',
     reviewModel: 'Модель для оценки PR',
     reviewModelHelp: 'Входит в пул подписки. Список моделей берётся из вашего аккаунта Cursor.',
+    notInCatalog: 'Этой модели нет в вашем каталоге Cursor',
     chatModel: 'Модель для чата',
     chatModelHelp: 'Можно переключить прямо в чате.',
     trigger: 'Когда оценивать',
@@ -253,7 +266,7 @@ export const ru = {
       `${n} ${plural(n, 'правило', 'правила', 'правил')}${dup ? `, ${dup} ${plural(dup, 'дубль скрыт', 'дубля скрыты', 'дублей скрыто')}` : ''}`,
     foundSkills: (n: number) => `${n} ${plural(n, 'скилл', 'скилла', 'скиллов')}`,
     foundPages: (n: number) => `${n} ${plural(n, 'страница', 'страницы', 'страниц')} · 18:02`,
-    phase2: 'Confluence — в фазе 2',
+    phase2: 'Confluence — в следующей фазе',
     layersHelp: 'Правило нижнего уровня перекрывает верхнее с тем же смыслом. В оценке у каждого правила виден источник.',
     signals: 'Сигналы статуса',
     bugbotAccount: 'Аккаунт Bugbot',
@@ -276,7 +289,8 @@ export const ru = {
     meterDemo: 'Демо-режим',
     meterDemoData: 'данные из фикстур',
     meterBitbucket: 'Bitbucket Cloud',
-    meterCursor: 'Cursor API key',
+    meterCursor: 'Cursor',
+    meterAgent: 'Агент',
     connected: 'подключён',
     notConnected: 'не подключён',
     keySet: 'задан',
@@ -296,7 +310,7 @@ export const ru = {
     sub: 'Токены хранятся в связке ключей macOS через Electron safeStorage и не покидают этот компьютер.',
     demo: 'Демо-режим',
     demoHelp:
-      'Все данные — из фикстур: Bitbucket и Cursor не вызываются. Выключите на рабочем Mac, когда подключите Bitbucket.',
+      'PR, сборки и комментарии — из фикстур, Bitbucket не вызывается. Cursor вызывается, только если ниже включена оценка настоящим Cursor. Выключите на рабочем Mac, когда подключите Bitbucket.',
     bitbucket: 'Bitbucket Cloud',
     bitbucketHelp:
       'Нужен API-токен Atlassian со «API token with scopes» для приложения Bitbucket: read:repository:bitbucket, read:pullrequest:bitbucket, read:pipeline:bitbucket, read:user:bitbucket. Доступ только на чтение.',
@@ -311,8 +325,20 @@ export const ru = {
     save: 'Сохранить',
     disconnect: 'Отключить',
     cursor: 'Cursor',
-    cursorHelp: 'Ключ API Cursor. Оценка и чат через Cursor SDK появятся в фазе 2; ключ можно сохранить заранее.',
+    cursorHelp:
+      'Оценка PR и чат идут через Cursor SDK на модели из вашего каталога Cursor. Нужен план Pro, Business или Teams: на бесплатном SDK не работает.',
+    cursorLogin: 'Войти через Cursor',
+    cursorLoginWaiting: 'Жду вход в браузере…',
+    cursorLoginLink: 'Браузер не открылся? Откройте ссылку',
+    cursorCancel: 'Отменить',
+    cursorOr: 'или вставьте API-ключ из Cursor Dashboard → API Keys',
     cursorKey: 'API key',
+    cursorVia: { login: 'Вход через браузер', key: 'API-ключ' },
+    cursorExpires: (date: string) => `ключ действует до ${date}`,
+    cursorTestOk: (u: string, n: number) => `Работает: ${u}, ${n} ${plural(n, 'модель', 'модели', 'моделей')} в каталоге`,
+    demoWithCursor: 'Оценивать демо-PR настоящим Cursor',
+    demoWithCursorHelp:
+      'PR и сборки остаются из фикстур, а оценку и чат делает Cursor SDK с вашим ключом. Так можно проверить агента до подключения Bitbucket. Расход идёт из вашей подписки.',
     secureOff: 'Шифрование недоступно: сохранять токены нельзя.',
     saved: 'Сохранено'
   },
@@ -320,7 +346,26 @@ export const ru = {
   errors: {
     generic: 'Что-то пошло не так',
     budget: 'Дневной лимит исчерпан',
-    agentUnavailable: 'Агент недоступен без Cursor'
+    agentUnavailable: 'Агент недоступен без Cursor',
+    codes: {
+      'agent-unavailable': 'Агент недоступен: подключите Cursor',
+      'cursor-plan-required': 'Cursor SDK недоступен на бесплатном плане: нужен Pro, Business или Teams',
+      'cursor-auth': 'Cursor не принял ключ: войдите заново или вставьте новый',
+      'cursor-rate-limit': 'Cursor просит подождать: слишком много запросов',
+      'cursor-network': 'Нет связи с Cursor',
+      'cursor-model': 'Этой модели нет в вашем каталоге Cursor: выберите другую в настройках репозитория',
+      'cursor-bad-output': 'Агент ответил не по формату, даже со второй попытки',
+      'cursor-busy': 'Агент ещё отвечает на прошлое сообщение',
+      'cursor-login-cancelled': 'Вход отменён',
+      'cursor-not-installed': 'Не нашёл приложение Cursor',
+      'budget-exceeded': 'Дневной лимит исчерпан',
+      'no-local-clone': 'Нет локальной копии репозитория: укажите папку в настройках репозитория',
+      'commit-missing': 'Head-коммита PR нет в локальной копии: сделайте git fetch',
+      'worktree-dirty': 'В worktree этого PR есть несохранённые правки: закоммитьте или откатите их',
+      'secure-storage-unavailable': 'Шифрование недоступно: сохранять ключи нельзя',
+      'not-configured': 'Ключ не сохранён',
+      'bitbucket-not-configured': 'Bitbucket не подключён'
+    }
   }
 }
 

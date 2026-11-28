@@ -1,4 +1,5 @@
 import { useRoute } from './lib/route'
+import { useVibeEvents } from './lib/events'
 import { PrListScreen } from './screens/PrList'
 import { PrDetailScreen } from './screens/PrDetail'
 import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
@@ -6,6 +7,7 @@ import { AccountScreen } from './screens/Account'
 
 export function App() {
   const route = useRoute()
+  useVibeEvents()
   switch (route.screen) {
     case 'list':
       return <PrListScreen key={JSON.stringify(route.filter)} filter={route.filter} />

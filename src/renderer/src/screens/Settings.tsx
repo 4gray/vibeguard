@@ -51,6 +51,8 @@ export function SettingsRail({ current }: { current: string }) {
           {t.settings.meterBitbucket} <b>{acc.connections.bitbucket.configured ? t.settings.connected : t.settings.notConnected}</b>
           <br />
           {t.settings.meterCursor} <b>{acc.connections.cursor.configured ? t.settings.keySet : t.settings.keyNotSet}</b>
+          <br />
+          {t.settings.meterAgent} <b>{t.agentVia[acc.agent]}</b>
         </div>
       )}
     </nav>
@@ -170,12 +172,16 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
             <div className="field">
               <span className="label">{t.settings.reviewModel}</span>
               <SelectField label={t.settings.reviewModel} value={s.reviewModel} options={modelOptions} onChange={(v) => set('reviewModel', v)} />
-              <div className="help">{t.settings.reviewModelHelp}</div>
+              <div className="help">
+                {models.length && !models.includes(s.reviewModel) ? <span className="warn">{t.settings.notInCatalog}</span> : t.settings.reviewModelHelp}
+              </div>
             </div>
             <div className="field">
               <span className="label">{t.settings.chatModel}</span>
               <SelectField label={t.settings.chatModel} value={s.chatModel} options={modelOptions} onChange={(v) => set('chatModel', v)} />
-              <div className="help">{t.settings.chatModelHelp}</div>
+              <div className="help">
+                {models.length && !models.includes(s.chatModel) ? <span className="warn">{t.settings.notInCatalog}</span> : t.settings.chatModelHelp}
+              </div>
             </div>
             <div className="field">
               <span className="label">{t.settings.trigger}</span>

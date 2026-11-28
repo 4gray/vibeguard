@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { PrFilter, PrListResult, PrRow, PrSort } from '@shared/ipc'
 import type { PrState, RepoSettings, Severity } from '@shared/types'
 import { t } from '../i18n'
-import { errorText, useAssess, usePrList, useRepos } from '../lib/api'
+import { codeText, errorText, useAssess, usePrList, useRepos } from '../lib/api'
+import { useLive } from '../lib/events'
 import { go, sameFilter } from '../lib/route'
 import { clock, relative, thousands, usd } from '../lib/format'
 import { TitleBar } from '../components/TitleBar'
@@ -19,6 +20,7 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
   const list = usePrList({ state, filter, sort, query })
   const repos = useRepos().data ?? []
   const assess = useAssess()
+  const auto = useLive((s) => s.autoAssess)
   const data = list.data
 
   useEffect(() => {
@@ -77,16 +79,20 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
           <button
             type="button"
             className="btn"
-            disabled={!data?.needsAssessment.length || assess.isPending}
-            onClick={() => data && assess.mutate(data.needsAssessment)}
+            disabled={!data?.needsAssessment.length || assess.isPending || auto.running}
+            onClick={() => data && assess.mutate({ keys: data.needsAssessment })}
           >
             <Icon name="refresh" />
-            {assess.isPending ? t.list.assessing : t.list.assessChanged(data?.needsAssessment.length ?? 0)}
+            {auto.running
+              ? t.detail.autoAssessing(auto.queued)
+              : assess.isPending
+                ? t.list.assessing
+                : t.list.assessChanged(data?.needsAssessment.length ?? 0)}
           </button>
         </div>
         {list.error && <div className="errline">{errorText(list.error)}</div>}
         {!!data?.errors.length && <div className="errline" title={data.errors.join('\n')}>{t.list.errors}: {data.errors[0]}</div>}
-        {assess.data?.errors.length ? <div className="errline">{assess.data.errors.join('; ')}</div> : null}
+        {assess.data?.errors.length ? <div className="errline">{assess.data.errors.map(codeText).join('; ')}</div> : null}
         <div className="tablewrap">
           {data?.notice ? (
             <Notice notice={data.notice} />

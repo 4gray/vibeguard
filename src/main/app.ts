@@ -327,6 +327,7 @@ export class AppController {
       sendChat: (key, text, model, ref) => this.service.sendChat(key, text, model, ref),
       proposeChange: (key, request, model, revises, ref) => this.service.proposeChange(key, request, model, revises, ref),
       getChange: (key, id) => this.service.getChange(key, id),
+      getPrDiff: (key) => this.service.prDiff(key),
       applyTarget: (key) => this.service.applyTarget(key),
       applyChange: (key, id, files) => this.service.applyChange(key, id, files),
       discardChange: (key, id) => this.service.discardChange(key, id),

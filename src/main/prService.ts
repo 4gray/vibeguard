@@ -2,6 +2,7 @@ import type { ListArgs, PrDetail, PrFilter, PrGroup, PrListResult, PrRow, StackR
 import type {
   ApplyTarget,
   Assessment,
+  ChangeFile,
   ChangeProposal,
   ChatMessage,
   LineRef,
@@ -17,6 +18,7 @@ import type {
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
 import { commonBranchPrefix } from '@shared/domain/stack'
 import { parseUnifiedDiff } from '@shared/domain/diff'
+import { DEMO_PR_DIFFS } from './demo/prDiffs'
 import type { BitbucketProvider, RepoRef } from './providers/bitbucket/types'
 import type { AgentProvider } from './providers/agent/types'
 import type { GitProvider } from './providers/git/types'
@@ -536,6 +538,26 @@ export class PrService {
     this.d.snapshots.appendChat(key, [userMsg, reply.message])
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
     return this.d.snapshots.getChat(key)
+  }
+
+  // ---------- the PR's own diff ----------
+
+  /**
+   * The PR diff by file, from the local clone (PR worktree against the destination branch).
+   * Demo fixtures are plain folders: a recorded diff stands in where there is one.
+   */
+  async prDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }> {
+    const pr = await this.findPr(key)
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const ws = this.d.workspaces
+    if (ws && settings.localPath && (await ws.isGitRepo(settings.localPath))) {
+      const w = await ws.ensure(pr, settings.localPath)
+      const patch = await ws.diff(pr, w)
+      return { files: patch ? parseUnifiedDiff(patch) : [], source: 'git' }
+    }
+    const recorded = DEMO_PR_DIFFS[`${pr.repo}#${pr.id}`]
+    if (recorded) return { files: parseUnifiedDiff(recorded), source: 'demo' }
+    return { files: [], source: 'none' }
   }
 
   // ---------- proposed changes ----------

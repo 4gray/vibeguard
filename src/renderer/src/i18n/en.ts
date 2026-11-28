@@ -387,6 +387,15 @@ export const en: Strings = {
     suggestions: ['What blocks this PR from merging?', 'Explain the Bugbot findings', 'Which rules does it break, and why?']
   },
 
+
+  prDiff: {
+    overview: 'Overview',
+    files: 'Files changed',
+    hint: 'Click a line number or + to ask about lines',
+    demo: 'Demo: a recorded diff of this PR.',
+    none: 'No diff: the PR head is not in the local clone yet, or the clone is not a git repository.',
+    noClone: 'Set the local clone folder in the repository settings to see the diff here.'
+  },
   lines: {
     askAbout: 'Ask about this line (drag or shift-click for more)',
     hint: 'Ask, or change just these lines',
@@ -395,7 +404,7 @@ export const en: Strings = {
     change: 'Change this',
     changeTag: 'change',
     cancel: 'Cancel',
-    openRevision: 'Open the new revision',
+    openRevision: 'Open the change',
     inChat: (path: string, label: string) => `${path} ${label}`
   },
   change: {

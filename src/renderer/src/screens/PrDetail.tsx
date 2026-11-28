@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
 import { t } from '../i18n'
@@ -11,7 +11,8 @@ import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
-import { linesLabel } from '../components/DiffView'
+import { DiffFileView, linesLabel, notesFrom, type Selection } from '../components/DiffView'
+import { useLineAsk } from '../lib/lineAsk'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
@@ -39,9 +40,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
         {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
         {d && (
           <>
-            <div className="prbody">
-              <Detail d={d} />
-            </div>
+            <Detail d={d} model={model} />
             <ChatPanel d={d} model={model} setModel={setChatModel} layout={layout} />
           </>
         )}
@@ -166,10 +165,12 @@ function Resizer({ layout }: { layout: ChatLayout }) {
   )
 }
 
-function Detail({ d }: { d: PrDetail }) {
+function Detail({ d, model }: { d: PrDetail; model: string }) {
   const demo = useAccount().data?.demoMode ?? true
+  const [tab, setTab] = useState<'overview' | 'files'>('overview')
   return (
-    <>
+    // on the files tab the whole column scrolls, so the diff gets the height once you scroll past the verdict
+    <div className={`prbody${tab === 'files' ? ' scrolling' : ''}`}>
       <div className="prhead">
         <h1>
           <span>#{d.pr.id}</span>
@@ -223,11 +224,78 @@ function Detail({ d }: { d: PrDetail }) {
         </div>
       )}
       <Verdict d={d} />
-      <div className="cols">
-        <FactsColumn d={d} />
-        <RulesColumn d={d} />
+      <div className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>
+          {t.prDiff.overview}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
+          {t.prDiff.files}
+          <em>{d.diff.files.length}</em>
+        </button>
+        {tab === 'files' && <span className="tabhint">{t.prDiff.hint}</span>}
       </div>
-    </>
+      {tab === 'overview' ? (
+        <div className="cols">
+          <FactsColumn d={d} />
+          <RulesColumn d={d} />
+        </div>
+      ) : (
+        <PrFiles d={d} model={model} />
+      )}
+    </div>
+  )
+}
+
+// ---------- the PR's own diff ----------
+
+function PrFiles({ d, model }: { d: PrDetail; model: string }) {
+  const q = useQuery({ queryKey: ['pr-diff', d.row.key, d.pr.headCommit], queryFn: () => api.getPrDiff(d.row.key) })
+  const [sel, setSel] = useState<Selection | null>(null)
+  const ask = useLineAsk(d.row.key, model)
+  const notes = useMemo(() => {
+    const list = notesFrom(d.chat, (r) => !r.changeId)
+    return ask.pending ? [...list, ask.pending] : list
+  }, [d.chat, ask.pending])
+  const files = q.data?.files ?? []
+  return (
+    <div className="prfiles">
+      {q.isLoading && <p className="placeholder">…</p>}
+      {q.error && <div className="errline">{errorText(q.error)}</div>}
+      {q.data?.source === 'none' && <p className="placeholder">{d.settings.localPath ? t.prDiff.none : t.prDiff.noClone}</p>}
+      {q.data?.source === 'demo' && <p className="quiet small">{t.prDiff.demo}</p>}
+      {files.map((f) => {
+        const i = f.path.lastIndexOf('/')
+        return (
+          <DiffFileView
+            key={f.path}
+            file={f}
+            anchor={`pr-file-${f.path}`}
+            header={
+              <>
+                <span className={`fs ${f.status}`}>{t.change.status[f.status]}</span>
+                <span className="mono path">
+                  <span className="dir">{f.path.slice(0, i + 1)}</span>
+                  <b>{f.path.slice(i + 1)}</b>
+                </span>
+                {f.oldPath && <span className="quiet mono">{t.change.renamedFrom(f.oldPath)}</span>}
+                <span className="counts">
+                  {f.additions > 0 && <span className="adds">+{f.additions}</span>}
+                  {f.deletions > 0 && <span className="dels">−{f.deletions}</span>}
+                </span>
+              </>
+            }
+            notes={notes.filter((n) => n.ref.path === f.path)}
+            sel={sel}
+            setSel={setSel}
+            canChange={d.agentAvailable}
+            busy={ask.busy || !d.agentAvailable}
+            onAsk={ask.run}
+            onOpenNote={(n) => n.answer?.changeId && go({ screen: 'change', key: d.row.key, id: n.answer.changeId })}
+          />
+        )
+      })}
+      {ask.error && <p className="bad">{errorText(ask.error)}</p>}
+    </div>
   )
 }
 

@@ -95,6 +95,8 @@ Switch the chat composer to **Change** (or click **Make this change** under the 
 3. Untick files you don’t want, or **Ask for changes**: the agent revises the same change and you get revision 2.
 4. **Apply** writes the selected files into your local clone as uncommitted edits (plain `git apply`, nothing staged or committed). The clone must be on the PR branch or a GitButler workspace; if a file doesn’t apply cleanly nothing is written. **Copy patch** is always there.
 
+**Ask about lines.** In any diff (a proposed change, or the PR's own **Files changed** tab) click a line number or the **+** in the gutter, drag or shift-click for a range, and type a question. **Ask** answers under those lines and in the chat; **Change this** has the agent rewrite just those lines (a new revision when it is a proposed change). The agent gets the file, the line numbers and the selected diff as context.
+
 Changes count toward the daily budget like assessments and chat. In demo mode, #413, #866 and #97 have canned changes, and Apply only marks them as applied.
 
 ## How readiness and risk work

@@ -23,6 +23,29 @@ export interface ChatInput {
   onText?: (chunk: string) => void
 }
 
+export interface ProposeInput {
+  /** id the new change will get */
+  id: string
+  pr: PullRequest
+  assessment: Assessment | null
+  /** the PR chat so far, for context */
+  history: ChatMessage[]
+  request: string
+  model: string
+  /** scratch copy of the PR head the agent may edit (with the revised change applied, if any) */
+  cwd: string
+  /** set for an "ask for changes" round: the change being revised */
+  revises?: { id: string; request: string; summary: string }
+  onText?: (chunk: string) => void
+}
+
+export interface ProposeReply {
+  /** what the agent says it changed, in the UI language */
+  summary: string
+  tokens: number
+  costUsd: number
+}
+
 export interface ChatReply {
   message: ChatMessage
   tokens: number
@@ -35,6 +58,8 @@ export interface AgentProvider {
   listModels(): Promise<string[]>
   assess(input: AssessInput): Promise<Assessment>
   chat(input: ChatInput): Promise<ChatReply>
+  /** edits files in `input.cwd`; the caller reads the diff from there */
+  propose(input: ProposeInput): Promise<ProposeReply>
   /** drops the cached chat agent for a PR, e.g. when its worktree moved to a new commit */
   resetChat?(prKey: string): void
   dispose?(): void
@@ -56,6 +81,9 @@ export class UnavailableAgentProvider implements AgentProvider {
     throw new AgentUnavailableError()
   }
   async chat(): Promise<ChatReply> {
+    throw new AgentUnavailableError()
+  }
+  async propose(): Promise<ProposeReply> {
     throw new AgentUnavailableError()
   }
 }

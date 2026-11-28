@@ -1,7 +1,8 @@
 import type { Assessment } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply } from './types'
 import { CANNED_ASSESSMENTS } from '../../demo/assessments'
 import { DEMO_MODELS } from '../../demo/data'
+import { CANNED_CHANGES } from '../../demo/changes'
 
 /** Canned answers for demo mode. Deterministic apart from timestamps and ids. */
 export class FakeAgentProvider implements AgentProvider {
@@ -39,15 +40,38 @@ export class FakeAgentProvider implements AgentProvider {
 
   async chat(input: ChatInput): Promise<ChatReply> {
     await this.wait()
-    const failing = input.assessment?.rules.filter((r) => r.verdict === 'fail') ?? []
-    const text = failing.length
-      ? `Demo mode: the real agent answers once Cursor is connected. Per the latest assessment, the main issue is "${failing[0]?.title}".`
+    const flagged = input.assessment?.rules.filter((r) => r.verdict !== 'pass') ?? []
+    const about = /^About `([^`]+)` (lines? [\d-]+)/.exec(input.message)
+    const text = about
+      ? `Demo mode: with Cursor connected, the agent answers about \`${about[1]}\` ${about[2]} here, with exactly those lines as context. Try **Change this** on the same lines to have it rewrite them.`
+      : flagged.length
+      ? [
+          'Demo mode: the real agent answers once Cursor is connected. From the latest assessment:',
+          '',
+          ...flagged.map((r) => `- **${r.verdict === 'fail' ? 'Fail' : 'Warn'}** ${r.title}${r.evidence ? `: \`${r.evidence.split(/\s{2,}/)[0]}\`` : ''}`),
+          '',
+          'Switch the composer to **Change** to have the agent fix it in a scratch copy.'
+        ].join('\n')
       : 'Demo mode: the real agent answers once Cursor is connected. The latest assessment found no broken rules.'
     return {
       message: { id: `fake-${++this.seq}-${Date.now()}`, role: 'agent', text, model: input.model, createdOn: new Date().toISOString() },
       tokens: 1_200,
       costUsd: 0.001
     }
+  }
+
+  async propose(input: ProposeInput): Promise<ProposeReply> {
+    await this.wait()
+    const canned = CANNED_CHANGES[`${input.pr.repo}#${input.pr.id}`]
+    if (!canned) {
+      return {
+        summary: 'Demo mode: canned changes exist for payments-api #413, web-checkout #866 and shared-ui #97. Connect Cursor for real edits.',
+        tokens: 0,
+        costUsd: 0
+      }
+    }
+    await canned.apply(input.cwd, input.revises ? 2 : 1)
+    return { summary: input.revises ? (canned.revised ?? canned.summary) : canned.summary, tokens: 18_000, costUsd: 0.02 }
   }
 
   private wait(): Promise<void> {

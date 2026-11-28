@@ -10,6 +10,8 @@ import type {
   SdkStreamMessage,
   SdkUser
 } from './sdk'
+import { appendFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { RESPONSE_FORMAT_HEADING } from './assessPrompt'
 
 /**
@@ -24,6 +26,8 @@ export interface MockScript {
   /** reply for an agent message; default: valid assessment JSON or a chat echo */
   reply?: (message: string, call: { agentId: string; turn: number; options: SdkAgentOptions }) => string
   models?: string[]
+  /** what an agent with the edit tool does to its folder; default: appends the request to MOCK_CHANGES.md */
+  edit?: (cwd: string, message: string, turn: number) => Promise<void>
 }
 
 export interface MockCall {
@@ -114,7 +118,14 @@ export class MockCursorSdk implements CursorSdk {
       send: async (message, sendOpts) => {
         turn++
         this.calls.push({ kind: 'send', agentId, message, ...(sendOpts?.model ? { model: sendOpts.model.id } : {}) })
-        const text = this.opts.script?.reply?.(message, { agentId, turn, options }) ?? defaultReply(message)
+        const edits = options.tools?.includes('edit') ?? false
+        if (edits) {
+          const edit = this.opts.script?.edit ?? mockEdit
+          await edit(options.local.cwd, message, turn)
+        }
+        const text =
+          this.opts.script?.reply?.(message, { agentId, turn, options }) ??
+          (edits ? `Mock Cursor: added the request to \`MOCK_CHANGES.md\` (turn ${turn}).` : defaultReply(message))
         const used = 3_000 + Math.round(message.length / 4)
         tokens += used
         cents += used / 10_000
@@ -142,6 +153,11 @@ export class MockCursorSdk implements CursorSdk {
       cancel: async () => {}
     }
   }
+}
+
+async function mockEdit(cwd: string, message: string, turn: number): Promise<void> {
+  const asked = message.split('\n').filter(Boolean).pop() ?? ''
+  await appendFile(join(cwd, 'MOCK_CHANGES.md'), `${turn === 1 ? '# Mock changes\n\n' : ''}- ${asked.slice(0, 200)}\n`)
 }
 
 /** Valid JSON for every `### id=…` rule in an assessment prompt; a short echo for chat. */

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
 import { t } from '../i18n'
@@ -9,6 +9,10 @@ import { go } from '../lib/route'
 import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
+import { ChangeCard } from './Change'
+import { Markdown } from '../components/Markdown'
+import { DiffFileView, linesLabel, notesFrom, type Selection } from '../components/DiffView'
+import { useLineAsk } from '../lib/lineAsk'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
@@ -16,6 +20,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const d = q.data
   const [chatModel, setChatModel] = useState<string | null>(null)
   const model = chatModel ?? d?.settings.chatModel ?? ''
+  const layout = useChatLayout()
 
   return (
     <div className="screen">
@@ -31,9 +36,14 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
         {...(d ? { models: { review: d.settings.reviewModel, chat: model } } : {})}
       />
       <DetailRail current={prKey} list={list.data} detail={d} />
-      <main className="main">
+      <main className={`main prmain chat-${layout.mode}`} style={{ '--chat-w': `${layout.width}px` } as CSSProperties}>
         {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
-        {d && <Detail d={d} chatModel={model} setChatModel={setChatModel} />}
+        {d && (
+          <>
+            <Detail d={d} model={model} />
+            <ChatPanel d={d} model={model} setModel={setChatModel} layout={layout} />
+          </>
+        )}
       </main>
     </div>
   )
@@ -57,10 +67,110 @@ function OpenInCursor({ d }: { d: PrDetail }) {
   )
 }
 
-function Detail({ d, chatModel, setChatModel }: { d: PrDetail; chatModel: string; setChatModel: (m: string) => void }) {
-  const demo = useAccount().data?.demoMode ?? true
+// ---------- chat layout: side panel (resizable), full screen, or tucked away ----------
+
+type ChatMode = 'panel' | 'full' | 'hidden'
+interface ChatLayout {
+  mode: ChatMode
+  setMode: (m: ChatMode) => void
+  width: number
+  setWidth: (w: number) => void
+}
+
+const LAYOUT_KEY = 'vg.chat.layout'
+const WIDTH_KEY = 'vg.chat.width'
+const MIN_W = 340
+const MAX_W = 900
+
+function readLocal<T>(key: string, fallback: T, ok: (v: unknown) => boolean): T {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === null) return fallback
+    const v = JSON.parse(raw) as unknown
+    return ok(v) ? (v as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeLocal(key: string, v: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(v))
+  } catch {
+    // private mode or full storage: the layout just isn't remembered
+  }
+}
+
+function useChatLayout(): ChatLayout {
+  const [mode, setModeState] = useState<ChatMode>(() =>
+    readLocal<ChatMode>(LAYOUT_KEY, 'panel', (v) => v === 'panel' || v === 'full' || v === 'hidden')
+  )
+  const [width, setWidthState] = useState(() => readLocal(WIDTH_KEY, 420, (v) => typeof v === 'number' && v >= MIN_W && v <= MAX_W))
+  const setMode = useCallback((m: ChatMode) => {
+    setModeState(m)
+    writeLocal(LAYOUT_KEY, m)
+  }, [])
+  const setWidth = useCallback((w: number) => {
+    const next = Math.round(Math.min(MAX_W, Math.max(MIN_W, w)))
+    setWidthState(next)
+    writeLocal(WIDTH_KEY, next)
+  }, [])
+  // ⌘J / Ctrl+J shows or hides the chat, Esc leaves full screen
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault()
+        setMode(mode === 'hidden' ? 'panel' : 'hidden')
+      } else if (e.key === 'Escape' && mode === 'full') {
+        setMode('panel')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [mode, setMode])
+  return { mode, setMode, width, setWidth }
+}
+
+function Resizer({ layout }: { layout: ChatLayout }) {
+  const start = useRef<{ x: number; w: number } | null>(null)
   return (
-    <>
+    <div
+      className="resizer"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t.chat.resize}
+      aria-valuenow={layout.width}
+      aria-valuemin={MIN_W}
+      aria-valuemax={MAX_W}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') layout.setWidth(layout.width + 24)
+        if (e.key === 'ArrowRight') layout.setWidth(layout.width - 24)
+      }}
+      onDoubleClick={() => layout.setWidth(420)}
+      onPointerDown={(e) => {
+        start.current = { x: e.clientX, w: layout.width }
+        e.currentTarget.setPointerCapture(e.pointerId)
+        document.body.classList.add('resizing')
+      }}
+      onPointerMove={(e) => {
+        if (start.current) layout.setWidth(start.current.w + (start.current.x - e.clientX))
+      }}
+      onPointerUp={(e) => {
+        start.current = null
+        e.currentTarget.releasePointerCapture(e.pointerId)
+        document.body.classList.remove('resizing')
+      }}
+    />
+  )
+}
+
+function Detail({ d, model }: { d: PrDetail; model: string }) {
+  const demo = useAccount().data?.demoMode ?? true
+  const [tab, setTab] = useState<'overview' | 'files'>('overview')
+  return (
+    // on the files tab the whole column scrolls, so the diff gets the height once you scroll past the verdict
+    <div className={`prbody${tab === 'files' ? ' scrolling' : ''}`}>
       <div className="prhead">
         <h1>
           <span>#{d.pr.id}</span>
@@ -114,12 +224,78 @@ function Detail({ d, chatModel, setChatModel }: { d: PrDetail; chatModel: string
         </div>
       )}
       <Verdict d={d} />
-      <div className="cols">
-        <FactsColumn d={d} />
-        <RulesColumn d={d} />
-        <ChatColumn d={d} model={chatModel} setModel={setChatModel} />
+      <div className="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>
+          {t.prDiff.overview}
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'files'} className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>
+          {t.prDiff.files}
+          <em>{d.diff.files.length}</em>
+        </button>
+        {tab === 'files' && <span className="tabhint">{t.prDiff.hint}</span>}
       </div>
-    </>
+      {tab === 'overview' ? (
+        <div className="cols">
+          <FactsColumn d={d} />
+          <RulesColumn d={d} />
+        </div>
+      ) : (
+        <PrFiles d={d} model={model} />
+      )}
+    </div>
+  )
+}
+
+// ---------- the PR's own diff ----------
+
+function PrFiles({ d, model }: { d: PrDetail; model: string }) {
+  const q = useQuery({ queryKey: ['pr-diff', d.row.key, d.pr.headCommit], queryFn: () => api.getPrDiff(d.row.key) })
+  const [sel, setSel] = useState<Selection | null>(null)
+  const ask = useLineAsk(d.row.key, model)
+  const notes = useMemo(() => {
+    const list = notesFrom(d.chat, (r) => !r.changeId)
+    return ask.pending ? [...list, ask.pending] : list
+  }, [d.chat, ask.pending])
+  const files = q.data?.files ?? []
+  return (
+    <div className="prfiles">
+      {q.isLoading && <p className="placeholder">…</p>}
+      {q.error && <div className="errline">{errorText(q.error)}</div>}
+      {q.data?.source === 'none' && <p className="placeholder">{d.settings.localPath ? t.prDiff.none : t.prDiff.noClone}</p>}
+      {q.data?.source === 'demo' && <p className="quiet small">{t.prDiff.demo}</p>}
+      {files.map((f) => {
+        const i = f.path.lastIndexOf('/')
+        return (
+          <DiffFileView
+            key={f.path}
+            file={f}
+            anchor={`pr-file-${f.path}`}
+            header={
+              <>
+                <span className={`fs ${f.status}`}>{t.change.status[f.status]}</span>
+                <span className="mono path">
+                  <span className="dir">{f.path.slice(0, i + 1)}</span>
+                  <b>{f.path.slice(i + 1)}</b>
+                </span>
+                {f.oldPath && <span className="quiet mono">{t.change.renamedFrom(f.oldPath)}</span>}
+                <span className="counts">
+                  {f.additions > 0 && <span className="adds">+{f.additions}</span>}
+                  {f.deletions > 0 && <span className="dels">−{f.deletions}</span>}
+                </span>
+              </>
+            }
+            notes={notes.filter((n) => n.ref.path === f.path)}
+            sel={sel}
+            setSel={setSel}
+            canChange={d.agentAvailable}
+            busy={ask.busy || !d.agentAvailable}
+            onAsk={ask.run}
+            onOpenNote={(n) => n.answer?.changeId && go({ screen: 'change', key: d.row.key, id: n.answer.changeId })}
+          />
+        )
+      })}
+      {ask.error && <p className="bad">{errorText(ask.error)}</p>}
+    </div>
   )
 }
 
@@ -425,29 +601,17 @@ function RulesColumn({ d }: { d: PrDetail }) {
   )
 }
 
-/** Renders `code` spans in agent text as mono. */
-function Rich({ text }: { text: string }) {
-  const parts = text.split(/(`[^`]+`)/g)
-  return (
-    <>
-      {parts.map((p, i) =>
-        p.startsWith('`') && p.endsWith('`') ? (
-          <span key={i} className="mono">
-            {p.slice(1, -1)}
-          </span>
-        ) : (
-          p
-        )
-      )}
-    </>
-  )
-}
-
-function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setModel: (m: string) => void }) {
+function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string; setModel: (m: string) => void; layout: ChatLayout }) {
   const qc = useQueryClient()
   const [text, setText] = useState('')
+  const [mode, setMode] = useState<'ask' | 'change'>('ask')
   const end = useRef<HTMLDivElement>(null)
   const streamed = useLive((s) => s.chat[d.row.key] ?? '')
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
+    void qc.invalidateQueries({ queryKey: ['prs'] })
+    void qc.invalidateQueries({ queryKey: ['usage'] })
+  }
   const send = useMutation({
     mutationFn: (msg: string) => {
       clearChatStream(d.row.key)
@@ -456,28 +620,77 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
     onSettled: () => clearChatStream(d.row.key),
     onSuccess: () => {
       setText('')
-      void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
-      void qc.invalidateQueries({ queryKey: ['prs'] })
+      refresh()
     }
   })
+  const propose = useMutation({
+    mutationFn: (msg: string) => {
+      clearChatStream(d.row.key)
+      return api.proposeChange(d.row.key, msg, model)
+    },
+    onSettled: () => clearChatStream(d.row.key),
+    onSuccess: () => {
+      setText('')
+      refresh()
+    }
+  })
+  const busy = send.isPending || propose.isPending
+  const pendingText = send.isPending ? send.variables : propose.isPending ? propose.variables : undefined
+  const error = send.error ?? propose.error
   // scroll only when the conversation grows, not on first open
   const seen = useRef(`${d.chat.length}|false`)
   useEffect(() => {
-    const now = `${d.chat.length}|${send.isPending}|${streamed.length >> 6}`
+    const now = `${d.chat.length}|${busy}|${streamed.length >> 6}`
     if (seen.current === now) return
     seen.current = now
     end.current?.scrollIntoView({ block: 'end' })
-  }, [d.chat.length, send.isPending, streamed.length])
+  }, [d.chat.length, busy, streamed.length])
 
-  const submit = (msg: string) => {
-    if (msg.trim() && !send.isPending && d.agentAvailable) send.mutate(msg.trim())
+  const submit = (msg: string, as: 'ask' | 'change' = mode) => {
+    if (!msg.trim() || busy || !d.agentAvailable) return
+    send.reset()
+    propose.reset()
+    if (as === 'change') propose.mutate(msg.trim())
+    else send.mutate(msg.trim())
   }
   const models = d.models.length ? d.models : [model]
+  // "Make this change" only under the latest answer, so it reads as a reply to it
+  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent')?.id
+  const input = useRef<HTMLTextAreaElement>(null)
+  // the composer grows with the text, up to about ten lines
+  useEffect(() => {
+    const el = input.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`
+  }, [text, layout.mode])
 
+  if (layout.mode === 'hidden') {
+    return (
+      <aside className="chatpanel tucked">
+        <button type="button" className="tab" onClick={() => layout.setMode('panel')} title={`${t.chat.show} (⌘J)`}>
+          <Icon name="chat" />
+          <span>{t.detail.chatTitle(d.pr.id)}</span>
+          {d.chat.length > 0 && <em>{d.chat.length}</em>}
+        </button>
+      </aside>
+    )
+  }
+
+  const r = d.row.readiness
   return (
-    <div className="col chat">
+    <aside className="chatpanel">
+      {layout.mode === 'panel' && <Resizer layout={layout} />}
       <div className="chathead">
-        <b>{t.detail.chatTitle(d.pr.id)}</b>
+        <div className="ttl">
+          <b>{t.detail.chatTitle(d.pr.id)}</b>
+          {layout.mode === 'full' && (
+            <span className="ctx">
+              {d.pr.title} · <span className={readinessText(r).cls}>{readinessText(r).text}</span> ·{' '}
+              {t.risk.title(t.risk.levelLower[d.row.risk.level])}
+            </span>
+          )}
+        </div>
         <span className="picker">
           {model}
           <Icon name="chev" />
@@ -489,26 +702,74 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
             ))}
           </select>
         </span>
+        <span className="winbtns">
+          {layout.mode === 'full' ? (
+            <button type="button" className="ib" onClick={() => layout.setMode('panel')} title={`${t.chat.toPanel} (Esc)`} aria-label={t.chat.toPanel}>
+              <Icon name="shrink" />
+            </button>
+          ) : (
+            <button type="button" className="ib" onClick={() => layout.setMode('full')} title={t.chat.toFull} aria-label={t.chat.toFull}>
+              <Icon name="expand" />
+            </button>
+          )}
+          <button type="button" className="ib" onClick={() => layout.setMode('hidden')} title={`${t.chat.hide} (⌘J)`} aria-label={t.chat.hide}>
+            <Icon name="cross" />
+          </button>
+        </span>
       </div>
       <div className="msgs">
+        <div className="thread">
         {!d.agentAvailable && <p className="placeholder">{t.detail.chatUnavailable}</p>}
-        {d.chat.map((m) =>
-          m.role === 'user' ? (
-            <div className="msg me" key={m.id}>
-              <p>{m.text}</p>
+        {d.agentAvailable && !d.chat.length && pendingText === undefined && (
+          <div className="chat-empty">
+            <p>{t.chat.emptyTitle}</p>
+            <div className="offer">
+              {t.chat.suggestions.map((q) => (
+                <button key={q} type="button" onClick={() => submit(q, 'ask')}>
+                  {q}
+                </button>
+              ))}
             </div>
-          ) : (
+          </div>
+        )}
+        {d.chat.map((m) => {
+          if (m.role === 'user') {
+            return (
+              <div className="msg me" key={m.id}>
+                {m.ref && (
+                  <button
+                    type="button"
+                    className="refchip mono"
+                    title={m.ref.snippet}
+                    disabled={!m.ref.changeId || !d.changes[m.ref.changeId]}
+                    onClick={() => m.ref?.changeId && go({ screen: 'change', key: d.row.key, id: m.ref.changeId })}
+                  >
+                    {m.ref.path.split('/').pop()} {linesLabel(m.ref)}
+                  </button>
+                )}
+                <p>{m.text}</p>
+              </div>
+            )
+          }
+          const change = m.changeId ? d.changes[m.changeId] : undefined
+          const showMake = d.agentAvailable && m.id === lastAgent && !m.id.startsWith('a-')
+          return (
             <div className="msg" key={m.id}>
               <div className="who2">
                 <b>{t.detail.agent}</b> · {m.model}
+                {change && <> · {t.change.label(change.revision)}</>}
               </div>
-              <p>
-                <Rich text={m.text} />
-              </p>
-              {m.offers && (
+              <Markdown text={m.text} />
+              {change && <ChangeCard change={change} head={d.pr.headCommit} />}
+              {!change && (!!m.offers?.length || showMake) && (
                 <div className="offer">
-                  {m.offers.map((o) => (
-                    <button key={o} type="button" disabled={send.isPending || !d.agentAvailable} onClick={() => submit(o)}>
+                  {showMake && (
+                    <button type="button" className="make" disabled={busy} onClick={() => submit(t.change.makeThisRequest, 'change')}>
+                      {t.change.makeThis}
+                    </button>
+                  )}
+                  {m.offers?.map((o) => (
+                    <button key={o} type="button" disabled={busy || !d.agentAvailable} onClick={() => submit(o, 'ask')}>
                       {o}
                     </button>
                   ))}
@@ -516,33 +777,37 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
               )}
             </div>
           )
-        )}
-        {send.isPending && (
+        })}
+        {pendingText !== undefined && (
           <>
             <div className="msg me">
-              <p>{send.variables}</p>
+              <p>{pendingText}</p>
             </div>
             <div className="msg">
               <div className="who2">
-                <b>{t.detail.agent}</b> · {model} · {t.detail.thinking}
+                <b>{t.detail.agent}</b> · {model} · {propose.isPending ? t.change.making : t.detail.thinking}
               </div>
-              {streamed && (
-                <p>
-                  <Rich text={streamed} />
-                </p>
-              )}
+              {streamed && <Markdown text={streamed} />}
+              {propose.isPending && <div className="working" aria-hidden="true" />}
             </div>
           </>
         )}
-        {send.error && <p className="bad">{t.detail.chatError}: {errorText(send.error)}</p>}
+        {error && (
+          <p className="bad">
+            {t.detail.chatError}: {errorText(error)}
+          </p>
+        )}
         <div ref={end} />
+        </div>
       </div>
-      <div className="compose">
+      <div className={`compose${mode === 'change' ? ' changing' : ''}`}>
         <textarea
+          ref={input}
+          rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={t.detail.askPlaceholder}
-          aria-label={t.detail.askPlaceholder}
+          placeholder={mode === 'change' ? t.change.changePlaceholder : t.detail.askPlaceholder}
+          aria-label={mode === 'change' ? t.change.changePlaceholder : t.detail.askPlaceholder}
           disabled={!d.agentAvailable}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
@@ -552,19 +817,36 @@ function ChatColumn({ d, model, setModel }: { d: PrDetail; model: string; setMod
           }}
         />
         <div className="b">
-          <span>{t.detail.readOnly}</span>
+          <span className="modes">
+            <span className="seg" role="radiogroup" aria-label={t.change.modeChange}>
+              {(['ask', 'change'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === k}
+                  className={mode === k ? 'on' : ''}
+                  disabled={!d.agentAvailable}
+                  onClick={() => setMode(k)}
+                >
+                  {k === 'ask' ? t.change.modeAsk : t.change.modeChange}
+                </button>
+              ))}
+            </span>
+            <span className="hint">{mode === 'change' ? (layout.mode === 'full' ? t.change.changeHint : t.change.composeHint) : t.detail.readOnly}</span>
+          </span>
           <button
             type="button"
             className="btn primary"
             aria-label={t.detail.send}
-            disabled={!text.trim() || send.isPending || !d.agentAvailable}
+            disabled={!text.trim() || busy || !d.agentAvailable}
             onClick={() => submit(text)}
           >
             <Icon name="send" />
           </button>
         </div>
       </div>
-    </div>
+    </aside>
   )
 }
 

@@ -1,11 +1,18 @@
 import { execFile } from 'node:child_process'
-import { access, mkdir, realpath } from 'node:fs/promises'
-import { join } from 'node:path'
+import { access, cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PullRequest } from '@shared/types'
 import { AgentError } from './providers/agent/errors'
 
 const run = promisify(execFile)
+
+/** no user hooks, signing or pagers in the copies VibeGuard makes */
+const GIT_SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'user.name=VibeGuard', '-c', 'user.email=vibeguard@localhost']
+
+/** folders never copied into a scratch copy of a plain folder */
+const SKIP_COPY = new Set(['.git', 'node_modules', 'dist', 'out', '.next', 'build', 'coverage'])
 
 export interface Workspace {
   /** folder the agent reads */
@@ -41,7 +48,7 @@ export class WorktreeManager {
   constructor(private readonly o: WorktreeOptions) {}
 
   private git(cwd: string, args: string[]): Promise<string> {
-    return run(this.o.git ?? 'git', ['-C', cwd, ...args], { maxBuffer: 32 * 1024 * 1024 }).then((r) => r.stdout)
+    return run(this.o.git ?? 'git', ['-C', cwd, ...GIT_SAFE, ...args], { maxBuffer: 64 * 1024 * 1024 }).then((r) => r.stdout)
   }
 
   pathFor(pr: PullRequest): string {
@@ -111,10 +118,105 @@ export class WorktreeManager {
     return null
   }
 
+  // ---------- scratch copies for agent edits ----------
+
+  editPathFor(pr: PullRequest): string {
+    return `${this.pathFor(pr)}-edit`
+  }
+
+  /**
+   * A scratch copy of the PR head where the agent may edit files, apart from both the
+   * user's checkout and the read-only PR worktree. Reset to the head on every call; `patch`
+   * (an earlier change) is applied on top for an "ask for changes" round.
+   *
+   * A git clone gets a second worktree; a plain folder (demo fixtures) is copied and
+   * committed into a throwaway repo, so the diff works the same way for both.
+   */
+  sandbox(pr: PullRequest, localPath: string, patch?: string): Promise<string> {
+    return this.locked(`${pr.key}#edit`, async () => {
+      if (!localPath || !(await exists(localPath))) throw new AgentError('no-local-clone')
+      const path = this.editPathFor(pr)
+      await mkdir(this.o.baseDir, { recursive: true })
+      if (await this.isGitRepo(localPath)) {
+        if (this.o.fetch !== false) {
+          await this.git(localPath, ['fetch', '--quiet', 'origin', pr.sourceBranch, pr.destinationBranch]).catch(() => '')
+        }
+        const sha = pr.headCommit
+        const hasCommit = await this.git(localPath, ['cat-file', '-e', `${sha}^{commit}`]).then(
+          () => true,
+          () => false
+        )
+        if (!hasCommit) throw new AgentError('commit-missing', sha)
+        if (!(await exists(path))) {
+          await this.git(localPath, ['worktree', 'prune'])
+          await this.git(localPath, ['worktree', 'add', '--detach', '--force', path, sha])
+        } else {
+          await this.git(path, ['checkout', '--quiet', '--force', '--detach', sha])
+          await this.git(path, ['reset', '--quiet', '--hard'])
+          await this.git(path, ['clean', '-fdq'])
+        }
+      } else {
+        await rm(path, { recursive: true, force: true })
+        await cp(localPath, path, { recursive: true, filter: (src) => !SKIP_COPY.has(basename(src)) })
+        await this.git(path, ['init', '--quiet'])
+        await this.git(path, ['add', '-A'])
+        await this.git(path, ['commit', '--quiet', '--allow-empty', '-m', 'base'])
+      }
+      if (patch) await this.applyPatch(path, patch, [])
+      return path
+    })
+  }
+
+  /** Everything changed in a scratch copy, as one diff against its base (new files included). */
+  async sandboxDiff(path: string): Promise<string> {
+    await this.git(path, ['add', '-A'])
+    return this.git(path, ['diff', '--cached', '--no-color', '--no-ext-diff', '--binary', '-M', 'HEAD'])
+  }
+
+  private async applyPatch(cwd: string, patch: string, files: string[], check = false): Promise<void> {
+    const dir = await mkdtemp(join(tmpdir(), 'vg-patch-'))
+    const file = join(dir, 'change.patch')
+    try {
+      await writeFile(file, patch.endsWith('\n') ? patch : `${patch}\n`)
+      const include = files.map((f) => `--include=${f.replace(/[*?[\]\\]/g, '\\$&')}`)
+      await this.git(cwd, ['apply', ...(check ? ['--check'] : []), '--whitespace=nowarn', ...include, file])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+
+  /** What "Apply" would write into: the local clone's branch and its uncommitted files. */
+  async checkout(localPath: string): Promise<{ git: boolean; branch: string | null; dirty: string[] }> {
+    if (!localPath || !(await this.isGitRepo(localPath))) return { git: false, branch: null, dirty: [] }
+    const branch = (await this.git(localPath, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
+    const status = await this.git(localPath, ['status', '--porcelain', '--untracked-files=no']).catch(() => '')
+    const dirty = status
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => l.slice(3).replace(/^.* -> /, ''))
+    return { git: true, branch: branch && branch !== 'HEAD' ? branch : null, dirty }
+  }
+
+  /**
+   * Writes the selected files of a change into the user's checkout as uncommitted edits
+   * (plain `git apply`: nothing is staged or committed). All or nothing: a file that does
+   * not apply cleanly stops the whole change.
+   */
+  async applyToCheckout(localPath: string, patch: string, files: string[]): Promise<void> {
+    try {
+      await this.applyPatch(localPath, patch, files, true)
+    } catch (e) {
+      throw new AgentError('apply-conflict', e instanceof Error ? e.message : String(e))
+    }
+    await this.applyPatch(localPath, patch, files)
+  }
+
   /** Removes a PR worktree, e.g. after merge. */
   async remove(pr: PullRequest, localPath: string): Promise<void> {
-    const path = this.pathFor(pr)
-    if (!(await exists(path))) return
-    await this.git(localPath, ['worktree', 'remove', '--force', path]).catch(() => '')
+    for (const path of [this.pathFor(pr), this.editPathFor(pr)]) {
+      if (!(await exists(path))) continue
+      await this.git(localPath, ['worktree', 'remove', '--force', path]).catch(() => '')
+      await rm(path, { recursive: true, force: true })
+    }
   }
 }

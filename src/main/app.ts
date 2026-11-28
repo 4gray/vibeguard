@@ -325,6 +325,11 @@ export class AppController {
       getPr: (key) => this.service.getPr(key),
       assess: (keys, opts) => this.service.assess(keys, opts),
       sendChat: (key, text, model) => this.service.sendChat(key, text, model),
+      proposeChange: (key, request, model, revises) => this.service.proposeChange(key, request, model, revises),
+      getChange: (key, id) => this.service.getChange(key, id),
+      applyTarget: (key) => this.service.applyTarget(key),
+      applyChange: (key, id, files) => this.service.applyChange(key, id, files),
+      discardChange: (key, id) => this.service.discardChange(key, id),
       listModels: () => this.agent.listModels().catch(() => []),
 
       getRepos: async () => this.repos(),

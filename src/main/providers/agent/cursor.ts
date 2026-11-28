@@ -1,18 +1,36 @@
 import type { Assessment, ChatMessage, UiLanguage } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
 import { LANGUAGE_NAME, REPAIR_PROMPT, assessSystemPrompt, buildAssessPrompt, parseAssessment, rulesHash } from './assessPrompt'
 
-/** Assessment and chat only read the worktree. Edits come later, behind an explicit confirmation. */
+/** Assessment and chat only read the worktree. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
+
+/**
+ * Proposed changes: read and edit files in a scratch copy of the PR head. No shell, so the
+ * agent cannot run code from an untrusted branch; the user reviews the diff before anything
+ * reaches their own checkout.
+ */
+export const EDIT_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls', 'edit', 'delete']
+
+export function changeSystemPrompt(language: UiLanguage): string {
+  return [
+    'You change code in a pull request on request.',
+    'The working folder is a scratch copy of the repository at the PR head. Edit files there directly.',
+    'Make the smallest change that does what was asked. Follow the repository rules you are given. Keep the existing style.',
+    'You cannot run commands. Do not add files the request does not need.',
+    `When done, reply in ${LANGUAGE_NAME[language]} with 1-3 sentences: what you changed and why. Put file paths and identifiers in \`backticks\`. Do not paste the diff; the user sees it.`,
+    'If the request is unclear or would break a rule, change nothing and say why.'
+  ].join('\n')
+}
 
 export function chatSystemPrompt(language: UiLanguage): string {
   return [
     'You help the author get a pull request ready to merge.',
     'The working folder is a copy of the repository at the PR head commit. You may only read files; change nothing.',
     `Answer in ${LANGUAGE_NAME[language]}, briefly. Put file paths and identifiers in \`backticks\`.`,
-    'If the answer needs a code change, describe the change but do not apply it.'
+    'If the answer needs a code change, describe it briefly. The user can then ask you to make it and reviews the diff first.'
   ].join('\n')
 }
 
@@ -31,6 +49,13 @@ export interface CursorAgentDeps {
   now?: () => number
 }
 
+interface EditSession {
+  agent: SdkAgent
+  cwd: string
+  /** the change this agent produced last, so a revision of it continues the same conversation */
+  lastChange: string
+}
+
 interface ChatSession {
   agent: SdkAgent
   cwd: string
@@ -43,6 +68,7 @@ export class CursorAgentProvider implements AgentProvider {
   readonly kind = 'cursor' as const
   private models: Promise<string[]> | null = null
   private chats = new Map<string, ChatSession>()
+  private edits = new Map<string, EditSession>()
   private seq = 0
 
   constructor(private readonly d: CursorAgentDeps) {}
@@ -68,13 +94,13 @@ export class CursorAgentProvider implements AgentProvider {
     return this.models
   }
 
-  private options(model: string, cwd: string, name: string, systemPrompt: string): SdkAgentOptions {
+  private options(model: string, cwd: string, name: string, systemPrompt: string, tools = READ_ONLY_TOOLS): SdkAgentOptions {
     return {
       apiKey: this.d.apiKey,
       model: { id: model },
       name,
       systemPrompt,
-      tools: READ_ONLY_TOOLS,
+      tools,
       // rules come from our own loader (it also reads .agents/, which Cursor does not), so the
       // agent loads none itself: no double rules and no hooks from an untrusted branch
       local: { cwd, settingSources: [] }
@@ -174,6 +200,42 @@ export class CursorAgentProvider implements AgentProvider {
     }
   }
 
+  async propose(input: ProposeInput): Promise<ProposeReply> {
+    const key = input.pr.key
+    try {
+      let s = this.edits.get(key)
+      const cont = !!s && !!input.revises && s.lastChange === input.revises.id && s.cwd === input.cwd
+      if (!cont) {
+        s?.agent.close()
+        this.edits.delete(key)
+        const opts = this.options(
+          input.model,
+          input.cwd,
+          `VibeGuard · change ${input.pr.repo}#${input.pr.id}`,
+          changeSystemPrompt(this.lang()),
+          EDIT_TOOLS
+        )
+        s = { agent: await this.d.sdk.createAgent(opts), cwd: input.cwd, lastChange: input.id }
+        this.edits.set(key, s)
+      }
+      const session = s as EditSession
+      const before = cont ? await session.agent.getUsage().catch(() => null) : null
+      const text = cont ? input.request : changePrompt(input)
+      const run = await session.agent.send(text, { model: { id: input.model } })
+      if (input.onText) await pipeText(run, input.onText)
+      const result = await finished(run)
+      session.lastChange = input.id
+      const usage = await session.agent.getUsage().catch(() => null)
+      const tokens = usage ? usage.usage.totalTokens - (before?.usage.totalTokens ?? 0) : (result.usage?.totalTokens ?? 0)
+      const cents = (usage?.cost?.rawCostCents ?? 0) - (before?.cost?.rawCostCents ?? 0)
+      return { summary: (result.result ?? '').trim(), tokens: Math.max(0, tokens), costUsd: Math.max(0, cents) / 100 }
+    } catch (e) {
+      this.edits.get(key)?.agent.close()
+      this.edits.delete(key)
+      throw classifyAgentError(e)
+    }
+  }
+
   resetChat(prKey: string): void {
     this.chats.get(prKey)?.agent.close()
     this.chats.delete(prKey)
@@ -182,7 +244,9 @@ export class CursorAgentProvider implements AgentProvider {
 
   dispose(): void {
     for (const s of this.chats.values()) s.agent.close()
+    for (const s of this.edits.values()) s.agent.close()
     this.chats.clear()
+    this.edits.clear()
   }
 }
 
@@ -205,7 +269,23 @@ async function pipeText(run: SdkRun, onText: (chunk: string) => void): Promise<v
   }
 }
 
-function chatPreamble(i: ChatInput): string {
+/** First turn of a change: PR context, flagged rules, recent chat, then the request. */
+function changePrompt(i: ProposeInput): string {
+  const lines = [chatPreamble(i)]
+  const recent = i.history.slice(-6)
+  if (recent.length) {
+    lines.push('', 'Recent chat about this PR:')
+    for (const m of recent) lines.push(`${m.role === 'user' ? 'User' : 'Agent'}: ${m.text.slice(0, 1500)}`)
+  }
+  if (i.revises) {
+    lines.push('', `The folder already contains an earlier change you made for "${i.revises.request}": ${i.revises.summary}`)
+    lines.push('Revise that change as asked below. Keep the parts the request does not mention.')
+  }
+  lines.push('', 'Request:', i.request)
+  return lines.join('\n')
+}
+
+function chatPreamble(i: Pick<ChatInput, 'pr' | 'assessment'>): string {
   const lines = [
     `Context: PR #${i.pr.id} "${i.pr.title}", branch ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit.slice(0, 7)}.`
   ]

@@ -111,6 +111,55 @@ describe('demo mode end to end', () => {
   })
 })
 
+describe('changes proposed by the agent (demo)', () => {
+  const key = 'acme/payments-api#413'
+
+  it('proposes a change in a scratch copy, revises it and applies it without touching the fixtures', async () => {
+    const { api } = controller()
+    const before = (await api.getPr(key)).chat.length
+    const { chat, change } = await api.proposeChange(key, 'Move the lock to the keys table per ADR-017', 'composer-2.5')
+    expect(change).not.toBeNull()
+    expect(change!.files.map((f) => [f.path, f.status])).toEqual([
+      ['src/refunds/idempotency.repository.ts', 'added'],
+      ['src/refunds/refund.errors.ts', 'modified'],
+      ['src/refunds/refund.service.ts', 'modified']
+    ])
+    expect(change!.patch).toContain('-    const lock = await this.redis.lock(key, 5000)')
+    expect(change).toMatchObject({ revision: 1, state: 'ready', model: 'composer-2.5' })
+    expect(chat).toHaveLength(before + 2)
+    expect(chat.at(-1)).toMatchObject({ role: 'agent', changeId: change!.id })
+
+    const d = await api.getPr(key)
+    expect(d.changes[change!.id]?.summary).toContain('idempotency keys table')
+
+    const rev = (await api.proposeChange(key, 'Log the claimed key', 'composer-2.5', change!.id)).change!
+    expect(rev).toMatchObject({ revision: 2, revises: change!.id })
+    expect(rev.patch).toContain("this.log.debug('refund key claimed'")
+    expect((await api.getChange(key, change!.id)).state).toBe('superseded')
+    await expect(api.proposeChange(key, 'again', 'composer-2.5', change!.id)).rejects.toThrow('change-closed')
+
+    const target = await api.applyTarget(key)
+    expect(target).toMatchObject({ git: false, onPrBranch: false })
+    const applied = await api.applyChange(key, rev.id, ['src/refunds/refund.service.ts'])
+    expect(applied.applied).toMatchObject({ files: ['src/refunds/refund.service.ts'], demo: true })
+    expect(applied.state).toBe('applied')
+    await expect(api.applyChange(key, rev.id, [])).rejects.toThrow('change-closed')
+    const { readFileSync } = await import('node:fs')
+    const fixture = readFileSync(join(__dirname, '../../fixtures/sample-repos/payments-api/src/refunds/refund.service.ts'), 'utf8')
+    expect(fixture).toContain('this.redis.lock(key, 5000)')
+  })
+
+  it('says so in the chat when the agent changed nothing, and discards a change', async () => {
+    const { api } = controller()
+    const none = await api.proposeChange('acme/payments-api#414', 'Rename the module', 'composer-2.5')
+    expect(none.change).toBeNull()
+    expect(none.chat.at(-1)?.text).toContain('Demo mode')
+    const { change } = await api.proposeChange('shared-ui#97'.replace(/^/, 'acme/'), 'Use the token', 'composer-2.5')
+    expect(change!.files[0]?.hunks[0]?.lines.some((l) => l.kind === 'add' && l.text.includes('color.accent'))).toBe(true)
+    expect((await api.discardChange('acme/shared-ui#97', change!.id)).state).toBe('discarded')
+  })
+})
+
 describe('real mode and secrets', () => {
   it('stores the Bitbucket token encrypted and asks to connect when missing', async () => {
     const { api, store } = controller()
@@ -214,6 +263,24 @@ describe('Cursor agent (mock SDK)', () => {
     const { path } = await api.openInCursor('acme/payments-api#413')
     expect(opened).toEqual([path])
     expect(path).toContain('payments-api')
+  })
+
+  it('proposes changes with edit tools but no shell, and bills them', async () => {
+    const { api, sdk } = controller()
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    const { change } = await api.proposeChange('acme/payments-api#413', 'Note this', 'grok-4.20')
+    const create = sdk.calls.filter((x) => x.kind === 'create').at(-1)
+    expect(create?.options?.tools).toEqual(['read', 'grep', 'glob', 'ls', 'edit', 'delete'])
+    expect(create?.options?.local.settingSources).toEqual([])
+    expect(create?.options?.local.cwd).toMatch(/-edit$/)
+    expect(change!.files.map((f) => f.path)).toEqual(['MOCK_CHANGES.md'])
+    expect(change!.tokens).toBeGreaterThan(0)
+    // a revision continues the same agent conversation
+    const rev = (await api.proposeChange('acme/payments-api#413', 'And this', 'grok-4.20', change!.id)).change!
+    expect(sdk.calls.filter((x) => x.kind === 'create').at(-1)).toBe(create)
+    expect(rev.patch).toContain('+- Note this')
+    expect(rev.patch).toContain('+- And this')
   })
 
   it('answers in the UI language, English by default', async () => {

@@ -1,112 +1,129 @@
-# VibeGuard
+<div align="center">
+  <img src="build/icon.png" width="128" height="128" alt="VibeGuard icon">
+  <h1>VibeGuard</h1>
+  <p><b>A per-repo agent harness over your Bitbucket Cloud pull requests.</b><br>
+  One deterministic answer to “can I merge this?”, an explained merge risk, and a Cursor agent that knows your repo’s rules.</p>
+  <p>
+    <a href="https://github.com/4gray/vibeguard/actions/workflows/ci.yml"><img src="https://github.com/4gray/vibeguard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/4gray/vibeguard/releases"><img src="https://img.shields.io/github/v/release/4gray/vibeguard?include_prereleases&label=release" alt="Release"></a>
+    <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="macOS">
+    <img src="https://img.shields.io/badge/Electron-45-47848f" alt="Electron 45">
+  </p>
+</div>
 
-A desktop app (Electron) that acts as a per-repo agent harness over **your** Bitbucket Cloud pull requests: it collects pipeline, review, Bugbot and merge facts, checks PRs against the repo's own rules, and shows one deterministic readiness answer plus an explained merge risk. UI is in Russian.
-
-Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent). Visual source of truth: [docs/design/mockups-v2.html](docs/design/mockups-v2.html). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+VibeGuard is a desktop app (Electron) for the PRs you author and review. It collects pipeline, review, Bugbot and merge facts from Bitbucket Cloud, has a Cursor agent check each PR against the repository’s own rules (`.cursor/rules`, `AGENTS.md`, `.agents/`), and turns all of it into a readiness verdict plus a merge risk score where every point has a reason. Stacked PRs are detected from branches, with or without GitButler.
 
 ![PR list](docs/screenshots/1-pr-list.png)
 
-## Quick start
+- **Readiness, not vibes**: five gates in fixed order (pipeline, review, Bugbot, repo rules, merge conflicts), computed without an LLM.
+- **Merge risk 0–100**: a sum of listed factors (critical paths, Bugbot severity, diff size, PRs stacked on top, migrations, and the agent’s own factors).
+- **Cursor agent**: assesses each new commit against your rules with strict JSON output, cached per commit; per-PR chat in a read-only git worktree; models from your Cursor catalog (Grok by default).
+- **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
+
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode) and [phase 2](docs/PHASE2.md) (Cursor agent, packaging). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+
+## Install
+
+Download the DMG for your Mac (Apple Silicon `arm64` or Intel `x64`) from [Releases](https://github.com/4gray/vibeguard/releases). Builds are not signed yet, so on first launch right-click the app → **Open**, or run `xattr -cr /Applications/VibeGuard.app`.
+
+To cut a release: **Actions → Release → Run workflow** (optionally enter a version). It runs the checks, builds both DMGs and attaches them to a **draft** release; publish the draft when it looks right.
+
+## Develop
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-Requires Node 22+ and pnpm 10 (`corepack enable`). The app opens in **demo mode**.
+Requires Node 22.13+ and pnpm 10 (`corepack enable`). The app opens in **demo mode**.
 
 | Command | What it does |
 | --- | --- |
 | `pnpm dev` | Run the app with hot reload |
 | `pnpm build` | Production build into `out/` |
-| `pnpm test` | Vitest: stacks, readiness, risk, rules loader, Bitbucket mapping, demo end-to-end |
+| `pnpm dist:mac` | Build unsigned DMGs (arm64 and x64) into `dist/` |
+| `pnpm test` | Vitest: domain, rules loader, Bitbucket mapping, Cursor agent on a mock SDK, worktrees, end to end |
 | `pnpm typecheck` | `tsc` for main/preload and renderer (strict) |
 | `pnpm lint` | ESLint |
-| `VG_SCREENSHOTS=docs/screenshots pnpm dev` | Capture the main screens to PNG and quit |
 | `VG_CURSOR_SDK=mock pnpm dev` | Use the scripted mock instead of `@cursor/sdk` (no Cursor account needed) |
+| `VG_SCREENSHOTS=docs/screenshots pnpm dev` | Capture the main screens to PNG and quit |
 
 If SQLite fails to load after an Electron upgrade, run `pnpm rebuild:native`. Without it the app still runs, but nothing persists between launches.
 
+The UI is in English by default; switch to Russian in **Settings → Connections → Interface language**. The agent answers in the same language.
+
 ## Demo mode
 
-Default on. PRs, pipelines and comments come from fixtures and Bitbucket is never called. Cursor is called only if you switch on **Оценивать демо-PR настоящим Cursor** (see below).
+On by default. PRs, pipelines and comments come from fixtures and Bitbucket is never called. Cursor is called only if you switch on **Assess demo PRs with real Cursor**.
 
-- PRs, pipelines, comments and merge checks: `src/main/demo/data.ts` (mirrors the mockups: the Refunds v2 stack #412–#414, plus #866, #409, #871, #97; 37 merged, 3 declined; 4 PRs waiting for your review).
-- Agent assessments and chat: `src/main/demo/assessments.ts`, served by `FakeAgentProvider`.
-- Repo rules are read from real sample repos in `fixtures/sample-repos/` (payments-api has 9 rules and 2 hidden duplicates).
+- PRs, pipelines, comments and merge checks: `src/main/demo/data.ts` (the Refunds v2 stack #412–#414, plus #866, #409, #871, #97; 37 merged, 3 declined; 4 PRs waiting for your review).
+- Canned assessments and chat: `src/main/demo/assessments.ts`, served by `FakeAgentProvider`.
+- Repo rules are read from sample repos in `fixtures/sample-repos/` (payments-api has 9 rules and 2 hidden duplicates).
 - Demo assessments and chat live in memory and never mix with real data.
 
-Turn it off in **Настройки → Подключения → Демо-режим** (click the avatar in the title bar).
+Turn it off in **Settings → Connections → Demo mode** (click the avatar in the title bar).
 
-## Connecting real Bitbucket (on the work Mac)
+## Connect Bitbucket Cloud
 
-1. Create an Atlassian **API token with scopes**, app **Bitbucket**, scopes **read:repository:bitbucket, read:pullrequest:bitbucket, read:pipeline:bitbucket, read:user:bitbucket** (the last one is for `/2.0/user`, used to find your PRs). Optional: `read:project:bitbucket` is not needed; branch restrictions (required approvals) need repo admin, without it the app assumes 0: <https://id.atlassian.com/manage-profile/security/api-tokens>.
-2. In the app: avatar → **Подключения**. Turn **Демо-режим** off, enter the Atlassian account email, workspace and the token, then **Сохранить** and **Проверить**.
-3. Add repositories: **Добавить репозиторий** → workspace, repo slug and the local clone folder. If the clone contains `.agents/harness.yaml`, its settings are applied.
-4. The list now shows your open PRs from those repos (`author.uuid = you`), and **Ждут моего ревью** shows PRs where you are a reviewer.
+1. Create an Atlassian **API token with scopes** for the **Bitbucket** app with **read:repository:bitbucket, read:pullrequest:bitbucket, read:pipeline:bitbucket, read:user:bitbucket** (the last one is for `/2.0/user`, used to find your PRs): <https://id.atlassian.com/manage-profile/security/api-tokens>. Branch restrictions (required approvals) need repo admin; without it the app assumes 0.
+2. Avatar → **Connections**. Turn **Demo mode** off, enter the Atlassian account email, workspace and token, then **Save** and **Test**.
+3. **Add repository** → workspace, repo slug and the local clone folder. If the clone contains `.agents/harness.yaml`, its settings are applied.
+4. The list shows your open PRs from those repos, and **Waiting for my review** shows PRs where you are a reviewer.
 
-The token is encrypted with Electron `safeStorage` (macOS Keychain) and stored in the app's SQLite file; it is never written in plain text, and the app refuses to save it if encryption is unavailable. Required approvals come from branch restrictions; if your token cannot read them (needs admin), the requirement is treated as 0.
+The token is encrypted with Electron `safeStorage` (macOS Keychain) and stored in the app’s SQLite file. It is never written in plain text, and the app refuses to save it if encryption is unavailable.
 
-## Connecting Cursor
+## Connect Cursor
 
 Assessments and chat run through [`@cursor/sdk`](https://cursor.com/docs/api/sdk/typescript) 1.5.2 as a local agent that only reads a git worktree of the PR (`~/.vibeguard/wt/…`). **A Pro, Business or Teams plan is required**: on Free the SDK answers `403 plan_required`, and the app says so.
 
-1. Avatar → **Подключения** → **Войти через Cursor**. The browser opens, you sign in, and the app gets a 90-day API key (named "VibeGuard" in Cursor Dashboard → API Keys). Or paste an API key from the dashboard.
-2. **Проверить** shows your name and how many models your plan has.
-3. To try the agent before Bitbucket: keep demo mode on and switch on **Оценивать демо-PR настоящим Cursor**, then open a PR and click **переоценить**.
-4. Pick models per repo in the repo settings (Grok is the default for assessment). Assessments are cached per head commit, rule set and model; new commits are assessed automatically within the repo's daily budget (trigger "На новый коммит, кроме draft" by default).
+1. Avatar → **Connections** → **Sign in with Cursor**. The browser opens, you sign in, and the app gets a 90-day API key (named “VibeGuard” in Cursor Dashboard → API Keys). Or paste an API key from the dashboard.
+2. **Test** shows your name and how many models your plan has.
+3. To try the agent before Bitbucket: keep demo mode on, switch on **Assess demo PRs with real Cursor**, open a PR and click **reassess**.
+4. Pick models per repo in the repo settings. Assessments are cached per head commit, rule set and model; new commits are assessed automatically within the repo’s daily budget. **Settings → Models and budget** shows your catalog, spend per day and the limits.
 
-The key is stored with `safeStorage` like the Bitbucket token; the SDK's own `~/.cursor/sdk/auth.json` is not used. Without a key, real PRs show the "rules" gate as pending.
-
-No paid Cursor account at hand? `VG_CURSOR_SDK=mock pnpm dev` runs the same code path on a scripted SDK: any key works, keys starting with `free` behave like a Free plan, `bad` like a revoked key.
+The key is stored with `safeStorage` like the Bitbucket token; the SDK’s own `~/.cursor/sdk/auth.json` is not used.
 
 ![Cursor connection](docs/screenshots/5-cursor-connection.png)
 
 ## How readiness and risk work
 
-**Readiness** (`src/shared/domain/readiness.ts`) — five gates in fixed order, no LLM:
+**Readiness** (`src/shared/domain/readiness.ts`): five gates in fixed order, no LLM.
 
-1. Pipeline green for the head commit (running/old commit → waiting).
-2. Approvals ≥ required; any "changes requested" fails.
-3. No open Bugbot comments with a blocking severity (default high, medium; author `cursor-bugbot`; severity parsed from the comment text). No Bugbot comment at all → waiting.
+1. Pipeline green for the head commit (running or an older commit → waiting).
+2. Approvals ≥ required; any “changes requested” fails.
+3. No open Bugbot comments with a blocking severity (default high and medium; author `cursor-bugbot`; severity parsed from the comment text). No Bugbot comment at all → waiting.
 4. No rule FAIL in the latest assessment (WARN never blocks; no or outdated assessment → waiting).
 5. No merge conflicts (from diffstat conflict statuses).
 
-Only failing gates count as blockers. The list shows "Готов", the single failing gate ("Конфликт"), "N блокера", or what it waits for ("Идёт сборка").
+Only failing gates count as blockers. The list shows “Ready”, the single failing gate (“Conflict”), “N blockers”, or what it waits for (“Building”).
 
-**Risk** (`src/shared/domain/risk.ts`) — 0–100, sum of listed factors: critical paths from repo settings (+20 each, cap 30), worst open Bugbot severity (critical 20, high 14, medium 7, low 2), diff size (medium 12, large 20, huge 28), PRs stacked above (+12, then +6 each, cap 24), migrations (+15), plus the agent's own factors (±20 each). Low < 35 ≤ medium < 65 ≤ high.
+**Risk** (`src/shared/domain/risk.ts`): 0–100, a sum of listed factors. Critical paths from repo settings (+20 each, cap 30), worst open Bugbot severity (critical 20, high 14, medium 7, low 2), diff size (medium 12, large 20, huge 28), PRs stacked above (+12, then +6 each, cap 24), migrations (+15), plus the agent’s own factors (±20 each, at most 3). Low < 35 ≤ medium < 65 ≤ high.
 
-**Stacks** (`src/shared/domain/stack.ts`) — a PR whose destination branch is another open PR's source branch is stacked on it; a stack's title comes from a matching plan file (`plans/<branch-prefix>*.md`).
+**Stacks** (`src/shared/domain/stack.ts`): a PR whose destination branch is another open PR’s source branch is stacked on it; a stack’s title comes from a matching plan file (`plans/<branch-prefix>*.md`).
 
-**Rules** (`src/main/rules/loader.ts`) — `.cursor/rules/**/*.mdc`, every `AGENTS.md` (nested too, top-level bullets become rules) and `.agents/**` Markdown except `.agents/skills/`. Duplicates by meaning are hidden; the `.mdc` copy wins, then `.agents/`, then the deepest `AGENTS.md`.
-
-## App icon
-
-- `build/icon.icns` — macOS bundle icon (all sizes 16–1024, used by electron-builder).
-- `build/icon.ico` — Windows (16–256, PNG-in-ICO), `build/icon.png` — Linux and source (1024×1024).
-- `resources/icon.png` — runtime: window icon on Windows/Linux and the Dock icon during `pnpm dev` on macOS.
-
-Packaging config is in `electron-builder.yml`; electron-builder itself is not installed yet.
+**Rules** (`src/main/rules/loader.ts`): `.cursor/rules/**/*.mdc`, every `AGENTS.md` (nested too; top-level bullets become rules) and `.agents/**` Markdown except `.agents/skills/`. Duplicates by meaning are hidden; the `.mdc` copy wins, then `.agents/`, then the deepest `AGENTS.md`.
 
 ## Layout
 
 ```
-src/shared/        domain (pure, tested), types, IPC contract
-src/main/          Electron main: providers, rules loader, store, service, IPC
+src/shared/            domain (pure, tested), types, IPC contract
+src/main/              Electron main: providers, rules loader, store, service, IPC
   providers/bitbucket  BitbucketProvider, FixtureBitbucketProvider, CloudBitbucketProvider (+ mapping)
   providers/agent      AgentProvider, FakeAgentProvider, CursorAgentProvider (+ SDK port, mock SDK, prompt/JSON)
-  worktree.ts          one git worktree per PR for the agent
   providers/git        GitProvider (stack detection, plan lookup)
-src/preload/       contextBridge exposing the typed API as window.vibe
-src/renderer/      React + TanStack Query; all strings in src/renderer/src/i18n/ru.ts
-fixtures/          recorded Bitbucket JSON, sample repos for the rules loader
+  worktree.ts          one git worktree per PR for the agent
+src/preload/           contextBridge exposing the typed API as window.vibe
+src/renderer/          React + TanStack Query; strings in src/renderer/src/i18n/{en,ru}.ts
+fixtures/              recorded Bitbucket JSON, sample repos for the rules loader
+build/                 app icons (icns, ico, png) used by electron-builder
+.github/workflows/     CI on PRs, manual Release → draft GitHub release with DMGs
 ```
 
 ## Known gaps
 
-- The Cursor agent has run only against the mock SDK so far: the live check on a Teams plan is listed in [docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here).
-- The real Bitbucket provider has not been run against live Bitbucket yet; it is tested on recorded JSON only.
-- No Confluence/Jira: company/team rule layers and acceptance criteria are demo-only.
+- The Cursor agent has run only against the mock SDK so far; the live check on a Teams plan is in [docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here).
+- The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket.
+- No Confluence or Jira yet: company and team rule layers and acceptance criteria are demo-only.
 - Chat is read-only: the agent describes fixes but does not apply them.
-- "Модели и бюджет" and "Правила компании" settings pages are placeholders.
-- No packaging/signing yet (electron-builder config exists, the tool is not installed).
+- Builds are unsigned and not notarized; there is no auto-update.
+- Screenshots still show the Russian UI.

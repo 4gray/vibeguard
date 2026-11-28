@@ -19,13 +19,13 @@ VibeGuard is a desktop app (Electron) that acts as a per-repo agent harness over
   - `AgentProvider` interface: assess(pr, rules) -> Assessment JSON; chat(...). `FakeAgentProvider` returns canned assessments from fixtures.
   - `GitProvider`: stack detection.
 - Stack detection: a PR whose destination branch equals another open PR's source branch is stacked on it. Single PR = stack of one. GitButler metadata is optional (not in phase 1).
-- Readiness (deterministic, no LLM): 5 gates in order — pipeline green, approvals >= required, no open Bugbot comments with blocking severity (default high, medium; author `cursor-bugbot`, severity parsed from comment text), no rule FAIL (from last assessment, if any), no merge conflicts. Output: "Готов" or "N блокеров" + per-gate state.
+- Readiness (deterministic, no LLM): 5 gates in order — pipeline green, approvals >= required, no open Bugbot comments with blocking severity (default high, medium; author `cursor-bugbot`, severity parsed from comment text), no rule FAIL (from last assessment, if any), no merge conflicts. Output: "Ready" or "N blockers" + per-gate state.
 - Merge risk: 0–100 + low/medium/high as a sum of listed factors with contributions (diff size, PRs stacked on top, Bugbot severity, migrations, critical paths from config, plus agent factors). Pure function, unit-tested.
 - Rules sources per repo: `.cursor/rules/*.mdc`, `AGENTS.md` (nested too), `.agents/**` — loader with source + dedupe, unit-tested on a sample repo fixture.
 
 ## Screens (match mockups v2)
 1. PR list: tabs Open/Merged/Declined, grouped by stack with a drawn stack line, columns: PR, readiness gates, risk, pipeline, review, Bugbot severities, Jira key, updated.
-2. PR detail: header + stack rail, verdict band (readiness + risk with factors + "оценил <model> …"), three columns: facts (pipeline, review, Bugbot notes), rules + Jira acceptance criteria, chat (fake provider, model picker).
+2. PR detail: header + stack rail, verdict band (readiness + risk with factors + "assessed by <model> …"), three columns: facts (pipeline, review, Bugbot notes), rules + Jira acceptance criteria, chat (fake provider, model picker).
 3. Settings per repo: models, eval trigger, daily budget, rule sources, Bugbot account/blocking severities, Jira key regex, export `.agents/harness.yaml`. Account: connections (Bitbucket email+token, Cursor key) stored with safeStorage; "Demo mode" toggle.
 
 ## Done when

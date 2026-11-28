@@ -1,0 +1,64 @@
+# Builds the macOS DMGs (Apple Silicon and Intel) and attaches them to a draft GitHub release.
+# Run it by hand: Actions → Release → Run workflow. Publish the draft when it looks right.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, e.g. 0.2.0 (empty: version from package.json)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm test
+
+      - name: Version
+        id: v
+        run: |
+          v="${{ inputs.version }}"
+          if [ -z "$v" ]; then v=$(node -p "require('./package.json').version"); fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Build DMGs and upload to a draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # unsigned build: no Developer ID certificate yet
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          pnpm build
+          pnpm exec electron-builder --mac --publish always -c.extraMetadata.version=${{ steps.v.outputs.version }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VibeGuard-${{ steps.v.outputs.version }}-mac
+          path: dist/*.dmg
+          retention-days: 14

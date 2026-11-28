@@ -6,6 +6,7 @@ import type {
   Assessment,
   BugbotNote,
   ChatMessage,
+  ChangeFile,
   ChangeProposal,
   ApplyTarget,
   LineRef,
@@ -144,6 +145,8 @@ export interface VibeApi {
     ref?: LineRef
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }>
   getChange(key: string, id: string): Promise<ChangeProposal>
+  /** the PR's own diff by file; source 'none' when there is no local clone to diff */
+  getPrDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }>
   applyTarget(key: string): Promise<ApplyTarget>
   /** writes the selected files of the change into the local clone, uncommitted */
   applyChange(key: string, id: string, files: string[]): Promise<ChangeProposal>
@@ -185,6 +188,7 @@ export const API_METHODS = [
   'sendChat',
   'proposeChange',
   'getChange',
+  'getPrDiff',
   'applyTarget',
   'applyChange',
   'discardChange',

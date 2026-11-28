@@ -161,6 +161,17 @@ describe('changes proposed by the agent (demo)', () => {
     expect(rev.change?.request).toBe('Use a relative alias')
   })
 
+  it('shows the recorded PR diff in demo mode', async () => {
+    const { api } = controller()
+    const d = await api.getPrDiff(key)
+    expect(d.source).toBe('demo')
+    expect(d.files.map((f) => [f.path, f.status])).toEqual([
+      ['src/refunds/refund.errors.ts', 'added'],
+      ['src/refunds/refund.service.ts', 'modified']
+    ])
+    expect((await api.getPrDiff('acme/payments-api#414')).source).toBe('none')
+  })
+
   it('says so in the chat when the agent changed nothing, and discards a change', async () => {
     const { api } = controller()
     const none = await api.proposeChange('acme/payments-api#414', 'Rename the module', 'composer-2.5')

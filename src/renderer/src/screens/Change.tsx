@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { ApplyTarget, ChangeFile, ChangeProposal, LineRef } from '@shared/types'
-import { DiffFileView, notesFrom, type LineNote, type Selection } from '../components/DiffView'
+import type { ApplyTarget, ChangeFile, ChangeProposal } from '@shared/types'
+import { DiffFileView, notesFrom, type Selection } from '../components/DiffView'
+import { useLineAsk } from '../lib/lineAsk'
 import { t } from '../i18n'
 import { api, errorText, useApplyTarget, useChange, usePr } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
@@ -115,7 +116,7 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
   const c = q.data
   const [picked, setPicked] = useState<Set<string> | null>(null)
   const [sel, setSel] = useState<Selection | null>(null)
-  const ask = useLineAsk(prKey, c, pr?.settings.chatModel ?? c?.model ?? '')
+  const ask = useLineAsk(prKey, pr?.settings.chatModel ?? c?.model ?? '', c)
   const notes = useMemo(() => {
     const list = c && pr ? notesFrom(pr.chat, (r) => r.changeId === c.id) : []
     return ask.pending ? [...list, ask.pending] : list
@@ -359,39 +360,6 @@ function ApplyBand({ c, selected, head, branch }: { c: ChangeProposal; selected:
       </div>
     </div>
   )
-}
-
-// ---------- questions about lines ----------
-
-/** Asks about selected lines (chat with a line ref) or revises the change for just those lines. */
-function useLineAsk(prKey: string, c: ChangeProposal | undefined, chatModel: string) {
-  const qc = useQueryClient()
-  const streamed = useLive((s) => s.chat[prKey] ?? '')
-  const [pending, setPending] = useState<Omit<LineNote, 'streamed'> | null>(null)
-  const m = useMutation({
-    mutationFn: async (v: { ref: LineRef; text: string; kind: 'ask' | 'change' }) => {
-      clearChatStream(prKey)
-      setPending({ id: 'pending', ref: v.ref, question: v.text, kind: v.kind, pending: true })
-      if (v.kind === 'ask') return { change: null, chat: await api.sendChat(prKey, v.text, chatModel, v.ref) }
-      return api.proposeChange(prKey, v.text, c?.model ?? chatModel, c?.id, v.ref)
-    },
-    onSettled: () => {
-      clearChatStream(prKey)
-      setPending(null)
-      void qc.invalidateQueries({ queryKey: ['pr', prKey] })
-      void qc.invalidateQueries({ queryKey: ['change', prKey] })
-      void qc.invalidateQueries({ queryKey: ['usage'] })
-    },
-    onSuccess: (r) => {
-      if (r.change) go({ screen: 'change', key: prKey, id: r.change.id })
-    }
-  })
-  return {
-    pending: pending ? { ...pending, streamed } : null,
-    busy: m.isPending,
-    error: m.error,
-    run: (ref: LineRef, text: string, kind: 'ask' | 'change') => m.mutate({ ref, text, kind })
-  }
 }
 
 // ---------- ask for changes ----------

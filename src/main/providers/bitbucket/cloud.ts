@@ -30,7 +30,7 @@ export type FetchLike = (url: string, init: { headers: Record<string, string> })
 
 export interface CloudOptions {
   email: string
-  /** Atlassian API token with read:repository, read:pullrequest, read:pipeline */
+  /** Atlassian API token with read:repository:bitbucket, read:pullrequest:bitbucket, read:pipeline:bitbucket, read:user:bitbucket */
   token: string
   baseUrl?: string
   fetch?: FetchLike

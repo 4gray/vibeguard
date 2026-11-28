@@ -28,7 +28,7 @@ Readiness is decided by fixed, inspectable gates, not by an LLM: pipeline · rev
 
 ## Operating Context
 
-- Bitbucket Cloud REST 2.0, read-only, Basic auth with email + Atlassian API token (scopes read:repository, read:pullrequest, read:pipeline).
+- Bitbucket Cloud REST 2.0, read-only, Basic auth with email + Atlassian API token (scopes read:repository:bitbucket, read:pullrequest:bitbucket, read:pipeline:bitbucket, read:user:bitbucket).
 - Cursor Bugbot posts review comments with a severity in the text; author `cursor-bugbot` by default.
 - Stacked PRs: a PR whose destination branch is another open PR's source branch. Stack plans live in `plans/*.md`.
 - Jira keys appear in branch, title or description.

@@ -299,7 +299,7 @@ export const ru = {
       'Все данные — из фикстур: Bitbucket и Cursor не вызываются. Выключите на рабочем Mac, когда подключите Bitbucket.',
     bitbucket: 'Bitbucket Cloud',
     bitbucketHelp:
-      'Нужен API-токен Atlassian со scopes read:repository, read:pullrequest, read:pipeline. Доступ только на чтение.',
+      'Нужен API-токен Atlassian со «API token with scopes» для приложения Bitbucket: read:repository:bitbucket, read:pullrequest:bitbucket, read:pipeline:bitbucket, read:user:bitbucket. Доступ только на чтение.',
     createToken: 'Создать токен',
     email: 'Email аккаунта Atlassian',
     workspace: 'Workspace',

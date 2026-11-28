@@ -1,4 +1,4 @@
-import type { Assessment, ChatMessage, DiffStat, PrComment, PullRequest, RepoRule } from '@shared/types'
+import type { Assessment, ChatMessage, DiffStat, JiraIssue, PrComment, PullRequest, RepoRule } from '@shared/types'
 
 export interface AssessInput {
   pr: PullRequest
@@ -10,6 +10,8 @@ export interface AssessInput {
   cwd: string | null
   /** unified diff against the destination branch, when there is a local clone */
   patch: string | null
+  /** the PR's Jira issue, when there is one and Atlassian is connected */
+  jira?: JiraIssue | null
 }
 
 export interface ChatInput {

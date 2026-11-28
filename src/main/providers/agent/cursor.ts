@@ -115,18 +115,19 @@ export class CursorAgentProvider implements AgentProvider {
       agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · assess ${ref}`))
       const language = this.lang()
       const instructions = assessInstructions(language)
-      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: input.rules, patch: input.patch })
+      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: input.rules, patch: input.patch, jira: input.jira ?? null })
+      const criteria = input.jira?.acceptance ?? []
       let result = await finished(await agent.send(`${instructions}\n\n${prompt}`))
       let tokens = result.usage?.totalTokens ?? 0
       let parsed
       try {
-        parsed = parseAssessment(result.result ?? '', input.rules, language)
+        parsed = parseAssessment(result.result ?? '', input.rules, language, criteria)
       } catch (e) {
         if (!(e instanceof AgentError) || e.code !== 'cursor-bad-output') throw e
         // one repair turn on the same conversation; the model still has the full context
         result = await finished(await agent.send(`${instructions}\n\n${REPAIR_PROMPT}`))
         tokens += result.usage?.totalTokens ?? 0
-        parsed = parseAssessment(result.result ?? '', input.rules, language)
+        parsed = parseAssessment(result.result ?? '', input.rules, language, criteria)
       }
       const usage = await agent.getUsage().catch(() => null)
       return {
@@ -136,7 +137,7 @@ export class CursorAgentProvider implements AgentProvider {
         createdOn: new Date(this.now()).toISOString(),
         summary: parsed.summary,
         rules: parsed.rules,
-        acceptance: [],
+        acceptance: parsed.acceptance,
         riskFactors: parsed.riskFactors,
         context: [],
         tokens: usage?.usage.totalTokens || tokens,

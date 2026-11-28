@@ -255,7 +255,18 @@ describe('Cursor agent (mock SDK)', () => {
     const d = await api.getPr('acme/payments-api#414')
     expect(d.agentKind).toBe('cursor')
     expect(d.assessment?.summary).toContain('Mock Cursor')
-    expect(d.assessment?.rules.length).toBe(9)
+    // 9 repo rules plus Confluence: 5 company pages (ENG adr + guideline) and 1 team page (PAY guidelines)
+    expect(d.assessment?.rules.length).toBe(15)
+    expect(d.assessment?.rules.filter((r) => r.level === 'company')).toHaveLength(5)
+    expect(d.assessment?.rules.find((r) => r.level === 'team')).toMatchObject({ title: 'Payments guidelines', url: expect.stringContaining('/wiki/') })
+    // the Jira issue's criteria went to the agent and came back with verdicts
+    expect(d.jira?.key).toBe('PAY-1203')
+    expect(d.assessment?.acceptance.map((a) => a.met)).toEqual([true, false])
+    expect(d.assessment?.context[0]).toMatchObject({ kind: 'jira', label: 'PAY-1203', url: 'https://acme.atlassian.net/browse/PAY-1203' })
+    expect(d.assessment?.epic?.key).toBe('PAY-1200')
+    const prompt = sdk.calls.find((x) => x.kind === 'send')?.message ?? ''
+    expect(prompt).toContain('- id=ac1 · POST /refunds returns 201')
+    expect(prompt).toContain('(company rule, Confluence)')
     expect(d.models).toContain('grok-4.20')
 
     const sends = sdk.calls.filter((x) => x.kind === 'send').length
@@ -354,5 +365,42 @@ describe('harness.yaml', () => {
     expect(yaml).toContain('blocking: [high, medium]')
     const back = applyHarnessYaml(defaultRepoSettings('acme', 'payments-api', '/tmp/x'), yaml)
     expect(back).toEqual(s)
+  })
+})
+
+describe('Jira and Confluence', () => {
+  it('shows the Jira issue on a demo PR and counts Confluence pages per layer', async () => {
+    const { api } = controller()
+    const d = await api.getPr('acme/payments-api#413')
+    expect(d.jira).toMatchObject({ key: 'PAY-1202', status: 'In Review', epic: { key: 'PAY-1200' } })
+    expect(d.jira?.acceptance).toHaveLength(3)
+    const o = await api.getRulesOverview('acme/payments-api')
+    expect(o.layers.find((l) => l.level === 'company')?.found).toBe('pages|5')
+    expect(o.layers.find((l) => l.level === 'team')?.found).toBe('pages|1')
+  })
+
+  it('edits the company sources and previews a team ref', async () => {
+    const { api } = controller()
+    const first = await api.getCompanyRules()
+    expect(first.sources).toHaveLength(2)
+    expect(first.found[0]).toMatchObject({ pages: [{ title: 'ADR-017 · Idempotency' }, {}, {}] })
+    const next = await api.saveCompanyRules({ sources: [{ space: 'ENG', label: 'adr' }, { space: 'bad space' }] })
+    expect(next.sources).toEqual([{ space: 'ENG', label: 'adr' }])
+    expect((await api.getRulesOverview('acme/payments-api')).layers.find((l) => l.level === 'company')?.found).toBe('pages|3')
+    expect(await api.previewConfluence('WEB/label:guidelines')).toEqual({ pages: 1 })
+    expect(await api.previewConfluence('not a ref')).toEqual({ error: 'confluence-bad-ref' })
+  })
+
+  it('keeps the Atlassian token in the vault and reports the connection', async () => {
+    const { api, store } = controller()
+    await api.setDemoMode(false)
+    await expect(api.saveAtlassian({ site: 'not a site', email: 'me@acme.io', token: 'x' })).rejects.toThrow('atlassian-bad-site')
+    const acc = await api.saveAtlassian({ site: 'https://acme.atlassian.net/jira', email: 'me@acme.io', token: 'secret' })
+    expect(acc.connections.atlassian).toEqual({ configured: true, site: 'acme.atlassian.net', email: 'me@acme.io' })
+    expect(JSON.stringify(store.getJson('atlassian.site'))).not.toContain('secret')
+    expect((await api.getCompanyRules()).available).toBe(true)
+    const cleared = await api.clearConnection('atlassian')
+    expect(cleared.connections.atlassian.configured).toBe(false)
+    expect(await api.testAtlassian()).toEqual({ ok: false, error: 'not-configured' })
   })
 })

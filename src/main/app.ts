@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RulesOverview, VibeApi } from '@shared/ipc'
 import { homedir } from 'node:os'
-import type { UiLanguage, AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
+import type { CompanyRules, UiLanguage, AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { HARNESS_PATH, toHarnessYaml, triggerFromYaml } from '@shared/domain/harness'
 import type { BitbucketProvider } from './providers/bitbucket/types'
@@ -24,6 +24,11 @@ import type { SecretVault } from './secrets'
 import { PrService, today } from './prService'
 import { buildDemoDataset, demoRepoSettings, ME } from './demo/data'
 import { CANNED_ASSESSMENTS, DEMO_EPICS, demoChat } from './demo/assessments'
+import { DEMO_COMPANY_RULES, FixtureAtlassianProvider } from './demo/atlassian'
+import { AtlassianContext } from './atlassianContext'
+import { CloudAtlassianProvider, siteUrl } from './providers/atlassian/cloud'
+import { AtlassianNotConfigured, type AtlassianProvider } from './providers/atlassian/types'
+import { parseConfluenceRef } from '@shared/domain/atlassianText'
 
 /** Things only the Electron shell can do; injected so the controller stays testable. */
 export interface Platform {
@@ -58,7 +63,11 @@ const K = {
   demoRepos: 'demo.repos',
   demoCursor: 'demo.withCursor',
   lang: 'ui.language',
-  cursorMeta: 'cursor.meta'
+  cursorMeta: 'cursor.meta',
+  atlSite: 'atlassian.site',
+  atlEmail: 'atlassian.email',
+  company: 'company.rules',
+  demoCompany: 'demo.company.rules'
 }
 
 interface CursorMeta {
@@ -95,8 +104,8 @@ export function defaultRepoSettings(workspace: string, slug: string, localPath: 
     evalTrigger: 'commit-no-draft',
     dailyBudgetUsd: 2,
     ruleLayers: [
-      { level: 'company', source: 'Confluence (later)', enabled: false },
-      { level: 'team', source: 'Confluence (later)', enabled: false },
+      { level: 'company', source: 'Company rules', enabled: false },
+      { level: 'team', source: 'Confluence', enabled: false },
       { level: 'repo', source: '.cursor/rules/*.mdc · AGENTS.md · .agents/', enabled: true },
       { level: 'skills', source: '.agents/skills/ · .cursor/skills/', enabled: false }
     ],
@@ -127,6 +136,17 @@ export function applyHarnessYaml(base: RepoSettings, text: string): RepoSettings
   out.chatModel = str(models.chat) ?? out.chatModel
   out.evalTrigger = triggerFromYaml(y.assess_on) ?? out.evalTrigger
   out.jiraKeyPattern = str(obj(y.jira).key) ?? out.jiraKeyPattern
+  const acField = str(obj(y.jira).acceptance_field)
+  if (acField) out.jiraAcceptanceField = acField
+  if (Array.isArray(y.rules)) {
+    for (const entry of y.rules.map(obj)) {
+      const ref = str(entry.confluence)
+      if (ref === 'company') out.ruleLayers = out.ruleLayers.map((l) => (l.level === 'company' ? { ...l, enabled: true } : l))
+      else if (ref && parseConfluenceRef(ref)) {
+        out.ruleLayers = out.ruleLayers.map((l) => (l.level === 'team' ? { ...l, enabled: true, ref, source: `Confluence ${ref}` } : l))
+      }
+    }
+  }
   const bugbot = obj(y.bugbot)
   out.bugbotAuthor = str(bugbot.author) ?? out.bugbotAuthor
   if (Array.isArray(bugbot.blocking)) {
@@ -149,6 +169,7 @@ export class AppController {
   private service!: PrService
   private bitbucket!: BitbucketProvider
   private agent!: AgentProvider
+  private atlassian!: AtlassianContext
   private me: UserRef | null = null
   private readonly sdk: CursorSdk
   private readonly worktrees: WorktreeManager
@@ -222,12 +243,14 @@ export class AppController {
         if (chat.length) snapshots.appendChat(pr.key, chat)
       }
       snapshots.addUsage(today(Date.now()), 412_000, 0.31)
+      this.atlassian = new AtlassianContext(new FixtureAtlassianProvider(), snapshots, () => this.companyRules())
     } else {
       const email = this.d.store.getJson<string>(K.email)
       const token = this.d.vault.get('bitbucket.token')
       this.bitbucket = email && token ? new CloudBitbucketProvider({ email, token }) : new NotConfiguredBitbucket()
       snapshots = this.d.store
       this.agent = this.cursorAgent(snapshots) ?? new UnavailableAgentProvider()
+      this.atlassian = new AtlassianContext(this.atlassianProvider(), snapshots, () => this.companyRules())
     }
     this.service = new PrService({
       bitbucket: this.bitbucket,
@@ -236,9 +259,21 @@ export class AppController {
       snapshots,
       repos: () => this.repos(),
       loadRules: loadRepoRules,
+      atlassian: this.atlassian,
       workspaces: this.worktrees,
       ...(this.d.emit ? { emit: this.d.emit } : {})
     })
+  }
+
+  private atlassianProvider(token = this.d.vault.get('atlassian.token')): AtlassianProvider {
+    const site = this.d.store.getJson<string>(K.atlSite)
+    const email = this.d.store.getJson<string>(K.atlEmail)
+    return site && email && token ? new CloudAtlassianProvider({ site, email, token }) : new AtlassianNotConfigured()
+  }
+
+  private companyRules(): CompanyRules {
+    if (this.demoMode) return this.d.store.getJson<CompanyRules>(K.demoCompany) ?? DEMO_COMPANY_RULES
+    return this.d.store.getJson<CompanyRules>(K.company) ?? { sources: [] }
   }
 
   private cursorMeta(): CursorMeta | undefined {
@@ -289,6 +324,11 @@ export class AppController {
           ...(this.cursorMeta()?.email ? { email: this.cursorMeta()?.email } : {}),
           ...(this.cursorMeta()?.expiresAt ? { expiresAt: this.cursorMeta()?.expiresAt } : {})
         },
+        atlassian: {
+          configured: this.d.vault.has('atlassian.token') && !!this.d.store.getJson<string>(K.atlSite),
+          ...(this.d.store.getJson<string>(K.atlSite) ? { site: this.d.store.getJson<string>(K.atlSite) } : {}),
+          ...(this.d.store.getJson<string>(K.atlEmail) ? { email: this.d.store.getJson<string>(K.atlEmail) } : {})
+        },
         secureStorage: this.d.vault.available()
       },
       demoWithCursor: this.demoWithCursor,
@@ -305,10 +345,31 @@ export class AppController {
         return { ...l, available: true, found: `${loaded.rules.length}|${loaded.duplicatesHidden}` }
       }
       if (l.level === 'skills') return { ...l, available: true, found: `skills|${loaded.skills.length}` }
-      // Confluence layers: demo shows what the mockup shows; real mode has no Confluence yet
-      if (this.demoMode) return { ...l, available: true, found: l.level === 'company' ? 'pages|23' : 'pages|1' }
-      return { ...l, available: false, found: 'phase2' }
+      return { ...l, available: this.atlassian.configured, found: 'confluence' }
     })
+    // Confluence layers: count the pages each one finds (cached, so this is cheap after the first look)
+    for (const layer of layers) {
+      if (layer.level !== 'company' && layer.level !== 'team') continue
+      if (!this.atlassian.configured) {
+        layer.found = 'no-atlassian'
+        continue
+      }
+      const sources = layer.level === 'company' ? this.companyRules().sources : [parseConfluenceRef(layer.ref)].filter((x) => x !== null)
+      if (!sources.length) {
+        layer.found = layer.level === 'company' ? 'no-sources' : 'no-ref'
+        continue
+      }
+      let pages = 0
+      let failed = false
+      for (const src of sources) {
+        try {
+          pages += (await this.atlassian.pages(src)).length
+        } catch {
+          failed = true
+        }
+      }
+      layer.found = failed && !pages ? 'error' : `pages|${pages}`
+    }
     return { loaded, layers }
   }
 
@@ -381,8 +442,8 @@ export class AppController {
         return this.account()
       },
       clearConnection: async (kind) => {
-        if (kind === 'bitbucket') {
-          this.d.vault.set('bitbucket.token', null)
+        if (kind === 'bitbucket' || kind === 'atlassian') {
+          this.d.vault.set(kind === 'bitbucket' ? 'bitbucket.token' : 'atlassian.token', null)
           this.rebuild()
         } else {
           this.saveCursor(null, null)
@@ -429,6 +490,43 @@ export class AppController {
         await this.d.platform.openInCursor(path)
         return { path }
       },
+      saveAtlassian: async ({ site, email, token }) => {
+        const host = siteUrl(site).replace(/^https:\/\//, '')
+        if (!/^[\w-]+(\.[\w-]+)+$/.test(host)) throw new Error('atlassian-bad-site')
+        this.d.store.setJson(K.atlSite, host)
+        this.d.store.setJson(K.atlEmail, email.trim())
+        if (token) this.d.vault.set('atlassian.token', token.trim())
+        this.rebuild()
+        return this.account()
+      },
+      testAtlassian: async () => {
+        const provider = this.atlassianProvider()
+        if (provider.kind === 'none') return { ok: false, error: 'not-configured' }
+        try {
+          const me = await provider.whoAmI()
+          return { ok: true, user: me.displayName }
+        } catch (e) {
+          return { ok: false, error: e instanceof Error ? e.message : String(e) }
+        }
+      },
+      getCompanyRules: (opts) => this.atlassian.overview(opts?.refresh ?? false),
+      saveCompanyRules: async (rules) => {
+        const sources = rules.sources
+          .map((s) => ({ space: s.space.trim(), ...(s.label?.trim() ? { label: s.label.trim() } : {}) }))
+          .filter((s) => /^[A-Za-z0-9_~-]+$/.test(s.space) && (!s.label || /^[\w.-]+$/.test(s.label)))
+        this.d.store.setJson(this.demoMode ? K.demoCompany : K.company, { sources })
+        return this.atlassian.overview()
+      },
+      previewConfluence: async (ref) => {
+        const src = parseConfluenceRef(ref)
+        if (!src) return { error: 'confluence-bad-ref' }
+        if (!this.atlassian.configured) return { error: 'atlassian-not-configured' }
+        try {
+          return { pages: (await this.atlassian.pages(src)).length }
+        } catch (e) {
+          return { error: e instanceof Error ? e.message : String(e) }
+        }
+      },
       testBitbucket: async () => {
         const email = this.d.store.getJson<string>(K.email)
         const token = this.d.vault.get('bitbucket.token')
@@ -442,7 +540,9 @@ export class AppController {
       },
 
       openExternal: async (url) => {
-        if (!/^https:\/\/(bitbucket\.org|[\w-]+\.atlassian\.net|id\.atlassian\.com|cursor\.com)\//.test(url)) {
+        const site = this.d.store.getJson<string>(K.atlSite)
+        const ownSite = !!site && url.startsWith(`https://${site}/`)
+        if (!ownSite && !/^https:\/\/(bitbucket\.org|[\w-]+\.atlassian\.net|id\.atlassian\.com|cursor\.com)\//.test(url)) {
           throw new Error('blocked-url')
         }
         await this.d.platform.openExternal(url)

@@ -27,10 +27,11 @@ export function toHarnessYaml(s: RepoSettings): string {
   const rules: string[] = []
   const on = (level: string) => s.ruleLayers.filter((l) => l.enabled && l.level === level)
   if (on('repo').length) rules.push(...REPO_RULE_PATTERNS.map((p) => `  - ${p}`))
-  for (const l of [...on('company'), ...on('team')]) rules.push(`  - confluence: ${l.ref ?? q(l.source)}`)
+  if (on('company').length) rules.push('  - confluence: company')
+  for (const l of on('team')) if (l.ref) rules.push(`  - confluence: ${l.ref}`)
   if (on('skills').length) rules.push('  - skills: [.agents/skills/, .cursor/skills/]')
   if (rules.length) lines.push('rules:', ...rules)
-  lines.push(`jira: { key: ${q(s.jiraKeyPattern)} }`)
+  lines.push(`jira: { key: ${q(s.jiraKeyPattern)}${s.jiraAcceptanceField ? `, acceptance_field: ${s.jiraAcceptanceField}` : ''} }`)
   lines.push('bugbot:', `  author: ${s.bugbotAuthor}`, `  blocking: [${s.bugbotBlocking.join(', ')}]`)
   if (s.criticalPaths.length) {
     lines.push('critical_paths:', ...s.criticalPaths.map((c) => `  - { glob: ${q(c.glob)}, label: ${q(c.label)} }`))

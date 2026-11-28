@@ -505,3 +505,19 @@ table.code tr.noterow td, table.code tr.askrow td { padding: 8px 12px 10px 106px
 .prbody.scrolling { overflow: auto; }
 .prbody.scrolling .prfiles { flex: none; overflow: visible; }
 .prbody.scrolling .tabs { position: sticky; top: 0; z-index: 4; background: var(--paper); margin-top: 0; padding-top: 16px; }
+
+/* ---------- company rules ---------- */
+.cf-source { padding: 12px 0 14px; border-bottom: 1px solid var(--rule); }
+.cf-source:first-of-type { padding-top: 4px; }
+.cf-fields { display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: end; }
+.cf-fields .field { margin: 0; }
+.cf-pages { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 13px; }
+.cf-pages.bad { color: var(--fail); }
+.cf-pages .linkish { font-size: 13px; }
+.jira-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: -2px 0 10px; font-size: 13px; }
+.jira-head .linkish { font-size: 13px; }
+.jira-head .status-name { color: var(--ink-2); }
+.jira-head .status-name.done { color: var(--ok); }
+.skipped { color: var(--warn); font-size: 12.5px; margin-top: 8px; }
+.rules .src .linkish { font-size: inherit; color: inherit; text-decoration: underline; text-decoration-color: var(--rule-strong); }
+.layers .input.ref { max-width: 280px; }

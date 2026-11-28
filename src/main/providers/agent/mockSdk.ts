@@ -164,10 +164,12 @@ async function mockEdit(cwd: string, message: string, turn: number): Promise<voi
 function defaultReply(message: string): string {
   if (message.includes(RESPONSE_FORMAT_HEADING)) {
     const ids = [...message.matchAll(/^### id=(\S+) · /gm)].map((m) => m[1] as string)
+    const ac = [...message.matchAll(/^- id=(ac\d+) · /gm)].map((m) => m[1] as string)
     return JSON.stringify({
       summary: 'Mock Cursor: the repository rules hold and the diff shows no obvious risk.',
       rules: ids.map((id) => ({ id, verdict: 'pass' })),
-      riskFactors: []
+      riskFactors: [],
+      acceptance: ac.map((id, i) => ({ id, met: i === 0, ...(i ? { note: 'mock: not found in the diff' } : {}) }))
     })
   }
   const asked = message.split('\n').filter(Boolean).pop() ?? ''

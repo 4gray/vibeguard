@@ -4,6 +4,10 @@ import { AppController, applyHarnessYaml, defaultRepoSettings } from './app'
 import { MemoryStore } from './store/memory'
 import { SecretVault, type Cipher } from './secrets'
 import { toHarnessYaml } from '@shared/domain/harness'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import type { VibeEvent } from '@shared/types'
+import { MockCursorSdk } from './providers/agent/mockSdk'
 
 const cipher: Cipher = {
   isEncryptionAvailable: () => true,
@@ -11,15 +15,26 @@ const cipher: Cipher = {
   decryptString: (b) => Buffer.from([...b].map((x) => x ^ 0x5a)).toString()
 }
 
-function controller() {
+function controller(sdk = new MockCursorSdk()) {
   const store = new MemoryStore()
+  const events: VibeEvent[] = []
+  const opened: string[] = []
   const c = new AppController({
     store,
     vault: new SecretVault(store, cipher),
-    platform: { pickFolder: async () => null, saveFile: async () => null, openExternal: async () => {} },
-    fixturesDir: join(__dirname, '../../fixtures/sample-repos')
+    platform: {
+      pickFolder: async () => null,
+      saveFile: async () => null,
+      openExternal: async () => {},
+      openInCursor: async (p) => void opened.push(p)
+    },
+    fixturesDir: join(__dirname, '../../fixtures/sample-repos'),
+    cursorSdk: async () => sdk,
+    worktreeBase: mkdtempSync(join(tmpdir(), 'vg-wt-')),
+    gitFetch: false,
+    emit: (e) => void events.push(e)
   })
-  return { api: c.api(), store }
+  return { api: c.api(), store, sdk, events, opened, controller: c }
 }
 
 describe('demo mode end to end', () => {
@@ -69,7 +84,7 @@ describe('demo mode end to end', () => {
   it('assesses changed PRs with the fake agent and records usage', async () => {
     const { api } = controller()
     const res = await api.assess(['acme/payments-api#414'])
-    expect(res).toEqual({ assessed: ['acme/payments-api#414'], errors: [] })
+    expect(res).toEqual({ assessed: ['acme/payments-api#414'], cached: [], errors: [] })
     const r = await api.listPrs({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
     expect(r.needsAssessment).toEqual(['acme/web-checkout#871'])
     expect(r.usage.tokens).toBeGreaterThan(412_000)
@@ -124,6 +139,88 @@ describe('real mode and secrets', () => {
     const { api } = controller()
     await expect(api.openExternal('file:///etc/passwd')).rejects.toThrow('blocked-url')
     await expect(api.openExternal('https://bitbucket.org/acme/x')).resolves.toBeUndefined()
+  })
+})
+
+describe('Cursor agent (mock SDK)', () => {
+  it('signs in through the browser flow and keeps the key encrypted', async () => {
+    const { api, store, sdk, events } = controller()
+    const acc = await api.cursorLogin()
+    expect(acc.connections.cursor).toMatchObject({ configured: true, via: 'login', email: 'you@example.com' })
+    expect(acc.connections.cursor.expiresAt).toBeGreaterThan(Date.now())
+    expect(sdk.calls.some((c) => c.kind === 'login')).toBe(true)
+    expect(events).toContainEqual({ type: 'login-url', url: expect.stringContaining('cursor.com') })
+    expect(store.getSecret('cursor.apiKey')?.toString()).not.toContain('mock-key')
+    expect(JSON.stringify(acc)).not.toContain('mock-key')
+    // demo stays on the fake until the user opts in
+    expect(acc.agent).toBe('fake')
+  })
+
+  it('tests a pasted key and explains a Free plan', async () => {
+    const { api } = controller()
+    await api.saveCursorKey('free-abc')
+    expect(await api.testCursor()).toEqual({ ok: false, error: 'cursor-plan-required' })
+    await api.saveCursorKey('team-key')
+    expect(await api.testCursor()).toMatchObject({ ok: true, user: 'Мок Cursor', models: 5 })
+    expect((await api.getAccount()).connections.cursor.via).toBe('key')
+  })
+
+  it('assesses demo PRs with the real agent path, caches by commit and auto-assesses new heads', async () => {
+    const { api, sdk, events, controller: c } = controller()
+    await api.saveCursorKey('team-key')
+    const acc = await api.setDemoWithCursor(true)
+    expect(acc.agent).toBe('cursor')
+
+    // listing queues PRs whose head has no assessment: #414 and #871 in the demo data
+    await api.listPrs({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
+    await (c as unknown as { service: { idle(): Promise<void> } }).service.idle()
+    const assessed = events.filter((e) => e.type === 'assessed').flatMap((e) => (e.type === 'assessed' ? e.prKeys : []))
+    expect(assessed.sort()).toEqual(['acme/payments-api#414', 'acme/web-checkout#871'])
+    const create = sdk.calls.find((x) => x.kind === 'create')
+    // demo fixtures are not a git repo of their own: the agent reads the folder as is
+    expect(create?.options?.local.cwd).toContain('fixtures/sample-repos')
+
+    const d = await api.getPr('acme/payments-api#414')
+    expect(d.agentKind).toBe('cursor')
+    expect(d.assessment?.summary).toContain('Мок Cursor')
+    expect(d.assessment?.rules.length).toBe(9)
+    expect(d.models).toContain('grok-4.20')
+
+    const sends = sdk.calls.filter((x) => x.kind === 'send').length
+    expect(await api.assess(['acme/payments-api#414'])).toEqual({ assessed: [], cached: ['acme/payments-api#414'], errors: [] })
+    expect(sdk.calls.filter((x) => x.kind === 'send').length).toBe(sends)
+    expect((await api.assess(['acme/payments-api#414'], { force: true })).assessed).toEqual(['acme/payments-api#414'])
+  })
+
+  it('stops at the daily budget', async () => {
+    const { api } = controller()
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    const repos = await api.getRepos()
+    for (const r of repos) await api.saveRepo({ ...r, dailyBudgetUsd: 0.01, evalTrigger: 'manual' })
+    const r = await api.assess(['acme/payments-api#414'], { force: true })
+    expect(r.errors).toEqual(['acme/payments-api#414: budget-exceeded'])
+  })
+
+  it('streams chat replies and opens the PR folder in Cursor', async () => {
+    const { api, events, opened } = controller()
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    const chat = await api.sendChat('acme/payments-api#413', 'Что с тестом?', 'grok-4.20')
+    const last = chat.at(-1)!
+    expect(last).toMatchObject({ role: 'agent', model: 'grok-4.20' })
+    const streamed = events.filter((e) => e.type === 'chat-delta').map((e) => (e.type === 'chat-delta' ? e.text : '')).join('')
+    expect(streamed.trim()).toBe(last.text)
+    const { path } = await api.openInCursor('acme/payments-api#413')
+    expect(opened).toEqual([path])
+    expect(path).toContain('payments-api')
+  })
+
+  it('shows the agent as unavailable outside demo without a key', async () => {
+    const { api } = controller()
+    expect((await api.setDemoMode(false)).agent).toBe('unavailable')
+    expect((await api.saveCursorKey('team-key')).agent).toBe('cursor')
+    expect((await api.clearConnection('cursor')).agent).toBe('unavailable')
   })
 })
 

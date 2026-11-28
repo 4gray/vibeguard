@@ -1,0 +1,158 @@
+import type {
+  CursorSdk,
+  SdkAgent,
+  SdkAgentOptions,
+  SdkLoginOptions,
+  SdkLoginResult,
+  SdkModel,
+  SdkRun,
+  SdkRunResult,
+  SdkStreamMessage,
+  SdkUser
+} from './sdk'
+
+/**
+ * Scripted stand-in for @cursor/sdk. Used by tests and by `VG_CURSOR_SDK=mock pnpm dev`,
+ * so the real-agent path (login, model catalog, assessment JSON, streamed chat, errors)
+ * can be exercised on a machine without a paid Cursor plan.
+ *
+ * Keys that start with `free` behave like a Free plan (403 plan_required, as SDK 1.5.x
+ * really does), keys that start with `bad` are rejected.
+ */
+export interface MockScript {
+  /** reply for an agent message; default: valid assessment JSON or a chat echo */
+  reply?: (message: string, call: { agentId: string; turn: number; options: SdkAgentOptions }) => string
+  models?: string[]
+}
+
+export interface MockCall {
+  kind: 'create' | 'resume' | 'send' | 'close' | 'login' | 'models'
+  agentId?: string
+  options?: SdkAgentOptions
+  message?: string
+  model?: string
+}
+
+const MOCK_MODELS = ['grok-4.20', 'grok-4.20-fast', 'composer-2.5', 'gpt-5.5', 'claude-sonnet-5-5']
+
+export class MockCursorSdk implements CursorSdk {
+  readonly kind = 'mock' as const
+  readonly calls: MockCall[] = []
+  private seq = 0
+
+  constructor(private readonly opts: { latencyMs?: number; script?: MockScript } = {}) {}
+
+  private wait(): Promise<void> {
+    const ms = this.opts.latencyMs ?? 0
+    return ms ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve()
+  }
+
+  private check(apiKey: string): void {
+    if (apiKey.startsWith('free')) {
+      throw Object.assign(new Error('[plan_required] Cloud Agent is not available for free users. Please upgrade to Pro.'), {
+        name: 'UnknownAgentError',
+        code: 'plan_required',
+        status: 403,
+        isRetryable: false
+      })
+    }
+    if (apiKey.startsWith('bad') || !apiKey) {
+      throw Object.assign(new Error('Invalid API key'), { name: 'AuthenticationError', status: 401 })
+    }
+  }
+
+  async listModels(apiKey: string): Promise<SdkModel[]> {
+    this.calls.push({ kind: 'models' })
+    this.check(apiKey)
+    return (this.opts.script?.models ?? MOCK_MODELS).map((id) => ({ id, displayName: id }))
+  }
+
+  async me(apiKey: string): Promise<SdkUser> {
+    this.check(apiKey)
+    return { apiKeyName: 'VibeGuard', userEmail: 'you@example.com', userFirstName: 'Мок', userLastName: 'Cursor' }
+  }
+
+  async login(o: SdkLoginOptions): Promise<SdkLoginResult> {
+    this.calls.push({ kind: 'login' })
+    const url = 'https://cursor.com/loginDeepControl?challenge=mock'
+    // no real browser for a fake URL: the host still gets it via onLoginUrl
+    o.onLoginUrl?.(url)
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(resolve, Math.max(this.opts.latencyMs ?? 0, 1))
+      o.signal?.addEventListener('abort', () => {
+        clearTimeout(t)
+        reject(Object.assign(new Error('Login aborted'), { name: 'AuthenticationError', code: 'aborted' }))
+      })
+    })
+    return { apiKey: `mock-key-${Date.now()}`, email: 'you@example.com', apiKeyExpiresAtMs: Date.now() + 90 * 86_400_000 }
+  }
+
+  async createAgent(options: SdkAgentOptions): Promise<SdkAgent> {
+    this.check(options.apiKey)
+    if (!(this.opts.script?.models ?? MOCK_MODELS).includes(options.model.id)) {
+      throw Object.assign(new Error(`Unknown model ${options.model.id}`), { name: 'ConfigurationError' })
+    }
+    const agentId = `mock-agent-${++this.seq}`
+    this.calls.push({ kind: 'create', agentId, options })
+    return this.agent(agentId, options)
+  }
+
+  async resumeAgent(agentId: string, options: SdkAgentOptions): Promise<SdkAgent> {
+    this.check(options.apiKey)
+    if (!agentId.startsWith('mock-agent-')) throw Object.assign(new Error('not found'), { name: 'AgentNotFoundError' })
+    this.calls.push({ kind: 'resume', agentId, options })
+    return this.agent(agentId, options)
+  }
+
+  private agent(agentId: string, options: SdkAgentOptions): SdkAgent {
+    let turn = 0
+    let tokens = 0
+    let cents = 0
+    return {
+      agentId,
+      send: async (message, sendOpts) => {
+        turn++
+        this.calls.push({ kind: 'send', agentId, message, ...(sendOpts?.model ? { model: sendOpts.model.id } : {}) })
+        const text = this.opts.script?.reply?.(message, { agentId, turn, options }) ?? defaultReply(message)
+        const used = 3_000 + Math.round(message.length / 4)
+        tokens += used
+        cents += used / 10_000
+        return this.run(`${agentId}-run-${turn}`, text, used)
+      },
+      close: () => void this.calls.push({ kind: 'close', agentId }),
+      getUsage: async () => ({ usage: { totalTokens: tokens }, cost: { rawCostCents: cents, chargedCents: 0 } })
+    }
+  }
+
+  private run(id: string, text: string, used: number): SdkRun {
+    const done = this.wait()
+    return {
+      id,
+      async *stream(): AsyncGenerator<SdkStreamMessage, void> {
+        await done
+        for (const part of text.match(/[\s\S]{1,40}(\s|$)/g) ?? [text]) {
+          yield { type: 'assistant', message: { content: [{ type: 'text', text: part }] } }
+        }
+      },
+      wait: async (): Promise<SdkRunResult> => {
+        await done
+        return { status: 'finished', result: text, usage: { totalTokens: used } }
+      },
+      cancel: async () => {}
+    }
+  }
+}
+
+/** Valid JSON for every `### id=…` rule in an assessment prompt; a short echo for chat. */
+function defaultReply(message: string): string {
+  if (message.includes('## Формат ответа')) {
+    const ids = [...message.matchAll(/^### id=(\S+) · /gm)].map((m) => m[1] as string)
+    return JSON.stringify({
+      summary: 'Мок Cursor: правила репозитория соблюдены, явных рисков в диффе нет.',
+      rules: ids.map((id) => ({ id, verdict: 'pass' })),
+      riskFactors: []
+    })
+  }
+  const asked = message.split('\n').filter(Boolean).pop() ?? ''
+  return `Мок Cursor на месте настоящего агента. Вопрос «${asked.slice(0, 120)}» дошёл; на рабочем Mac здесь ответит выбранная модель.`
+}

@@ -1,0 +1,6 @@
+{
+  "values": [
+    { "type": "diffstat", "status": "merge conflict", "lines_added": 2, "lines_removed": 2, "old": { "path": "package.json" }, "new": { "path": "package.json" } },
+    { "type": "diffstat", "status": "modified", "lines_added": 8, "lines_removed": 5, "old": { "path": "src/db/pool.ts" }, "new": { "path": "src/db/pool.ts" } }
+  ]
+}

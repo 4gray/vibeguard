@@ -1,0 +1,9 @@
+{
+  "pagelen": 100, "size": 4, "page": 1,
+  "values": [
+    { "type": "diffstat", "status": "modified", "lines_added": 214, "lines_removed": 9, "old": { "path": "src/refunds/refund.service.ts" }, "new": { "path": "src/refunds/refund.service.ts" } },
+    { "type": "diffstat", "status": "added", "lines_added": 31, "lines_removed": 0, "old": null, "new": { "path": "src/refunds/refund.errors.ts" } },
+    { "type": "diffstat", "status": "renamed", "lines_added": 58, "lines_removed": 17, "old": { "path": "src/payments/lock.ts" }, "new": { "path": "src/payments/locks/redis-lock.ts" } },
+    { "type": "diffstat", "status": "removed", "lines_added": 0, "lines_removed": 22, "old": { "path": "src/payments/legacy-lock.ts" }, "new": null }
+  ]
+}

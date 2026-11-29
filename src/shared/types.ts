@@ -417,6 +417,26 @@ export type VibeEvent =
   | { type: 'auto-assess'; running: boolean; queued: number }
   | { type: 'login-url'; url: string }
   | { type: 'assess-progress'; prKey: string; at: number; step: AssessStep }
+  /** an assessment finished or failed: in-app notice, and a system notification when the app is in the background */
+  | { type: 'assess-finished'; notice: AssessNotice }
+  /** main asks the window to show a PR, e.g. after a click on a system notification */
+  | { type: 'open-pr'; prKey: string }
+
+/** One finished assessment, for the "recently assessed" list and notifications. */
+export interface AssessNotice {
+  prKey: string
+  repo: string
+  id: number
+  title: string
+  outcome: 'done' | 'error'
+  at: string
+  fail: number
+  warn: number
+  summary?: string
+  error?: string
+  /** opened since, or the list was read */
+  seen: boolean
+}
 
 /** What an assessment is doing right now, streamed to the PR screen. */
 export type AssessPhase = 'workspace' | 'jira' | 'agent' | 'repair' | 'saving'

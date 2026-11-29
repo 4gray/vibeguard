@@ -8,6 +8,7 @@ import type {
   ContextLink,
   JiraIssue,
   LineRef,
+  AssessNotice,
   AssessStep,
   RepoRule,
   PrRole,
@@ -69,6 +70,9 @@ export interface AssessResult {
 }
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
+
+const RECENT_KEY = 'recentAssessments'
+const RECENT_LIMIT = 20
 
 interface Listing {
   at: number
@@ -521,9 +525,12 @@ export class PrService {
       this.d.snapshots.putAssessment(a)
       this.d.snapshots.addUsage(day, a.tokens, a.costUsd)
       step({ kind: 'end', outcome: 'done' })
+      this.notify(pr, { outcome: 'done', fail: a.rules.filter((r) => r.verdict === 'fail').length, warn: a.rules.filter((r) => r.verdict === 'warn').length, ...(a.summary ? { summary: a.summary } : {}) })
     } catch (e) {
       const cancelled = e instanceof AgentError && e.code === 'assess-cancelled'
       step({ kind: 'end', outcome: cancelled ? 'cancelled' : 'error', ...(cancelled ? {} : { error: message(e) }) })
+      // a stop the user asked for needs no notice
+      if (!cancelled) this.notify(pr, { outcome: 'error', fail: 0, warn: 0, error: message(e) })
       throw e
     } finally {
       this.running.delete(key)
@@ -537,6 +544,24 @@ export class PrService {
     this.d.snapshots.putAssessment({ ...a, costUsd: usd, costReported: true })
     this.d.snapshots.addUsage(day, 0, usd - a.costUsd)
     this.d.emit?.({ type: 'assessed', prKeys: [key] })
+  }
+
+  private notify(pr: PullRequest, n: Pick<AssessNotice, 'outcome' | 'fail' | 'warn' | 'summary' | 'error'>): void {
+    const notice: AssessNotice = { prKey: pr.key, repo: pr.repo, id: pr.id, title: pr.title, at: new Date(this.now()).toISOString(), seen: false, ...n }
+    const list = [notice, ...this.recentAssessments().filter((x) => x.prKey !== pr.key)].slice(0, RECENT_LIMIT)
+    this.d.snapshots.setJson(RECENT_KEY, list)
+    this.d.emit?.({ type: 'assess-finished', notice })
+  }
+
+  /** Finished assessments, newest first, one per PR. */
+  recentAssessments(): AssessNotice[] {
+    return this.d.snapshots.getJson<AssessNotice[]>(RECENT_KEY) ?? []
+  }
+
+  markAssessmentsSeen(prKey?: string): AssessNotice[] {
+    const list = this.recentAssessments().map((x) => (!prKey || x.prKey === prKey ? { ...x, seen: true } : x))
+    this.d.snapshots.setJson(RECENT_KEY, list)
+    return list
   }
 
   /** Stops a running assessment of this PR; nothing is saved for it. */

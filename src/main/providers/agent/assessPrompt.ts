@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { AcceptanceCriterion, AgentRiskFactor, JiraIssue, PrComment, PullRequest, RepoRule, RuleResult, DiffStat, UiLanguage } from '@shared/types'
 import { matchesAny } from '@shared/domain/glob'
+import { isGenerated } from '@shared/domain/generated'
 import { AgentError } from './errors'
 
 /** Caps that keep one assessment inside a predictable token budget. */
@@ -63,20 +64,6 @@ const LEVEL_NOTE: Record<string, string> = { company: ' (company rule, Confluenc
 /** Marker the mock SDK (and tests) use to tell an assessment prompt from a chat message. */
 export const RESPONSE_FORMAT_HEADING = '## Response format'
 
-/** Lock files and generated output: their diff says nothing about the rules and costs many tokens. */
-const GENERATED = [
-  /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?|npm-shrinkwrap\.json|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock|composer\.lock|go\.sum|Podfile\.lock|packages\.lock\.json|gradle\.lockfile|flake\.lock)$/,
-  /\.(min\.(js|css)|map|snap|lock)$/,
-  /(^|\/)__snapshots__\//,
-  /(^|\/)(dist|build|out|coverage|vendor|node_modules)\//,
-  /\.(generated|gen|g|pb|freezed)\.\w+$/,
-  /_pb2\.py$/
-]
-
-export function isGeneratedPath(path: string): boolean {
-  return GENERATED.some((re) => re.test(path))
-}
-
 /**
  * Rules the agent has to judge, and rules it can skip: a rule scoped with `globs` (and not
  * `alwaysApply`) whose globs match none of the changed files cannot be broken by this PR.
@@ -103,7 +90,8 @@ export function compactPatch(patch: string): string {
       const head = /^diff --git a\/(\S+) b\/(\S+)/.exec(part)
       if (!head) return part
       const path = head[2] as string
-      if (isGeneratedPath(path)) {
+      // the same list the diff view folds, so the two never drift apart
+      if (isGenerated(path)) {
         let added = 0
         let removed = 0
         for (const l of part.split('\n')) {

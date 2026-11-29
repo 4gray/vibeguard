@@ -21,7 +21,7 @@ VibeGuard is a desktop app (Electron) for the PRs you author and review. It coll
 - **Changes you review first**: in **Change** mode the agent edits a scratch copy of the PR head; you read the diff, pick files, ask for another revision, and apply it to your checkout as uncommitted edits.
 - **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
 
-Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory), [phase 6](docs/PHASE6.md) (rule suggestions) and [phase 7](docs/PHASE7.md) (metrics and repo health). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory), [phase 6](docs/PHASE6.md) (rule suggestions) and [phase 7](docs/PHASE7.md) (metrics and repo health) and [phase 8](docs/PHASE8.md) (self-check). What comes next: [ROADMAP.md](docs/ROADMAP.md). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ## Install
 
@@ -131,6 +131,10 @@ P0–P1 findings with medium or higher confidence go to the Inbox by themselves.
 
 ![Health](docs/screenshots/health.png)
 
+## Self-check
+
+**Settings → Self-check** runs the live checks against Bitbucket, Cursor, Jira and Confluence and your clones, row by row. It also compares every Bitbucket response with the fields the app reads. **Copy report** gives an English Markdown report with no tokens, emails or code. Run it first on a new machine. Details: [docs/PHASE8.md](docs/PHASE8.md).
+
 ## How readiness and risk work
 
 **Readiness** (`src/shared/domain/readiness.ts`): five gates in fixed order, no LLM.
@@ -170,7 +174,7 @@ build/                 app icons (icns, ico, png) used by electron-builder
 ## Known gaps
 
 - Assessment, chat and changes work with Cursor on a Teams plan; the edit tool staying inside the scratch copy is still to be confirmed ([docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here)).
-- The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket.
+- The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket. Settings → Self-check shows where live responses differ.
 - Jira and Confluence have been tested on recorded shapes and fixtures only; the live check is in [docs/PHASE3.md](docs/PHASE3.md#live-check-on-the-work-mac).
 - Signing needs the Apple secrets in the repo ([docs/RELEASING.md](docs/RELEASING.md)). No auto-update: postponed while the repository is private.
 - Screenshots still show the Russian UI.

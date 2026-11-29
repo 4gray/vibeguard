@@ -15,6 +15,7 @@ import { InboxScreen } from './screens/Inbox'
 import { MemoryScreen } from './screens/Memory'
 import { MetricsScreen } from './screens/Metrics'
 import { HealthScreen } from './screens/Health'
+import { SelfCheckScreen } from './screens/SelfCheck'
 
 export function App() {
   return (
@@ -63,6 +64,8 @@ function Screen() {
       return <CompanyRulesScreen />
     case 'appearance':
       return <AppearanceScreen />
+    case 'self-check':
+      return <SelfCheckScreen />
     case 'inbox':
       return <InboxScreen status={route.status} {...(route.id ? { id: route.id } : {})} />
     case 'memory':

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { VibeEvent } from '@shared/types'
+import type { SelfCheckResult, VibeEvent } from '@shared/types'
 import { markRunning, pushAssessStep } from './assessLive'
 import { go } from './route'
 import { toastAssessment } from '../components/AssessNotices'
@@ -12,9 +12,11 @@ interface LiveState {
   loginUrl: string | null
   /** health scans running now, per repo */
   health: Record<string, { read: number; files: number; tokens: number; target?: string }>
+  /** rows of the self-check run in progress; null when none runs */
+  selfCheck: SelfCheckResult[] | null
 }
 
-let state: LiveState = { chat: {}, autoAssess: { running: false, queued: 0 }, loginUrl: null, health: {} }
+let state: LiveState = { chat: {}, autoAssess: { running: false, queued: 0 }, loginUrl: null, health: {}, selfCheck: null }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<LiveState>): void {
@@ -36,6 +38,11 @@ export function clearChatStream(prKey: string): void {
   const chat = { ...state.chat }
   delete chat[prKey]
   set({ chat })
+}
+
+/** the screen starts a run: rows arrive as events */
+export function startSelfCheck(): void {
+  set({ selfCheck: [] })
 }
 
 export function clearLoginUrl(): void {
@@ -90,6 +97,12 @@ export function useVibeEvents(): void {
           case 'assess-finished':
             toastAssessment(e.notice)
             void qc.invalidateQueries({ queryKey: ['recent-assessments'] })
+            break
+          case 'self-check':
+            if (e.done) {
+              set({ selfCheck: null })
+              void qc.invalidateQueries({ queryKey: ['self-check'] })
+            } else if (e.result) set({ selfCheck: [...(state.selfCheck ?? []), e.result] })
             break
           case 'open-pr':
             go({ screen: 'pr', key: e.prKey })

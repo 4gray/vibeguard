@@ -278,15 +278,16 @@ export interface VibeApi {
   recentAssessments(): Promise<AssessNotice[]>
   /** marks notices read: one PR's, or all */
   markAssessmentsSeen(prKey?: string): Promise<AssessNotice[]>
-  /** ref: the question is about these diff lines */
-  sendChat(key: string, text: string, model: string, ref?: LineRef): Promise<ChatMessage[]>
+  /** ref: the question is about these diff lines; threadId: a follow-up in the thread that question opened */
+  sendChat(key: string, text: string, model: string, ref?: LineRef, threadId?: string): Promise<ChatMessage[]>
   /** the agent edits a scratch copy of the PR head; `revises`: build on top of that change */
   proposeChange(
     key: string,
     request: string,
     model: string,
     revises?: string,
-    ref?: LineRef
+    ref?: LineRef,
+    threadId?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }>
   /** the agent summarises the PR description; cached by description, so a repeat call is free */
   summarizeDescription(key: string, opts?: { force?: boolean }): Promise<DescriptionSummary>

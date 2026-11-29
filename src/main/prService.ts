@@ -42,6 +42,7 @@ import { buildRow, compareByReadiness, compareByUpdated, matchesQuery, type PrSn
 import type { FollowUpBox } from './followups'
 import { followUpsFromBugbot, followUpsFromComments, type HandoffContext } from '@shared/domain/followups'
 import { matchesAny } from '@shared/domain/glob'
+import { inThread, threadRoot } from '@shared/domain/chatThreads'
 import type { FollowUp, Memory, MemoryEvidence } from '@shared/types'
 import type { MemoryBox, MemoryDraft } from './memory'
 import type { JiraDraftView, JiraIssueCreated, LearnRun } from '@shared/ipc'
@@ -713,16 +714,19 @@ export class PrService {
     while (this.autoRunning) await new Promise((r) => setTimeout(r, 5))
   }
 
-  async sendChat(key: string, text: string, model: string, ref?: LineRef): Promise<ChatMessage[]> {
+  async sendChat(key: string, text: string, model: string, ref?: LineRef, threadId?: string): Promise<ChatMessage[]> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
     const history = this.d.snapshots.getChat(key)
+    // a follow-up stays in its thread; a new line question opens one of its own
+    const root = ref ? undefined : threadRoot(history, threadId)
     const userMsg: ChatMessage = {
       id: `u-${this.now()}`,
       role: 'user',
       text,
       createdOn: new Date(this.now()).toISOString(),
-      ...(ref ? { ref } : {})
+      ...(ref ? { ref } : {}),
+      ...(root ? { threadId: root.id } : {})
     }
     const remember = !ref && this.d.memory ? parseRemember(text) : null
     if (remember && this.d.memory) {
@@ -738,7 +742,8 @@ export class PrService {
         role: 'agent',
         text: '',
         createdOn: userMsg.createdOn,
-        remembered: { id: m.id, text: m.text, scope: m.scope, ...(m.scope === 'repo' ? { repoSlug: settings.slug } : {}) }
+        remembered: { id: m.id, text: m.text, scope: m.scope, ...(m.scope === 'repo' ? { repoSlug: settings.slug } : {}) },
+        ...(root ? { threadId: root.id } : {})
       }
       this.d.snapshots.appendChat(key, [userMsg, saved])
       return this.d.snapshots.getChat(key)
@@ -749,13 +754,13 @@ export class PrService {
       pr,
       assessment: this.assessment(key),
       history,
-      message: withRef(text, ref, ref?.changeId ? this.change(ref.changeId) : undefined),
+      message: root ? inThread(text, root) : withRef(text, ref, ref?.changeId ? this.change(ref.changeId) : undefined),
       model,
       cwd,
       ...(memories.length ? { memories } : {}),
       onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
     })
-    this.d.snapshots.appendChat(key, [userMsg, reply.message])
+    this.d.snapshots.appendChat(key, [userMsg, root ? { ...reply.message, threadId: root.id } : reply.message])
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
     return this.d.snapshots.getChat(key)
   }
@@ -823,7 +828,8 @@ export class PrService {
     request: string,
     model: string,
     revises?: string,
-    ref?: LineRef
+    ref?: LineRef,
+    threadId?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
@@ -833,12 +839,14 @@ export class PrService {
     if (base && base.state !== 'ready') throw new AgentError('change-closed')
 
     const history = this.d.snapshots.getChat(key)
+    const root = ref ? undefined : threadRoot(history, threadId)
     const userMsg: ChatMessage = {
       id: `u-${this.now()}`,
       role: 'user',
       text: request,
       createdOn: new Date(this.now()).toISOString(),
-      ...(ref ? { ref } : {})
+      ...(ref ? { ref } : {}),
+      ...(root ? { threadId: root.id } : {})
     }
     const cwd = await this.d.workspaces.sandbox(pr, settings.localPath, base?.patch)
     const id = `ch-${this.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -847,7 +855,7 @@ export class PrService {
       pr,
       assessment: this.assessment(key),
       history,
-      request: withRef(request, ref, base),
+      request: root ? inThread(request, root) : withRef(request, ref, base),
       model,
       cwd,
       ...(base ? { revises: { id: base.id, request: base.request, summary: base.summary } } : {}),
@@ -859,7 +867,7 @@ export class PrService {
     const createdOn = new Date(this.now()).toISOString()
 
     let change: ChangeProposal | null = null
-    const agentMsg: ChatMessage = { id: `a-${id}`, role: 'agent', text: reply.summary, model, createdOn }
+    const agentMsg: ChatMessage = { id: `a-${id}`, role: 'agent', text: reply.summary, model, createdOn, ...(root ? { threadId: root.id } : {}) }
     if (files.length) {
       change = this.saveChange({
         id,

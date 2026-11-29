@@ -51,7 +51,10 @@ export class FakeAgentProvider implements AgentProvider {
     const flagged = input.assessment?.rules.filter((r) => r.verdict !== 'pass') ?? []
     const about = /^About `([^`]+)` (lines? [\d-]+)/.exec(input.message)
     const log = /^About the CI log of the Bitbucket pipeline step `([^`]+)` \(build #(\d+), [^)]*\), (lines? [\d-]+)/.exec(input.message)
-    const text = log
+    const follow = /^Follow-up in the thread about (.+?), where I asked/.exec(input.message)
+    const text = follow
+      ? `Demo mode: with Cursor connected, the agent answers this follow-up about ${follow[1]} here, in the same thread, with the earlier question and its answer in view.`
+      : log
       ? [
           `Demo mode: with Cursor connected, the agent reads ${log[3]} of the \`${log[1]}\` log from build #${log[2]} together with the PR's code and explains the failure here.`,
           '',

@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tan
 import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readiness, RecentPr, RiskFactor, RuleResult } from '@shared/types'
 import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
+import { CHAT_SOURCES, countBySource, groupChat, replyCount, type ChatSource } from '@shared/domain/chatThreads'
 import { t } from '../i18n'
 import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
+import { takeChatThread, useChatThreadTarget } from '../lib/chatFocus'
 import { ago, dur, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, Priority, RailItem, readinessShort, readinessText } from '../components/ui'
@@ -912,10 +914,11 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     void qc.invalidateQueries({ queryKey: ['prs'] })
     void qc.invalidateQueries({ queryKey: ['usage'] })
   }
+  type Send = { text: string; threadId?: string }
   const send = useMutation({
-    mutationFn: (msg: string) => {
+    mutationFn: (v: Send) => {
       clearChatStream(d.row.key)
-      return api.sendChat(d.row.key, msg, model)
+      return api.sendChat(d.row.key, v.text, model, undefined, v.threadId)
     },
     onSettled: () => clearChatStream(d.row.key),
     onSuccess: () => {
@@ -925,9 +928,9 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     }
   })
   const propose = useMutation({
-    mutationFn: (msg: string) => {
+    mutationFn: (v: Send) => {
       clearChatStream(d.row.key)
-      return api.proposeChange(d.row.key, msg, model)
+      return api.proposeChange(d.row.key, v.text, model, undefined, undefined, v.threadId)
     },
     onSettled: () => clearChatStream(d.row.key),
     onSuccess: () => {
@@ -936,27 +939,78 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     }
   })
   const busy = send.isPending || propose.isPending
-  const pendingText = send.isPending ? send.variables : propose.isPending ? propose.variables : undefined
+  const pending = send.isPending ? send.variables : propose.isPending ? propose.variables : undefined
   const error = send.error ?? propose.error
-  // scroll only when the conversation grows, not on first open
+
+  // one chat per PR, shown as conversations: line and log questions open threads
+  const entries = useMemo(() => groupChat(d.chat), [d.chat])
+  const counts = useMemo(() => countBySource(entries), [entries])
+  const sources = CHAT_SOURCES.filter((k) => counts[k] > 0)
+  const [filter, setFilter] = useState<'all' | ChatSource>('all')
+  const shown = filter === 'all' || sources.length < 2 ? entries : entries.filter((e) => e.source === filter)
+  const [replyTo, setReplyTo] = useState<string | null>(null)
+  const replyThread = replyTo ? entries.find((e) => e.kind === 'thread' && e.id === replyTo) : undefined
+  // follow-ups fold away except in the latest thread, the one being answered and the one open for a reply
+  const [folded, setFolded] = useState<Record<string, boolean>>({})
+  const lastThread = [...entries].reverse().find((e) => e.kind === 'thread')?.id
+  const isOpen = (id: string) => folded[id] === undefined ? id === lastThread || id === replyTo || pending?.threadId === id : !folded[id]
+
+  // a note in the diff or the log asks to open its thread here
+  const target = useChatThreadTarget(d.row.key)
+  const threadEls = useRef(new Map<string, HTMLDivElement>())
+  const [focus, setFocus] = useState<{ id: string; at: number } | null>(null)
+  if (target && target.at !== focus?.at) {
+    setFocus(target)
+    setFilter('all')
+    setFolded((f) => ({ ...f, [target.id]: false }))
+  }
+  const flash = focus?.id ?? null
+  const { mode: layoutMode, setMode: setLayoutMode } = layout
+  useEffect(() => {
+    if (!focus) return
+    takeChatThread()
+    if (layoutMode === 'hidden') setLayoutMode('panel')
+    const t1 = setTimeout(() => threadEls.current.get(focus.id)?.scrollIntoView({ block: 'center' }), 60)
+    const t2 = setTimeout(() => setFocus(null), 1600)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+    }
+  }, [focus, layoutMode, setLayoutMode])
+
+  // scroll only when the conversation grows, not on first open; a follow-up keeps its thread in view
   const seen = useRef(`${d.chat.length}|false`)
   useEffect(() => {
     const now = `${d.chat.length}|${busy}|${streamed.length >> 6}`
     if (seen.current === now) return
     seen.current = now
-    end.current?.scrollIntoView({ block: 'end' })
-  }, [d.chat.length, busy, streamed.length])
+    const inThread = pending?.threadId ?? d.chat[d.chat.length - 1]?.threadId
+    const el = inThread ? threadEls.current.get(inThread) : undefined
+    if (el) el.scrollIntoView({ block: 'end' })
+    else end.current?.scrollIntoView({ block: 'end' })
+  }, [d.chat, busy, streamed.length, pending?.threadId])
 
-  const submit = (msg: string, as: 'ask' | 'change' = mode) => {
+  const submit = (msg: string, as: 'ask' | 'change' = mode, threadId: string | undefined = replyTo ?? undefined) => {
     if (!msg.trim() || busy || !d.agentAvailable) return
     send.reset()
     propose.reset()
-    if (as === 'change') propose.mutate(msg.trim())
-    else send.mutate(msg.trim())
+    // a new question goes to the bottom of the chat: keep it on screen
+    if (!threadId && filter !== 'all' && filter !== 'chat') setFilter('all')
+    const v: Send = { text: msg.trim(), ...(threadId ? { threadId } : {}) }
+    if (as === 'change') propose.mutate(v)
+    else send.mutate(v)
+  }
+  const startReply = (id: string) => {
+    setReplyTo(id)
+    setFolded((f) => ({ ...f, [id]: false }))
+    input.current?.focus()
   }
   const models = d.models.length ? d.models : [model]
-  // "Make this change" only under the latest answer, so it reads as a reply to it
-  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent' && !m.remembered)?.id
+  // "Make this change" and Next only under the latest answer, so they read as a reply to it
+  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent' && !m.remembered)
+  const lastAgentThread = lastAgent
+    ? entries.find((e) => e.kind === 'thread' && (e.answer?.id === lastAgent.id || e.replies.some((r) => r.id === lastAgent.id)))?.id
+    : undefined
   const input = useRef<HTMLTextAreaElement>(null)
   // the composer grows with the text, up to about ten lines
   useEffect(() => {
@@ -977,6 +1031,80 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
       </aside>
     )
   }
+
+  const userMsg = (m: ChatMessage) => (
+    <div className="msg me" key={m.id}>
+      {m.ref && (
+        <button
+          type="button"
+          className="refchip mono"
+          title={m.ref.snippet}
+          disabled={!m.ref.log && (!m.ref.changeId || !d.changes[m.ref.changeId])}
+          onClick={() => {
+            const r = m.ref
+            if (r?.log) go({ screen: 'log', key: d.row.key, pipelineId: r.log.pipelineId, stepId: r.log.stepId, line: r.from })
+            else if (r?.changeId) go({ screen: 'change', key: d.row.key, id: r.changeId })
+          }}
+        >
+          {m.ref.log ? t.log.refChip(m.ref.path) : m.ref.path.split('/').pop()} {linesLabel(m.ref)}
+        </button>
+      )}
+      <p>{m.text}</p>
+    </div>
+  )
+  const agentMsg = (m: ChatMessage, threadId?: string) => {
+    if (m.remembered) return <Remembered key={m.id} r={m.remembered} />
+    const change = m.changeId ? d.changes[m.changeId] : undefined
+    const isLast = m.id === lastAgent?.id
+    const showMake = d.agentAvailable && isLast && !m.id.startsWith('a-')
+    return (
+      <div className="msg" key={m.id}>
+        <div className="who2">
+          <b>{t.detail.agent}</b> · {m.model}
+          {change && <> · {t.change.label(change.revision)}</>}
+        </div>
+        <Markdown text={m.text} />
+        {change && <ChangeCard change={change} head={d.pr.headCommit} />}
+        {!change && (!!m.offers?.length || showMake) && (
+          <div className="offer">
+            {showMake && (
+              <button type="button" className="make" disabled={busy} onClick={() => submit(t.change.makeThisRequest, 'change', threadId)}>
+                {t.change.makeThis}
+              </button>
+            )}
+            {m.offers?.map((o) => (
+              <button key={o} type="button" disabled={busy || !d.agentAvailable} onClick={() => submit(o, 'ask', threadId)}>
+                {o}
+              </button>
+            ))}
+          </div>
+        )}
+        {isLast && !!m.next?.length && (
+          <NextLines
+            d={d}
+            m={m}
+            busy={busy || !d.agentAvailable}
+            onAsk={(q) => submit(q, 'ask', threadId)}
+            onDo={(q) => submit(q, 'change', threadId)}
+          />
+        )}
+      </div>
+    )
+  }
+  const pendingMsgs = (p: Send) => (
+    <>
+      <div className="msg me">
+        <p>{p.text}</p>
+      </div>
+      <div className="msg">
+        <div className="who2">
+          <b>{t.detail.agent}</b> · {model} · {propose.isPending ? t.change.making : t.detail.thinking}
+        </div>
+        {streamed && <Markdown text={withoutNextBlock(streamed)} />}
+        {propose.isPending && <div className="working" aria-hidden="true" />}
+      </div>
+    </>
+  )
 
   const r = d.row.readiness
   return (
@@ -1018,10 +1146,28 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
           </button>
         </span>
       </div>
+      {sources.length > 1 && (
+        <div className="chatfilter" role="radiogroup" aria-label={t.chat.filter}>
+          {(['all', ...sources] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={filter === k}
+              className={filter === k ? 'on' : ''}
+              {...(k !== 'all' ? { title: t.chat.sourceHint[k] } : {})}
+              onClick={() => setFilter(k)}
+            >
+              {t.chat.sources[k]}
+              <em>{k === 'all' ? counts.changes + counts.pipeline + counts.chat : counts[k]}</em>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="msgs">
         <div className="thread">
         {!d.agentAvailable && <p className="placeholder">{t.detail.chatUnavailable}</p>}
-        {d.agentAvailable && !d.chat.length && pendingText === undefined && (
+        {d.agentAvailable && !d.chat.length && pending === undefined && (
           <div className="chat-empty">
             <p>{t.chat.emptyTitle}</p>
             <div className="offer">
@@ -1033,74 +1179,51 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
             </div>
           </div>
         )}
-        {d.chat.map((m) => {
-          if (m.role === 'user') {
-            return (
-              <div className="msg me" key={m.id}>
-                {m.ref && (
-                  <button
-                    type="button"
-                    className="refchip mono"
-                    title={m.ref.snippet}
-                    disabled={!m.ref.log && (!m.ref.changeId || !d.changes[m.ref.changeId])}
-                    onClick={() => {
-                      const r = m.ref
-                      if (r?.log) go({ screen: 'log', key: d.row.key, pipelineId: r.log.pipelineId, stepId: r.log.stepId, line: r.from })
-                      else if (r?.changeId) go({ screen: 'change', key: d.row.key, id: r.changeId })
-                    }}
-                  >
-                    {m.ref.log ? t.log.refChip(m.ref.path) : m.ref.path.split('/').pop()} {linesLabel(m.ref)}
-                  </button>
-                )}
-                <p>{m.text}</p>
-              </div>
-            )
-          }
-          if (m.remembered) return <Remembered key={m.id} r={m.remembered} />
-          const change = m.changeId ? d.changes[m.changeId] : undefined
-          const showMake = d.agentAvailable && m.id === lastAgent && !m.id.startsWith('a-')
+        {shown.map((e) => {
+          if (e.kind === 'message') return e.message.role === 'user' ? userMsg(e.message) : agentMsg(e.message)
+          const open = isOpen(e.id)
+          const n = replyCount(e)
+          const here = pending?.threadId === e.id
           return (
-            <div className="msg" key={m.id}>
-              <div className="who2">
-                <b>{t.detail.agent}</b> · {m.model}
-                {change && <> · {t.change.label(change.revision)}</>}
-              </div>
-              <Markdown text={m.text} />
-              {change && <ChangeCard change={change} head={d.pr.headCommit} />}
-              {!change && (!!m.offers?.length || showMake) && (
-                <div className="offer">
-                  {showMake && (
-                    <button type="button" className="make" disabled={busy} onClick={() => submit(t.change.makeThisRequest, 'change')}>
-                      {t.change.makeThis}
-                    </button>
-                  )}
-                  {m.offers?.map((o) => (
-                    <button key={o} type="button" disabled={busy || !d.agentAvailable} onClick={() => submit(o, 'ask')}>
-                      {o}
-                    </button>
-                  ))}
+            <div
+              key={e.id}
+              ref={(el) => {
+                if (el) threadEls.current.set(e.id, el)
+                else threadEls.current.delete(e.id)
+              }}
+              className={`cthread${replyTo === e.id ? ' replying' : ''}${flash === e.id ? ' flash' : ''}`}
+            >
+              {userMsg(e.root)}
+              {e.answer && agentMsg(e.answer, e.id === lastAgentThread ? e.id : undefined)}
+              {open && (e.replies.length > 0 || here) && (
+                <div className="replies">
+                  {e.replies.map((m) => (m.role === 'user' ? userMsg(m) : agentMsg(m, e.id)))}
+                  {here && pending && pendingMsgs(pending)}
                 </div>
               )}
-              {m.id === lastAgent && !!m.next?.length && (
-                <NextLines d={d} m={m} busy={busy || !d.agentAvailable} onAsk={(q) => submit(q, 'ask')} onDo={(q) => submit(q, 'change')} />
-              )}
+              <div className="tfoot">
+                {n > 0 && (
+                  <button
+                    type="button"
+                    className="linkish fold"
+                    aria-expanded={open}
+                    onClick={() => setFolded((f) => ({ ...f, [e.id]: open }))}
+                  >
+                    <Icon name="chev" className={open ? 'up' : ''} />
+                    {open ? t.chat.hideReplies : t.chat.replies(n)}
+                  </button>
+                )}
+                {d.agentAvailable && replyTo !== e.id && (
+                  <button type="button" className="linkish" disabled={busy} onClick={() => startReply(e.id)}>
+                    {t.chat.reply}
+                  </button>
+                )}
+              </div>
             </div>
           )
         })}
-        {pendingText !== undefined && (
-          <>
-            <div className="msg me">
-              <p>{pendingText}</p>
-            </div>
-            <div className="msg">
-              <div className="who2">
-                <b>{t.detail.agent}</b> · {model} · {propose.isPending ? t.change.making : t.detail.thinking}
-              </div>
-              {streamed && <Markdown text={withoutNextBlock(streamed)} />}
-              {propose.isPending && <div className="working" aria-hidden="true" />}
-            </div>
-          </>
-        )}
+        {!shown.length && !!d.chat.length && <p className="placeholder">{t.chat.noneHere}</p>}
+        {pending !== undefined && !pending.threadId && pendingMsgs(pending)}
         {error && (
           <p className="bad">
             {t.detail.chatError}: {errorText(error)}
@@ -1109,16 +1232,33 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
         <div ref={end} />
         </div>
       </div>
-      <div className={`compose${mode === 'change' ? ' changing' : ''}`}>
+      <div className={`compose${mode === 'change' ? ' changing' : ''}${replyThread ? ' in-thread' : ''}`}>
+        {replyThread?.kind === 'thread' && (
+          <div className="replyto">
+            <span>{t.chat.replyingTo}</span>
+            <button type="button" className="linkish mono" onClick={() => threadEls.current.get(replyThread.id)?.scrollIntoView({ block: 'center' })}>
+              {replyThread.root.ref?.log ? t.log.refChip(replyThread.root.ref.path) : replyThread.root.ref?.path.split('/').pop()}{' '}
+              {replyThread.root.ref && linesLabel(replyThread.root.ref)}
+            </button>
+            <button type="button" className="ib" onClick={() => setReplyTo(null)} title={t.chat.leaveThread} aria-label={t.chat.leaveThread}>
+              <Icon name="cross" />
+            </button>
+          </div>
+        )}
         <textarea
           ref={input}
           rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={mode === 'change' ? t.change.changePlaceholder : t.detail.askPlaceholder}
-          aria-label={mode === 'change' ? t.change.changePlaceholder : t.detail.askPlaceholder}
+          placeholder={mode === 'change' ? t.change.changePlaceholder : replyThread ? t.chat.replyPlaceholder : t.detail.askPlaceholder}
+          aria-label={mode === 'change' ? t.change.changePlaceholder : replyThread ? t.chat.replyPlaceholder : t.detail.askPlaceholder}
           disabled={!d.agentAvailable}
           onKeyDown={(e) => {
+            if (e.key === 'Escape' && replyTo) {
+              e.preventDefault()
+              e.stopPropagation()
+              setReplyTo(null)
+            }
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
               submit(text)

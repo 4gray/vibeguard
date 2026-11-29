@@ -95,7 +95,7 @@ describe('demo mode end to end', () => {
     expect(d.openDiscussions).toBe(3)
     expect(d.bugbotNotes.map((n) => n.severity)).toEqual(['high', 'low'])
     expect(d.assessment?.rules).toHaveLength(9)
-    expect(d.chat).toHaveLength(3)
+    expect(d.chat).toHaveLength(9)
     expect(d.pipeline?.steps.find((s) => s.status === 'failed')?.failureExcerpt).toContain('expected 1 refund')
   })
 
@@ -124,8 +124,8 @@ describe('demo mode end to end', () => {
   it('chats with the fake agent', async () => {
     const { api } = controller()
     const chat = await api.sendChat('acme/payments-api#413', 'What should I fix first?', 'composer-2.5')
-    expect(chat).toHaveLength(5)
-    expect(chat[4]).toMatchObject({ role: 'agent', model: 'composer-2.5' })
+    expect(chat).toHaveLength(11)
+    expect(chat[10]).toMatchObject({ role: 'agent', model: 'composer-2.5' })
   })
 
   it('summarises the description once and keeps the summary until the description changes', async () => {
@@ -229,6 +229,28 @@ describe('changes proposed by the agent (demo)', () => {
     const fix = await api.proposeChange(key, 'Fix this', 'composer-2.5', undefined, ref)
     expect(fix.chat.at(-2)).toMatchObject({ text: 'Fix this', ref })
     expect(fix.change).not.toBeNull()
+  })
+
+  it('keeps follow-ups to a line question in its thread', async () => {
+    const { api } = controller()
+    const ref = { path: 'src/refunds/refund.service.ts', side: 'new' as const, from: 39, to: 41, snippet: '+    } finally {' }
+    const asked = await api.sendChat(key, 'Is the lock released too early?', 'composer-2.5', ref)
+    const root = asked.at(-2)!
+    expect(root.threadId).toBeUndefined()
+    await api.sendChat(key, 'Something else entirely', 'composer-2.5')
+    const chat = await api.sendChat(key, 'And with a unique index?', 'composer-2.5', undefined, root.id)
+    expect(chat.at(-2)).toMatchObject({ role: 'user', text: 'And with a unique index?', threadId: root.id })
+    expect(chat.at(-2)?.ref).toBeUndefined()
+    expect(chat.at(-1)).toMatchObject({ role: 'agent', threadId: root.id })
+    // the agent is told which question the follow-up continues
+    expect(chat.at(-1)?.text).toContain('follow-up about `src/refunds/refund.service.ts` lines 39-41')
+    // a change asked for in the thread stays there too
+    const fix = await api.proposeChange(key, 'Do it', 'composer-2.5', undefined, undefined, root.id)
+    expect(fix.chat.at(-2)).toMatchObject({ text: 'Do it', threadId: root.id })
+    expect(fix.chat.at(-1)).toMatchObject({ role: 'agent', threadId: root.id })
+    // an unknown thread is ignored: the message is a plain one
+    const plain = await api.sendChat(key, 'Hello', 'composer-2.5', undefined, 'nope')
+    expect(plain.at(-2)?.threadId).toBeUndefined()
   })
 
   it('shows the recorded PR diff in demo mode', async () => {

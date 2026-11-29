@@ -5,13 +5,14 @@ import type { FollowUp, FollowUpCategory, FollowUpPriority, FollowUpStatus } fro
 import { FOLLOW_UP_CATEGORIES, FOLLOW_UP_PRIORITIES } from '@shared/types'
 import { PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
-import { api, errorText, useFollowUps, usePrList, useRepos } from '../lib/api'
+import { api, codeText, errorText, useFollowUps, usePrList, useRepos } from '../lib/api'
 import { go } from '../lib/route'
 import { relative, shortDate } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { Icon, Priority } from '../components/ui'
 import { Markdown } from '../components/Markdown'
 import { ListRail } from './PrList'
+import { JiraDraftPanel } from '../components/JiraDraft'
 
 const TABS: FollowUpStatus[] = ['new', 'queued', 'later', 'handed-off', 'done', 'dismissed']
 /** history tabs show no count: a growing number there is noise */
@@ -267,7 +268,7 @@ function useUpdate(id: string) {
 function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
   const qc = useQueryClient()
   const update = useUpdate(f.id)
-  const [panel, setPanel] = useState<'none' | 'handoff' | 'later' | 'dismiss' | 'edit'>('none')
+  const [panel, setPanel] = useState<'none' | 'handoff' | 'later' | 'dismiss' | 'edit' | 'jira'>('none')
   const [note, setNote] = useState('')
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['followups'] })
@@ -345,6 +346,17 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
           </dd>
           <dt>{t.followUps.created}</dt>
           <dd>{relative(f.createdOn)}</dd>
+          {f.jira && (
+            <>
+              <dt>Jira</dt>
+              <dd>
+                <button type="button" className="linkish mono" onClick={() => void api.openExternal(f.jira?.url as string)}>
+                  {f.jira.key}
+                </button>
+                <span className="quiet"> · {relative(f.jira.at)}</span>
+              </dd>
+            </>
+          )}
         </dl>
         {f.origin.kind === 'comment' && f.origin.quote && (
           <blockquote className="quote">
@@ -377,6 +389,11 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
                 <button type="button" className="btn" disabled={cursor.isPending} onClick={() => cursor.mutate()}>
                   {t.followUps.openInCursor}
                 </button>
+                {!f.jira && (
+                  <button type="button" className={`btn${panel === 'jira' ? ' on' : ''}`} aria-expanded={panel === 'jira'} onClick={() => setPanel(panel === 'jira' ? 'none' : 'jira')}>
+                    {t.jira.open}
+                  </button>
+                )}
               </div>
               <div className="row second">
                 {f.status === 'new' && (
@@ -439,6 +456,17 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
           )}
         </div>
         {panel === 'handoff' && <Handoff f={f} onCursor={() => cursor.mutate()} />}
+        {panel === 'jira' && !f.jira && (
+          <JiraDraftPanel
+            f={f}
+            onClose={() => setPanel('none')}
+            onCreated={(r) => {
+              setPanel('none')
+              setNote([t.jira.created(r.key, r.sprint), ...r.warnings.map(codeText)].join(' · '))
+              refresh()
+            }}
+          />
+        )}
       </div>
     </aside>
   )

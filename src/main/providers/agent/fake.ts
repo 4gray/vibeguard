@@ -1,5 +1,5 @@
 import type { Assessment } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
 import { memoryUse } from '@shared/domain/memory'
 import { CANNED_LEARNING } from '../../demo/memories'
 import { CANNED_ASSESSMENTS } from '../../demo/assessments'
@@ -123,6 +123,16 @@ export class FakeAgentProvider implements AgentProvider {
       return [{ ...draft, evidence }]
     })
     return { drafts, tokens: 2_400, costUsd: 0.002 }
+  }
+
+  /** A tidy rewrite without a model: the problem first, sections named, criteria filled in. */
+  async writeTicket(input: TicketInput): Promise<TicketReply> {
+    await this.wait()
+    const d = input.draft
+    const [problem, ...rest] = d.description.split(/\n(?=## )/)
+    const description = [`## Problem\n${(problem ?? '').trim() || d.summary}`, ...rest.map((x) => x.trim())].join('\n\n')
+    const acceptance = d.acceptance.length ? d.acceptance : [`${d.summary.replace(/\.$/, '')}: done and covered by a test`, 'The PR checks stay green']
+    return { summary: d.summary.replace(/^./, (c) => c.toUpperCase()), description, acceptance, tokens: 1_100, costUsd: 0.001 }
   }
 
   private wait(): Promise<void> {

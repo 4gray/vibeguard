@@ -798,6 +798,14 @@ blockquote.quote .by { display: block; margin-top: 2px; font-size: 12px; color: 
 .inline-form .input input { width: 100%; border: 0; background: none; outline: none; }
 .help.ok-note { color: var(--ink-2); }
 .handoff { border-top: 1px solid var(--rule); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.jira-draft { gap: 10px; }
+.jira-draft .jd-grid3 { display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.jira-draft .jd-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 10px; }
+.jira-draft .field label, .jira-draft .field .label { margin-bottom: 4px; }
+.jira-draft .input .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jira-draft .help { margin-top: 0; }
+.jira-draft .field .help { margin-top: 4px; }
+.jira-draft .switch-line { min-height: 24px; font-size: 12.5px; }
 pre.ho { margin: 0; padding: 12px; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; font: 11.5px/1.6 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 
 /* PR page: the Follow-ups block reuses the rules table rhythm */

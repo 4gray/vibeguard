@@ -696,6 +696,13 @@ export class AppController {
         this.box.mark(id, { status: 'handed-off', handoff: { at: new Date().toISOString() } })
         return { path, copied }
       },
+      jiraDraft: async (id, draft) => this.service.jiraDraft(this.box.get(id), draft),
+      rewriteJiraDraft: async (id, draft) => this.service.rewriteJiraDraft(this.box.get(id), draft),
+      createJiraIssue: async (id, draft) => {
+        const r = await this.service.createJiraIssue(this.box.get(id), draft)
+        const item = this.box.mark(id, { status: 'handed-off', jira: { key: r.key, url: r.url, at: new Date().toISOString() } })
+        return { ...r, item }
+      },
 
       listMemories: async () => {
         const items = this.memory.all()

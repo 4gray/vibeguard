@@ -44,6 +44,9 @@ export function SettingsRail({ current }: { current: string }) {
         <RailItem on={current === 'appearance'} onClick={() => go({ screen: 'appearance' })}>
           {t.rail.appearance}
         </RailItem>
+        <RailItem on={current === 'notifications'} onClick={() => go({ screen: 'notifications' })}>
+          {t.watch.rail}
+        </RailItem>
         <RailItem on={current === 'self-check'} onClick={() => go({ screen: 'self-check' })} count={checkFails || undefined} countFail={checkFails > 0}>
           {t.selfCheck.rail}
         </RailItem>

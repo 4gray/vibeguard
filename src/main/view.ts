@@ -75,6 +75,7 @@ export function buildRow(
         ? { approved: review.approved, required: review.required, changesRequested: review.changesRequested }
         : { approved: 0, required: 0, changesRequested: false },
     bugbot: countBySeverity(notes),
+    comments: pr.commentCount,
     jiraKey: findJiraKey(settings.jiraKeyPattern, pr.sourceBranch, pr.title, pr.description),
     assessed: assessment !== null,
     assessmentStale: assessment !== null && assessment.commit !== pr.headCommit,

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AssessNotice } from '@shared/types'
+import type { WatchEvent } from '@shared/domain/watch'
+import { toneClass, watchTitle, watchTone } from '../lib/watchText'
 import { t } from '../i18n'
 import { api, codeText } from '../lib/api'
 import { go, parseRoute } from '../lib/route'
@@ -9,13 +11,21 @@ import { Icon } from './ui'
 
 // ---------- toasts: finished assessments while the app is in front ----------
 
-let toasts: AssessNotice[] = []
+type Toast = { kind: 'assess'; n: AssessNotice; id: string } | { kind: 'watch'; e: WatchEvent; id: string }
+
+let toasts: Toast[] = []
 const listeners = new Set<() => void>()
 const emit = (): void => {
   for (const l of listeners) l()
 }
 
 const TOAST_MS = 9_000
+
+function push(t: Toast): void {
+  toasts = [t, ...toasts.filter((x) => x.id !== t.id)].slice(0, 3)
+  emit()
+  setTimeout(() => dismiss(t), TOAST_MS)
+}
 
 /** Called for every finished assessment; the PR on screen gets no toast, it updates in place. */
 export function toastAssessment(n: AssessNotice): void {
@@ -24,13 +34,17 @@ export function toastAssessment(n: AssessNotice): void {
     void api.markAssessmentsSeen(n.prKey).catch(() => {})
     return
   }
-  toasts = [n, ...toasts.filter((x) => x.prKey !== n.prKey)].slice(0, 3)
-  emit()
-  setTimeout(() => dismiss(n), TOAST_MS)
+  push({ kind: 'assess', n, id: `a:${n.prKey}` })
 }
 
-function dismiss(n: AssessNotice): void {
-  const next = toasts.filter((x) => x !== n)
+/** What the background watcher noticed, while the app is in front (in the background the system shows it). */
+export function toastWatch(e: WatchEvent): void {
+  if (!document.hasFocus() && !e.test) return
+  push({ kind: 'watch', e, id: `w:${e.id}` })
+}
+
+function dismiss(t: Toast): void {
+  const next = toasts.filter((x) => x !== t)
   if (next.length === toasts.length) return
   toasts = next
   emit()
@@ -55,23 +69,35 @@ export function AssessToasts() {
   if (!list.length) return null
   return (
     <div className="toasts" role="status" aria-live="polite">
-      {list.map((n) => (
-        <div key={`${n.prKey}@${n.at}`} className={`toast ${n.outcome}`}>
+      {list.map((x) => (
+        <div key={x.id} className={`toast ${x.kind === 'assess' ? x.n.outcome : `watch ${watchTone(x.e.kind)}`}`}>
           <button
             type="button"
             className="toast-main"
             onClick={() => {
-              dismiss(n)
-              open(n)
+              dismiss(x)
+              const key = x.kind === 'assess' ? x.n.prKey : x.e.prKey
+              if (key) go({ screen: 'pr', key })
             }}
           >
-            <span className="k">{n.outcome === 'error' ? t.notices.failedTitle : t.notices.readyTitle}</span>
-            <b>
-              <span className="mono">{n.repo} #{n.id}</span> {n.title}
-            </b>
-            <span className={n.outcome === 'error' || n.fail ? 'bad' : n.warn ? 'warn' : 'quiet'}>{outcomeText(n)}</span>
+            {x.kind === 'assess' ? (
+              <>
+                <span className="k">{x.n.outcome === 'error' ? t.notices.failedTitle : t.notices.readyTitle}</span>
+                <b>
+                  <span className="mono">{x.n.repo} #{x.n.id}</span> {x.n.title}
+                </b>
+                <span className={x.n.outcome === 'error' || x.n.fail ? 'bad' : x.n.warn ? 'warn' : 'quiet'}>{outcomeText(x.n)}</span>
+              </>
+            ) : (
+              <>
+                <span className={`k ${toneClass(x.e.kind)}`}>{watchTitle(x.e)}</span>
+                <b>
+                  <span className="mono">{x.e.repo} #{x.e.prId}</span> {x.e.title}
+                </b>
+              </>
+            )}
           </button>
-          <button type="button" className="toast-x" aria-label={t.notices.dismiss} onClick={() => dismiss(n)}>
+          <button type="button" className="toast-x" aria-label={t.notices.dismiss} onClick={() => dismiss(x)}>
             <Icon name="cross" />
           </button>
         </div>

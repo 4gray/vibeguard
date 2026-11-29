@@ -9,10 +9,10 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 💡 idea, not scheduled
 |---|---|---|---|
 | ✅ | **Self-check screen.** One button runs the live checks from phases 2–7 (Bitbucket, Cursor, Jira and Confluence, clone and worktree, rules). Writes a Markdown report with no tokens, emails or code, including where live API responses differ from what the mapping expects. | S–M | Nothing has run against the real services yet. The report says what to fix without a long debugging session on the work Mac. |
 
-## Phase 9: quick wins (⏳)
+## Phase 9: quick wins (🔨, [brief](PHASE9.md))
 | | Item | Size | Why |
 |---|---|---|---|
-| ⏳ | **Background watcher and notifications:** "PR is Ready", "pipeline failed", "new comment or changes requested", "Bugbot found a high". Dock badge and a menu bar item. | S–M | Today the only notification is for a finished assessment, and the list refreshes only while the window has focus. |
+| ✅ | **Background watcher and notifications:** "PR is Ready", "pipeline failed", "new comment or changes requested", "Bugbot found a high". Dock badge. A menu bar item is still open. | S–M | Today the only notification is for a finished assessment, and the list refreshes only while the window has focus. |
 | ⏳ | **"Fix" on a Bugbot note or a reviewer comment** starts the existing change flow with the note in the prompt. Also "Fix all blocking". | S | The notes are plain text now, even though the change flow can already fix them. |
 | ⏳ | **Commit (and push) after Apply,** with a message that links the note or follow-up. | S | Apply writes the patch into the clone and stops there. |
 | 💡 | **⌘K palette:** PRs, tickets, screens and actions. | S | Faster than the rails once there are many repos. |

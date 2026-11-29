@@ -383,6 +383,7 @@ export type AgentErrorCode =
   | 'change-closed'
   | 'apply-wrong-branch'
   | 'apply-conflict'
+  | 'description-empty'
 
 export interface CursorTestResult {
   ok: boolean
@@ -492,6 +493,32 @@ export interface ApplyTarget {
   onPrBranch: boolean
   /** files with uncommitted edits in the checkout */
   dirty: string[]
+}
+
+// ---------- PR description ----------
+
+/** A short summary of the PR description, made once by the agent and kept for later. */
+export interface DescriptionSummary {
+  /** hash of the description and language it was made from; a new description makes it stale */
+  hash: string
+  language: UiLanguage
+  /** a few Markdown bullets */
+  text: string
+  model: string
+  createdOn: string
+  tokens: number
+  costUsd: number
+}
+
+/** A PR opened in the app lately, for the "Recently viewed" rail section. */
+export interface RecentPr {
+  key: string
+  repoId: string
+  repo: string
+  id: number
+  title: string
+  state: PrState
+  viewedAt: string
 }
 
 export interface Usage {

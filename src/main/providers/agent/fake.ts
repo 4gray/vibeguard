@@ -1,8 +1,9 @@
 import type { Assessment } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
 import { CANNED_ASSESSMENTS } from '../../demo/assessments'
 import { DEMO_MODELS } from '../../demo/data'
 import { CANNED_CHANGES } from '../../demo/changes'
+import { CANNED_SUMMARIES } from '../../demo/descriptions'
 
 /** Canned answers for demo mode. Deterministic apart from timestamps and ids. */
 export class FakeAgentProvider implements AgentProvider {
@@ -77,4 +78,25 @@ export class FakeAgentProvider implements AgentProvider {
   private wait(): Promise<void> {
     return this.delayMs ? new Promise((r) => setTimeout(r, this.delayMs)) : Promise.resolve()
   }
+
+  async summarize(input: SummarizeInput): Promise<SummarizeReply> {
+    await this.wait()
+    const canned = CANNED_SUMMARIES[`${input.pr.repo}#${input.pr.id}`]
+    return { text: canned?.[input.language] ?? firstSentences(input.pr.description), tokens: 900, costUsd: 0.0008 }
+  }
+}
+
+/** Without a canned summary: the first sentences of the description, as bullets. */
+function firstSentences(text: string): string {
+  const plain = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^\s*#+\s+.*$/gm, ' ')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const sentences = plain.match(/[^.!?]+[.!?]+/g) ?? [plain]
+  return sentences
+    .slice(0, 3)
+    .map((x) => `- ${x.trim()}`)
+    .join('\n')
 }

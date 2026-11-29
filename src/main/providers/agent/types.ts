@@ -1,4 +1,4 @@
-import type { Assessment, ChatMessage, DiffStat, JiraIssue, PrComment, PullRequest, RepoRule } from '@shared/types'
+import type { Assessment, ChatMessage, DiffStat, JiraIssue, PrComment, PullRequest, RepoRule, UiLanguage } from '@shared/types'
 
 export interface AssessInput {
   pr: PullRequest
@@ -41,6 +41,21 @@ export interface ProposeInput {
   onText?: (chunk: string) => void
 }
 
+export interface SummarizeInput {
+  pr: PullRequest
+  model: string
+  language: UiLanguage
+  /** any folder the agent may start in; it gets the text and needs no files */
+  cwd: string
+}
+
+export interface SummarizeReply {
+  /** Markdown bullets in the UI language */
+  text: string
+  tokens: number
+  costUsd: number
+}
+
 export interface ProposeReply {
   /** what the agent says it changed, in the UI language */
   summary: string
@@ -62,6 +77,8 @@ export interface AgentProvider {
   chat(input: ChatInput): Promise<ChatReply>
   /** edits files in `input.cwd`; the caller reads the diff from there */
   propose(input: ProposeInput): Promise<ProposeReply>
+  /** a short summary of the PR description, from the text alone */
+  summarize(input: SummarizeInput): Promise<SummarizeReply>
   /** drops the cached chat agent for a PR, e.g. when its worktree moved to a new commit */
   resetChat?(prKey: string): void
   dispose?(): void
@@ -86,6 +103,9 @@ export class UnavailableAgentProvider implements AgentProvider {
     throw new AgentUnavailableError()
   }
   async propose(): Promise<ProposeReply> {
+    throw new AgentUnavailableError()
+  }
+  async summarize(): Promise<SummarizeReply> {
     throw new AgentUnavailableError()
   }
 }

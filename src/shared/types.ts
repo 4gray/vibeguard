@@ -492,6 +492,8 @@ export interface ChatMessage {
   changeId?: string
   /** lines of a diff the user's message is about */
   ref?: LineRef
+  /** a follow-up in the thread that the question with this id opened (see groupChat) */
+  threadId?: string
 }
 
 /** A range of diff lines a question or a change request points at. */

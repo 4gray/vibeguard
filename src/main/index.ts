@@ -127,6 +127,32 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
          }, 150);
        }, 150)`
     ],
+    // PR chat: conversations by source, a thread with its follow-up, a follow-up being written
+    ['c1-chat-threads', detail, `document.querySelectorAll('.chatfilter button')[0]?.click(); document.querySelectorAll('.cthread')[0]?.scrollIntoView({ block: 'start' })`],
+    ['c2-chat-filter', detail, `document.querySelectorAll('.chatfilter button')[1]?.click()`],
+    [
+      'c3-chat-follow-up',
+      detail,
+      `document.querySelectorAll('.chatfilter button')[0]?.click();
+       setTimeout(() => {
+         const th = document.querySelectorAll('.cthread')[0];
+         th?.querySelector('.tfoot .fold')?.click();
+         setTimeout(() => {
+           th?.querySelector('.tfoot .linkish:last-child')?.click();
+           setTimeout(() => {
+             th?.scrollIntoView({ block: 'end' });
+             const ta = document.querySelector('.chatpanel .compose textarea');
+             Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Would a unique index alone be enough?');
+             ta.dispatchEvent(new Event('input', { bubbles: true }));
+           }, 150)
+         }, 150)
+       }, 150)`
+    ],
+    [
+      'c4-note-thread-link',
+      detail,
+      `document.querySelectorAll('.chatfilter button')[0]?.click(); document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelector('.note .thread-link')?.scrollIntoView({ block: 'center' }), 400)`
+    ],
     [
       'l3-step-log-running',
       '/pr/' + encodeURIComponent('acme/payments-api#414') + `/log/${encodeURIComponent('{pipe-1876}')}/${encodeURIComponent('{step-lint-and-typecheck}')}`

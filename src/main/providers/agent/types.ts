@@ -1,4 +1,4 @@
-import type { Assessment, ChatMessage, DiffStat, JiraIssue, PrComment, PullRequest, RepoRule, UiLanguage } from '@shared/types'
+import type { AssessStep, Assessment, ChatMessage, DiffStat, JiraIssue, PrComment, PullRequest, RepoRule, UiLanguage } from '@shared/types'
 
 export interface AssessInput {
   pr: PullRequest
@@ -12,6 +12,12 @@ export interface AssessInput {
   patch: string | null
   /** the PR's Jira issue, when there is one and Atlassian is connected */
   jira?: JiraIssue | null
+  /** live steps: tool calls, reasoning, tokens so far */
+  onProgress?: (step: AssessStep) => void
+  /** stops the run; assess() then throws `assess-cancelled` */
+  signal?: AbortSignal
+  /** Cursor reports cost some time after a run ends: called with the run's total once it does */
+  onLateCost?: (usd: number) => void
 }
 
 export interface ChatInput {

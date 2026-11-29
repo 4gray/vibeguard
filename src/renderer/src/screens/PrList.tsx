@@ -9,6 +9,7 @@ import { clock, relative, thousands, usd } from '../lib/format'
 import { TitleBar } from '../components/TitleBar'
 import { GateTicks, Icon, RailItem, readinessText } from '../components/ui'
 import { RecentSection } from '../components/RecentSection'
+import { InboxItem } from '../components/InboxItem'
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
 
@@ -230,7 +231,18 @@ function OpenCells({ row }: { row: PrRow }) {
       <td>
         <span className="ready">
           <GateTicks readiness={row.readiness} />
-          <span className={r.cls}>{r.text}</span>
+          <span>
+            <span className={r.cls}>{r.text}</span>
+            {/* which gates block, so the ticks need no legend */}
+            {row.readiness.summary.kind === 'blockers' && (
+              <span className="ready-why">
+                {row.readiness.gates
+                  .filter((g) => g.state === 'fail')
+                  .map((g) => t.gates.names[g.id])
+                  .join(' · ')}
+              </span>
+            )}
+          </span>
         </span>
       </td>
       <td className={risk === 'low' ? 'quiet' : risk === 'medium' ? 'warn' : 'bad'}>{t.risk.level[risk]}</td>
@@ -280,15 +292,17 @@ export function BugbotCounts({ counts }: { counts: Partial<Record<Severity, numb
   )
 }
 
-function ListRail({ filter, data }: { filter: PrFilter; data: PrListResult | undefined }) {
+/** The list's rail; the Inbox screen shows it too, with no filter selected. */
+export function ListRail({ filter, data }: { filter: PrFilter | null; data: PrListResult | undefined }) {
   const rail = data?.rail
   const to = (f: PrFilter) => () => go({ screen: 'list', filter: f })
-  const on = (f: PrFilter) => sameFilter(f, filter)
+  const on = (f: PrFilter) => !!filter && sameFilter(f, filter)
   const recent = useRecent().data
   return (
     <nav className="rail">
       <div className="scroll">
         <h6>{t.rail.work}</h6>
+        <InboxItem on={!filter} />
         <RailItem on={on({ kind: 'mine' })} onClick={to({ kind: 'mine' })} count={rail?.mine}>
           {t.rail.mine}
         </RailItem>

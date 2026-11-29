@@ -8,6 +8,7 @@ import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
 import { CompanyRulesScreen } from './screens/CompanyRules'
 import { AppearanceScreen } from './screens/Appearance'
+import { InboxScreen } from './screens/Inbox'
 
 export function App() {
   const route = useRoute()
@@ -31,5 +32,7 @@ export function App() {
       return <CompanyRulesScreen />
     case 'appearance':
       return <AppearanceScreen />
+    case 'inbox':
+      return <InboxScreen status={route.status} {...(route.id ? { id: route.id } : {})} />
   }
 }

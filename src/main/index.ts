@@ -105,6 +105,27 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
       `const i = document.querySelector('.logbar input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'refund'); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus()`
     ],
     [
+      '12-step-log-ask',
+      `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`,
+      `document.querySelector('.la-start .btn')?.click();
+       setTimeout(() => {
+         const ta = document.querySelector('.logask textarea');
+         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Why did this fail?');
+         ta.dispatchEvent(new Event('input', { bubbles: true }));
+         setTimeout(() => {
+           document.querySelector('.logask .btn.primary')?.click();
+           setTimeout(() => {
+             document.querySelector('.la-start .btn')?.click();
+             setTimeout(() => {
+               const t2 = document.querySelector('.logask textarea');
+               Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t2, 'Can it retry with the same key safely?');
+               t2.dispatchEvent(new Event('input', { bubbles: true }));
+             }, 150);
+           }, 1500);
+         }, 150);
+       }, 150)`
+    ],
+    [
       '11-step-log-running',
       '/pr/' + encodeURIComponent('acme/payments-api#414') + `/log/${encodeURIComponent('{pipe-1876}')}/${encodeURIComponent('{step-lint-and-typecheck}')}`
     ]
@@ -116,7 +137,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 1500))
     if (script) {
       await win.webContents.executeJavaScript(script)
-      await new Promise((r) => setTimeout(r, 800))
+      await new Promise((r) => setTimeout(r, name.startsWith('12-') ? 3000 : 800))
     }
     const img = await win.webContents.capturePage()
     await writeFile(join(dir, `${name}.png`), img.toPNG())

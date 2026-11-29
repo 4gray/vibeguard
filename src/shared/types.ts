@@ -445,6 +445,16 @@ export interface LineRef {
   changeId?: string
   /** the selected lines as diff text (+, -, space prefixes), what the agent sees */
   snippet: string
+  /** set when the lines come from a pipeline step's log; `path` is then the step's name */
+  log?: LogRef
+}
+
+/** Where log lines a question points at come from. */
+export interface LogRef {
+  pipelineId: string
+  stepId: string
+  build: number
+  status: PipelineStatus
 }
 
 // ---------- changes the agent proposes ----------

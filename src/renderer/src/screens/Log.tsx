@@ -1,7 +1,8 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import type { PipelineStep, StepLog } from '@shared/types'
-import { errorStops, markSegs, parseLog, searchLog, type LogLine, type Match } from '@shared/domain/log'
+import type { PrDetail } from '@shared/ipc'
+import type { LineRef, PipelineStep, StepLog } from '@shared/types'
+import { errorBlock, errorStops, logSnippet, markSegs, parseLog, searchLog, type LogLine, type Match } from '@shared/domain/log'
 import { stepUrl } from '@shared/domain/pipeline'
 import { t } from '../i18n'
 import { api, errorText, usePr } from '../lib/api'
@@ -10,6 +11,8 @@ import { go, href, type Route } from '../lib/route'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { Icon } from '../components/ui'
 import { buildTimeNote, PipelineSteps } from '../components/Pipeline'
+import { LineAsk, linesLabel, NoteBox, notesFrom } from '../components/DiffView'
+import { useLineAsk } from '../lib/lineAsk'
 
 /** px; one fixed height per line keeps the list virtual and the scroll position exact */
 const LH = 19
@@ -27,7 +30,7 @@ const typing = (e: KeyboardEvent) => {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 }
 
-export function LogScreen({ prKey, pipelineId, stepId }: { prKey: string; pipelineId: string; stepId: string }) {
+export function LogScreen({ prKey, pipelineId, stepId, line }: { prKey: string; pipelineId: string; stepId: string; line?: number }) {
   const pr = usePr(prKey).data
   const pipeline = pr?.pipeline?.id === pipelineId ? pr.pipeline : null
   const q = useQuery({
@@ -88,6 +91,10 @@ export function LogScreen({ prKey, pipelineId, stepId }: { prKey: string; pipeli
       <main className="main">
         <Viewer
           key={stepId}
+          pr={pr}
+          pipelineId={pipelineId}
+          build={pipeline?.buildNumber ?? 0}
+          {...(line ? { initialLine: line } : {})}
           step={step}
           data={q.data}
           loading={q.isLoading || (q.isPlaceholderData && !q.data?.text)}
@@ -114,7 +121,13 @@ function isParallel(steps: PipelineStep[], step: PipelineStep): boolean {
   })
 }
 
+export type LineSel = { a: number; b: number }
+
 function Viewer({
+  pr,
+  pipelineId,
+  build,
+  initialLine,
   step,
   data,
   loading,
@@ -123,6 +136,11 @@ function Viewer({
   parallel,
   onBack
 }: {
+  pr: PrDetail | undefined
+  pipelineId: string
+  build: number
+  /** 1-based, from a link in the PR chat */
+  initialLine?: number
   step: PipelineStep | undefined
   data: StepLog | undefined
   loading: boolean
@@ -133,6 +151,14 @@ function Viewer({
 }) {
   const text = data?.text ?? ''
   const lines = useMemo(() => parseLog(text), [text])
+  const stops = useMemo(() => errorStops(lines), [lines])
+  const [sel, setSel] = useState<LineSel | null>(() => (initialLine ? { a: initialLine - 1, b: initialLine - 1 } : null))
+  // scroll requests from outside the list; n counts them so the same line can be asked for twice
+  const [jump, setJump] = useState<{ line: number; n: number } | null>(() => (initialLine ? { line: initialLine - 1, n: 1 } : null))
+  const select = (a: number, b: number) => {
+    setSel({ a, b })
+    setJump((j) => ({ line: a, n: (j?.n ?? 0) + 1 }))
+  }
   const [copied, setCopied] = useState(false)
   const copy = async () => {
     try {
@@ -146,6 +172,7 @@ function Viewer({
   const status = step ? statusLine(step, parallel) : ''
 
   return (
+    <div className="logsplit">
     <div className="logview">
       <header className="loghead">
         <div className="t">
@@ -170,21 +197,144 @@ function Viewer({
       {data?.truncated && <div className="lognote">{t.log.truncated}</div>}
       {!!error && <div className="errline">{errorText(error)}</div>}
       {lines.length ? (
-        <Reader lines={lines} failed={step?.status === 'failed'} running={step?.status === 'running'} onBack={onBack} />
+        <Reader
+          lines={lines}
+          stops={stops}
+          failed={step?.status === 'failed'}
+          running={step?.status === 'running'}
+          sel={sel}
+          onSel={setSel}
+          jump={jump}
+          onEscape={() => (sel ? setSel(null) : onBack())}
+        />
       ) : (
         <div className="logscroll">
           <p className="logempty">{loading ? t.log.loading : error ? '' : emptyText(step, data)}</p>
         </div>
       )}
     </div>
+    {pr && step && lines.length > 0 && (
+      <AskPanel pr={pr} pipelineId={pipelineId} build={build} step={step} lines={lines} stops={stops} sel={sel} onSel={setSel} onSelect={select} />
+    )}
+    </div>
+  )
+}
+
+/** Questions about picked log lines: "why did this fail", or "fix it" as a change in the PR chat. */
+function AskPanel({
+  pr,
+  pipelineId,
+  build,
+  step,
+  lines,
+  stops,
+  sel,
+  onSel,
+  onSelect
+}: {
+  pr: PrDetail
+  pipelineId: string
+  build: number
+  step: PipelineStep
+  lines: LogLine[]
+  stops: number[]
+  sel: LineSel | null
+  onSel: (s: LineSel | null) => void
+  onSelect: (a: number, b: number) => void
+}) {
+  const prKey = pr.row.key
+  const ask = useLineAsk(prKey, pr.settings.chatModel)
+  const notes = useMemo(() => {
+    const mine = (r: LineRef) => r.log?.stepId === step.id && r.log.pipelineId === pipelineId
+    const list = notesFrom(pr.chat, mine)
+    return ask.pending && mine(ask.pending.ref) ? [...list, ask.pending] : list
+  }, [pr.chat, ask.pending, step.id, pipelineId])
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // a new question lands at the end
+    list.current?.scrollTo({ top: list.current.scrollHeight })
+  }, [notes.length])
+
+  const a = sel ? Math.min(sel.a, sel.b) : 0
+  const b = sel ? Math.max(sel.a, sel.b) : 0
+  const run = (text: string, kind: 'ask' | 'change') => {
+    if (!sel) return
+    const ref: LineRef = {
+      path: step.name,
+      side: 'new',
+      from: a + 1,
+      to: b + 1,
+      snippet: logSnippet(lines, a, b),
+      log: { pipelineId, stepId: step.id, build, status: step.status }
+    }
+    ask.run(ref, text, kind)
+    onSel(null)
+  }
+  const firstError = stops[0]
+
+  return (
+    <aside className="logask">
+      <h3>{t.log.askTitle}</h3>
+      <div className="la-list" ref={list}>
+        {notes.map((n) => (
+          <NoteBox
+            key={n.id}
+            n={n}
+            onRef={(x) => onSelect(x.ref.from - 1, x.ref.to - 1)}
+            onOpen={(x) => x.answer?.changeId && go({ screen: 'change', key: prKey, id: x.answer.changeId })}
+          />
+        ))}
+        {!notes.length && !sel && <p className="quiet la-hint">{t.log.askHint}</p>}
+      </div>
+      <div className="la-compose">
+        {sel ? (
+          <LineAsk
+            label={linesLabel({ from: a + 1, to: b + 1 })}
+            canChange={pr.agentAvailable}
+            busy={ask.busy || !pr.agentAvailable}
+            onAsk={run}
+            onCancel={() => onSel(null)}
+            words={{ hint: t.log.askWhat, placeholder: t.log.askPlaceholder, change: t.log.fix }}
+          />
+        ) : (
+          <div className="la-start">
+            {firstError != null && (
+              <button type="button" className="btn" onClick={() => onSelect(...errorBlock(lines, firstError))}>
+                {t.log.askFirstError}
+              </button>
+            )}
+            <span className="quiet">{t.log.pickHint}</span>
+          </div>
+        )}
+        {!pr.agentAvailable && <p className="quiet">{t.agentVia.unavailable}</p>}
+        {!!ask.error && <p className="bad">{errorText(ask.error)}</p>}
+      </div>
+    </aside>
   )
 }
 
 type Nav = { kind: 'match' | 'error' | 'none'; n: number }
 
 /** Toolbar and the virtual list. Mounted once there are lines, so first-look state comes from initializers. */
-function Reader({ lines, failed, running, onBack }: { lines: LogLine[]; failed: boolean; running: boolean; onBack: () => void }) {
-  const stops = useMemo(() => errorStops(lines), [lines])
+function Reader({
+  lines,
+  stops,
+  failed,
+  running,
+  sel,
+  onSel,
+  jump,
+  onEscape
+}: {
+  lines: LogLine[]
+  stops: number[]
+  failed: boolean
+  running: boolean
+  sel: LineSel | null
+  onSel: (s: LineSel | null) => void
+  jump: { line: number; n: number } | null
+  onEscape: () => void
+}) {
   const longest = useMemo(() => lines.reduce((m, l) => Math.max(m, l.plain.length), 0), [lines])
 
   const [query, setQuery] = useState('')
@@ -194,9 +344,11 @@ function Reader({ lines, failed, running, onBack }: { lines: LogLine[]; failed: 
   const [hitFor, setHitFor] = useState({ q: '', i: 0 })
   const hit = hitFor.q === deferred ? Math.min(hitFor.i, Math.max(0, matches.length - 1)) : 0
   // a failed step opens on its first error
-  const [err, setErr] = useState(() => (failed && stops.length ? 0 : -1))
+  // a link to given lines wins over the first error
+  const opensOnError = failed && stops.length > 0 && !jump
+  const [err, setErr] = useState(() => (opensOnError ? 0 : -1))
   // what the reader last jumped to; n counts jumps so the same target can be jumped to again
-  const [nav, setNav] = useState<Nav>(() => (failed && stops.length ? { kind: 'error', n: 1 } : { kind: 'none', n: 0 }))
+  const [nav, setNav] = useState<Nav>(() => (opensOnError ? { kind: 'error', n: 1 } : { kind: 'none', n: 0 }))
   const [follow, setFollow] = useState(true)
 
   const scroller = useRef<HTMLDivElement>(null)
@@ -215,11 +367,36 @@ function Reader({ lines, failed, running, onBack }: { lines: LogLine[]; failed: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navKey])
 
+  // lines picked from outside the list (a note, "ask about the first error", a chat link)
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!el || !jump) return
+    el.scrollTo({ top: Math.max(0, jump.line * LH - el.clientHeight / 3) })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jump?.n])
+
+  // picking lines: click a line number, shift-click or drag for a range
+  const drag = useRef<number | null>(null)
+  useEffect(() => {
+    const up = () => (drag.current = null)
+    window.addEventListener('mouseup', up)
+    return () => window.removeEventListener('mouseup', up)
+  }, [])
+  const pickDown = useCallback(
+    (i: number, shift: boolean) => {
+      const anchor = shift && sel ? sel.a : i
+      drag.current = anchor
+      onSel({ a: anchor, b: i })
+    },
+    [sel, onSel]
+  )
+  const pickOver = useCallback((i: number) => drag.current != null && onSel({ a: drag.current, b: i }), [onSel])
+
   // a running step opens at its end and keeps it in view while following
   useLayoutEffect(() => {
     const el = scroller.current
-    if (el && running && follow && nav.kind === 'none') el.scrollTop = el.scrollHeight
-  }, [lines, running, follow, nav.kind])
+    if (el && running && follow && nav.kind === 'none' && !jump) el.scrollTop = el.scrollHeight
+  }, [lines, running, follow, nav.kind, jump])
 
   // the viewport, for the virtual list
   useLayoutEffect(() => {
@@ -271,12 +448,12 @@ function Reader({ lines, failed, running, onBack }: { lines: LogLine[]; failed: 
         e.preventDefault()
         stepError(e.shiftKey ? -1 : 1)
       } else if (e.key === 'Escape') {
-        onBack()
+        onEscape()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [stepError, onBack])
+  }, [stepError, onEscape])
 
   // matches by line, only for what is on screen
   const first = Math.max(0, Math.floor(view.top / LH) - OVERSCAN)
@@ -385,9 +562,11 @@ function Reader({ lines, failed, running, onBack }: { lines: LogLine[]; failed: 
       >
         <div className="sizer" style={{ height: lines.length * LH, minWidth: `calc(${longest}ch + 92px)` }}>
           <div className="rows" style={{ transform: `translateY(${first * LH}px)` }}>
-            {lines.slice(first, last).map((l, k) => (
-              <Row key={l.n} line={l} ranges={ranges.get(first + k)} focus={focus === first + k} />
-            ))}
+            {lines.slice(first, last).map((l, k) => {
+              const i = first + k
+              const picked = !!sel && i >= Math.min(sel.a, sel.b) && i <= Math.max(sel.a, sel.b)
+              return <Row key={l.n} i={i} line={l} ranges={ranges.get(i)} focus={focus === i} picked={picked} onDown={pickDown} onOver={pickOver} />
+            })}
           </div>
         </div>
       </div>
@@ -407,18 +586,37 @@ function lowerBound(matches: readonly Match[], line: number): number {
 }
 
 const Row = memo(function Row({
+  i,
   line,
   ranges,
-  focus
+  focus,
+  picked,
+  onDown,
+  onOver
 }: {
+  i: number
   line: LogLine
   ranges: { start: number; end: number; current: boolean }[] | undefined
   focus: boolean
+  picked: boolean
+  onDown: (i: number, shift: boolean) => void
+  onOver: (i: number) => void
 }) {
   const segs = ranges ? markSegs(line.segs, ranges) : line.segs
   return (
-    <div className={`ln k-${line.kind}${focus ? ' focus' : ''}`}>
-      <span className="no">{line.n}</span>
+    <div className={`ln k-${line.kind}${focus ? ' focus' : ''}${picked ? ' picked' : ''}`}>
+      <span
+        className="no"
+        title={t.log.pickLine}
+        onMouseDown={(e) => {
+          if (e.button !== 0) return
+          e.preventDefault()
+          onDown(i, e.shiftKey)
+        }}
+        onMouseEnter={() => onOver(i)}
+      >
+        {line.n}
+      </span>
       <span className="tx">
         {segs.length === 0
           ? ' '

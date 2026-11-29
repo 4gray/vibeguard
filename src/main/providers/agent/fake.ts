@@ -42,7 +42,16 @@ export class FakeAgentProvider implements AgentProvider {
     await this.wait()
     const flagged = input.assessment?.rules.filter((r) => r.verdict !== 'pass') ?? []
     const about = /^About `([^`]+)` (lines? [\d-]+)/.exec(input.message)
-    const text = about
+    const log = /^About the CI log of the Bitbucket pipeline step `([^`]+)` \(build #(\d+), [^)]*\), (lines? [\d-]+)/.exec(input.message)
+    const text = log
+      ? [
+          `Demo mode: with Cursor connected, the agent reads ${log[3]} of the \`${log[1]}\` log from build #${log[2]} together with the PR's code and explains the failure here.`,
+          '',
+          /retries with same key|refund/i.test(input.message)
+            ? 'For this one it would point at `refund.service.ts:84`: the Redis lock is released before the refund row commits, so a retry with the same key creates a second refund. **Fix this** on the same lines has the agent change the code in a scratch copy.'
+            : 'Use **Fix this** on the same lines to have it change the code in a scratch copy.'
+        ].join('\n')
+      : about
       ? `Demo mode: with Cursor connected, the agent answers about \`${about[1]}\` ${about[2]} here, with exactly those lines as context. Try **Change this** on the same lines to have it rewrite them.`
       : flagged.length
       ? [

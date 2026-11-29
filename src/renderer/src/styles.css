@@ -647,3 +647,22 @@ svg.i.up { transform: rotate(180deg); }
 .logscroll .hit.cur { background: var(--sel); color: var(--on-sel); box-shadow: none; }
 .logscroll ::selection { background: var(--sel); color: var(--on-sel); }
 .logempty { margin: 0; padding: 48px 28px; color: var(--ink-3); max-width: 60ch; }
+/* picking lines to ask about */
+.logscroll .ln .no { cursor: pointer; }
+.logscroll .ln .no:hover { color: var(--sel); opacity: 1; }
+.logscroll .ln.picked, .logscroll .ln.picked .no { background: var(--sel-wash); }
+.logscroll .ln.picked .no { color: var(--sel); opacity: 1; font-weight: 600; box-shadow: inset -2px 0 0 var(--sel); }
+.logsplit { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
+.logsplit > .logview { min-width: 0; }
+.logask { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--rule); background: var(--paper); }
+.logask h3 { margin: 0; padding: 22px 18px 10px; font-size: 13px; font-weight: 600; }
+.logask .la-list { flex: 1; min-height: 0; overflow: auto; padding: 0 18px 12px; }
+.logask .la-hint { margin: 0; font-size: 12px; line-height: 1.55; max-width: 34ch; text-wrap: pretty; }
+.logask .note { max-width: none; }
+.logask .note .q .ref.linkish { text-decoration: none; color: var(--ink-3); }
+.logask .note .q .ref.linkish:hover { color: var(--sel); }
+.logask .la-compose { padding: 12px 18px 16px; border-top: 1px solid var(--rule); display: grid; gap: 8px; }
+.logask .la-compose p { margin: 0; font-size: 12px; }
+.logask .la-start { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.logask .lineask { max-width: none; }
+@media (max-width: 1180px) { .logsplit { grid-template-columns: minmax(0, 1fr) 280px; } }

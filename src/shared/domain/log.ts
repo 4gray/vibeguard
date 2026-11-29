@@ -221,3 +221,40 @@ export function markSegs(segs: readonly Seg[], ranges: readonly { start: number;
   }
   return out
 }
+
+/**
+ * The selected lines for the agent: the command that printed them, a little context, and the
+ * selection itself marked with ">", each with its line number.
+ */
+export function logSnippet(lines: readonly LogLine[], a: number, b: number, context = 3, max = 200): string {
+  const from = Math.max(0, Math.min(a, b))
+  const to = Math.min(lines.length - 1, Math.max(a, b), from + max - 1)
+  const num = (l: LogLine, mark: boolean) => `${mark ? '>' : ' '} ${String(l.n).padStart(5)} | ${l.plain}`
+  const out: string[] = []
+  let cmd = -1
+  for (let i = from; i >= 0; i--) {
+    if (lines[i]?.kind === 'cmd') {
+      cmd = i
+      break
+    }
+  }
+  const ctxFrom = Math.max(cmd + 1, from - context)
+  if (cmd >= 0 && cmd < from) {
+    out.push(num(lines[cmd] as LogLine, false))
+    if (ctxFrom > cmd + 1) out.push('        | …')
+  }
+  for (let i = cmd >= 0 && cmd < from ? ctxFrom : Math.max(0, from - context); i <= to; i++) {
+    out.push(num(lines[i] as LogLine, i >= from))
+  }
+  if (Math.max(a, b) > to) out.push('        | … (selection cut)')
+  return out.join('\n')
+}
+
+/** The run of error lines starting at a stop, for "ask about the first error". */
+export function errorBlock(lines: readonly LogLine[], stop: number, gap = 3): [number, number] {
+  let end = stop
+  for (let i = stop + 1; i < lines.length && i - end <= gap + 1; i++) {
+    if (lines[i]?.kind === 'error') end = i
+  }
+  return [stop, end]
+}

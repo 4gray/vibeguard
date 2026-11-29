@@ -5,6 +5,7 @@ import { t } from '../i18n'
 import { api, codeText } from '../lib/api'
 import { go, parseRoute } from '../lib/route'
 import { ago } from '../lib/format'
+import { Icon } from './ui'
 
 // ---------- toasts: finished assessments while the app is in front ----------
 
@@ -71,7 +72,7 @@ export function AssessToasts() {
             <span className={n.outcome === 'error' || n.fail ? 'bad' : n.warn ? 'warn' : 'quiet'}>{outcomeText(n)}</span>
           </button>
           <button type="button" className="toast-x" aria-label={t.notices.dismiss} onClick={() => dismiss(n)}>
-            ×
+            <Icon name="cross" />
           </button>
         </div>
       ))}
@@ -113,6 +114,7 @@ export function AssessInbox() {
   return (
     <div className="inbox" ref={box}>
       <button type="button" className={`inbox-btn${unseen ? ' has' : ''}`} aria-expanded={shown} onClick={() => setShown(!shown)}>
+        <Icon name="bell" />
         {t.notices.title}
         {unseen > 0 && <span className="n">{unseen}</span>}
       </button>

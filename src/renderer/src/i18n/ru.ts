@@ -306,7 +306,7 @@ export const ru = {
     agent: 'Агент',
     you: 'Вы',
     askPlaceholder: 'Спросите про этот PR',
-    readOnly: 'Только чтение',
+    readOnly: 'Агент только читает код и ничего не меняет',
     send: 'Отправить',
     thinking: 'думает…',
     chatUnavailable: 'Чат заработает, когда вы подключите Cursor в настройках.',
@@ -318,6 +318,7 @@ export const ru = {
   },
 
   settings: {
+    connectionsCount: (n: number) => `Подключено ${n} из 3: Bitbucket, Cursor, Jira и Confluence`,
     repoSub: (ws: string, slug: string, path: string) => `bitbucket.org/${ws}/${slug}${path ? ` · ${path}` : ''}`,
     agent: 'Агент',
     reviewModel: 'Модель для оценки PR',

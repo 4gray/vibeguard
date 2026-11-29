@@ -428,14 +428,16 @@ function Verdict({ d }: { d: PrDetail }) {
       <div>
         <h2>{headline(r)}</h2>
         <p>{a?.summary ?? t.detail.noSummary}</p>
-        <div className="gl">
+        {/* one gate per line: name and state never wrap, and the ticks match the PR list */}
+        <ul className="gl">
           {r.gates.map((g) => (
-            <div key={g.id} className={gateClass(g.state)}>
+            <li key={g.id} className={gateClass(g.state)}>
+              <i aria-hidden />
               <b>{t.gates.names[g.id]}</b>
               <span className="gd">{gateDetail(g)}</span>
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
       <div>
         <div className="riskline">
@@ -1020,8 +1022,12 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
                 ? { onClick: () => void api.openExternal(c.url as string) }
                 : {})}
             {...(c.meta ? { count: c.meta } : {})}
+            {...(c.url && c.kind !== 'epic' ? { title: c.url } : {})}
           >
-            {c.label}
+            <span>
+              {c.label}
+              {c.url && c.kind !== 'epic' && <Icon name="ext" className="hov" />}
+            </span>
           </RailItem>
         ))}
       </div>

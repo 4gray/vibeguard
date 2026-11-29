@@ -4,6 +4,7 @@ import { useAccount } from '../lib/api'
 import { go } from '../lib/route'
 import { initials } from '../lib/format'
 import { AssessInbox } from './AssessNotices'
+import { Icon } from './ui'
 
 /** Top bar. The active models are always visible here. */
 export function TitleBar({ center, models }: { center?: ReactNode; models?: { review: string; chat: string } }) {
@@ -35,6 +36,10 @@ export function TitleBar({ center, models }: { center?: ReactNode; models?: { re
         </div>
       )}
       <AssessInbox />
+      <button type="button" className="top-link" onClick={() => go({ screen: 'account' })}>
+        <Icon name="gear" />
+        {t.settingsTitle}
+      </button>
       <button type="button" className="who" title={t.settingsTitle} onClick={() => go({ screen: 'account' })}>
         {initials(account?.me.displayName ?? '')}
       </button>

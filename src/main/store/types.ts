@@ -6,6 +6,8 @@ export interface Store {
   setJson(key: string, value: unknown): void
   putAssessment(a: Assessment): void
   latestAssessment(prKey: string): Assessment | undefined
+  /** the latest assessment of every PR of a repo ("workspace/slug"), newest first */
+  latestAssessments(repoId: string): Assessment[]
   getChat(prKey: string): ChatMessage[]
   appendChat(prKey: string, messages: ChatMessage[]): void
   /** every follow-up, any status; the Inbox filters in memory (hundreds, not millions) */

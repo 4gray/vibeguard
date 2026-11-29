@@ -1,4 +1,4 @@
-import type { CompanyRules, ConfluenceSource, JiraIssue } from '@shared/types'
+import type { CompanyRules, ConfluenceSource, JiraCreated, JiraFieldInfo, JiraIssue, JiraProjectMeta } from '@shared/types'
 import type { AtlassianProvider, ConfluencePage } from '../providers/atlassian/types'
 
 const SITE = 'https://acme.atlassian.net'
@@ -85,17 +85,82 @@ const PAGES: Record<string, ConfluencePage[]> = {
   'UI/guidelines': [page('4301', 'UI', 'Design system guidelines', '- Colours come from the tokens in src/tokens.ts, never hex literals in components.')]
 }
 
-/** Demo Jira and Confluence, matching the demo PRs and the canned assessments. */
+const BASE_FIELDS: JiraFieldInfo[] = [
+  { id: 'summary', name: 'Summary', required: true, kind: 'string' },
+  { id: 'description', name: 'Description', required: false, kind: 'string' },
+  { id: 'priority', name: 'Priority', required: false, kind: 'option', options: ['Highest', 'High', 'Medium', 'Low', 'Lowest'], hasDefault: true },
+  { id: 'labels', name: 'Labels', required: false, kind: 'unsupported' },
+  { id: 'parent', name: 'Parent', required: false, kind: 'unsupported' },
+  { id: 'reporter', name: 'Reporter', required: true, kind: 'unsupported', hasDefault: true }
+]
+
+/** PAY asks for a team on every ticket: the demo shows how a required field appears in the form. */
+const PROJECTS: Record<string, { types: string[]; extra: JiraFieldInfo[]; board: number; sprint: string; next: number }> = {
+  PAY: {
+    types: ['Task', 'Bug', 'Story', 'Epic'],
+    extra: [
+      { id: 'customfield_10050', name: 'Team', required: true, kind: 'option', options: ['Payments core', 'Refunds', 'Platform'] },
+      { id: 'customfield_10040', name: 'Definition of done', required: false, kind: 'unsupported' }
+    ],
+    board: 12,
+    sprint: 'PAY Sprint 48',
+    next: 1310
+  },
+  WEB: { types: ['Task', 'Bug', 'Story', 'Epic'], extra: [], board: 21, sprint: 'Checkout 31', next: 905 },
+  UI: { types: ['Task', 'Bug'], extra: [], board: 30, sprint: 'DS 14', next: 220 }
+}
+
+/** Demo Jira and Confluence, matching the demo PRs and the canned assessments. Creating an issue stays local. */
 export class FixtureAtlassianProvider implements AtlassianProvider {
   readonly kind = 'fixture' as const
+  /** what the demo "created", for tests and for getIssue */
+  readonly created: { key: string; fields: Record<string, unknown>; links: string[]; sprint?: number }[] = []
+  private readonly next = Object.fromEntries(Object.entries(PROJECTS).map(([k, v]) => [k, v.next]))
   async whoAmI() {
     return { displayName: 'Demo user', email: 'demo@acme.example' }
   }
   async getIssue(key: string): Promise<JiraIssue | null> {
-    return ISSUES[key] ? structuredClone(ISSUES[key]) : null
+    if (ISSUES[key]) return structuredClone(ISSUES[key])
+    const c = this.created.find((x) => x.key === key)
+    if (!c) return null
+    const type = (c.fields.issuetype as { name?: string } | undefined)?.name ?? 'Task'
+    return { key, url: `${SITE}/browse/${key}`, summary: String(c.fields.summary ?? ''), status: 'To Do', statusCategory: 'new', type, acceptance: [], fetchedAt: new Date().toISOString() }
   }
   async listPages(src: ConfluenceSource): Promise<ConfluencePage[]> {
     const hit = PAGES[`${src.space}/${src.label ?? ''}`] ?? (src.label ? [] : Object.entries(PAGES).filter(([k]) => k.startsWith(`${src.space}/`)).flatMap(([, v]) => v))
     return structuredClone(hit)
+  }
+  async createMeta(project: string, issueType?: string): Promise<JiraProjectMeta> {
+    const p = PROJECTS[project.trim().toUpperCase()]
+    if (!p) throw new Error('jira-project-unknown')
+    const want = issueType?.toLowerCase()
+    const type = p.types.find((t) => t.toLowerCase() === want) ?? (p.types[0] as string)
+    // an epic has no parent and no team in the demo
+    const fields = type === 'Epic' ? BASE_FIELDS.filter((f) => f.id !== 'parent') : [...BASE_FIELDS, ...p.extra]
+    return structuredClone({ project: project.trim().toUpperCase(), issueTypes: p.types, issueType: type, fields, priorities: ['Highest', 'High', 'Medium', 'Low', 'Lowest'] })
+  }
+
+  async createIssue(fields: Record<string, unknown>): Promise<JiraCreated> {
+    const project = String((fields.project as { key?: string } | undefined)?.key ?? '')
+    if (!PROJECTS[project]) throw new Error('jira-project-unknown')
+    const n = this.next[project] as number
+    this.next[project] = n + 1
+    const key = `${project}-${n}`
+    this.created.push({ key, fields: structuredClone(fields), links: [] })
+    return { key, url: `${SITE}/browse/${key}` }
+  }
+
+  async addRemoteLink(key: string, url: string): Promise<void> {
+    this.created.find((c) => c.key === key)?.links.push(url)
+  }
+
+  async activeSprint(boardId: number): Promise<{ id: number; name: string } | null> {
+    const p = Object.values(PROJECTS).find((x) => x.board === boardId)
+    return p ? { id: boardId * 100 + 48, name: p.sprint } : null
+  }
+
+  async addToSprint(sprintId: number, key: string): Promise<void> {
+    const c = this.created.find((x) => x.key === key)
+    if (c) c.sprint = sprintId
   }
 }

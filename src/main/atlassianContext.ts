@@ -1,10 +1,12 @@
-import type { CompanyRules, CompanyRulesOverview, ConfluenceSource, JiraIssue, RepoRule, RepoSettings } from '@shared/types'
+import type { CompanyRules, CompanyRulesOverview, ConfluenceSource, JiraCreated, JiraIssue, JiraProjectMeta, RepoRule, RepoSettings } from '@shared/types'
 import { formatConfluenceRef, parseConfluenceRef } from '@shared/domain/atlassianText'
 import type { AtlassianProvider, ConfluencePage } from './providers/atlassian/types'
 import type { Store } from './store/types'
 
 const ISSUE_TTL = 10 * 60_000
 const PAGES_TTL = 30 * 60_000
+const META_TTL = 30 * 60_000
+const SPRINT_TTL = 10 * 60_000
 
 interface Cached<T> {
   at: number
@@ -57,6 +59,31 @@ export class AtlassianContext {
     if (!key || !this.configured) return null
     const field = settings.jiraAcceptanceField?.trim()
     return this.cached(`jira:${key}${field ? `:${field}` : ''}`, ISSUE_TTL, () => this.provider.getIssue(key, field ? { acceptanceField: field } : {}), force)
+  }
+
+  /** Create fields of a project's issue type; they change rarely, so they are cached for half an hour. */
+  async createMeta(project: string, issueType?: string, force = false): Promise<JiraProjectMeta> {
+    if (!this.configured) throw new Error('atlassian-not-configured')
+    const p = project.trim().toUpperCase()
+    return this.cached(`jira.meta:${p}:${issueType ?? ''}`, META_TTL, () => this.provider.createMeta(p, issueType), force)
+  }
+
+  async activeSprint(boardId: number, force = false): Promise<{ id: number; name: string } | null> {
+    if (!this.configured) throw new Error('atlassian-not-configured')
+    return this.cached(`jira.sprint:${boardId}`, SPRINT_TTL, () => this.provider.activeSprint(boardId), force)
+  }
+
+  /** Writes, never cached: only after the user pressed Create. */
+  createIssue(fields: Record<string, unknown>): Promise<JiraCreated> {
+    return this.provider.createIssue(fields)
+  }
+
+  addRemoteLink(key: string, url: string, title: string): Promise<void> {
+    return this.provider.addRemoteLink(key, url, title)
+  }
+
+  addToSprint(sprintId: number, key: string): Promise<void> {
+    return this.provider.addToSprint(sprintId, key)
   }
 
   async pages(src: ConfluenceSource, force = false): Promise<ConfluencePage[]> {

@@ -45,7 +45,10 @@ import { matchesAny } from '@shared/domain/glob'
 import { inThread, threadRoot } from '@shared/domain/chatThreads'
 import type { FollowUp, Memory, MemoryEvidence } from '@shared/types'
 import type { MemoryBox, MemoryDraft } from './memory'
-import type { LearnRun } from '@shared/ipc'
+import type { JiraDraftView, JiraIssueCreated, LearnRun } from '@shared/ipc'
+import type { JiraDraft } from '@shared/types'
+import { defaultProject, draftFromFollowUp, extraFields, fitDraft, issueFields, missingRequired } from '@shared/domain/jiraDraft'
+import { AtlassianHttpError } from './providers/atlassian/cloud'
 import { MEMORY_LIMITS, memoryHash, parseRemember, type LearnComment, type LearnJira, type MemoryContext } from '@shared/domain/memory'
 
 export interface PrServiceDeps {
@@ -439,7 +442,8 @@ export class PrService {
       settings,
       agentAvailable: this.d.agent.kind !== 'unavailable',
       agentKind: this.d.agent.kind,
-      followUps: box?.forPr(key) ?? []
+      followUps: box?.forPr(key) ?? [],
+      notRelevant: (this.d.snapshots.getJson<{ prKey: string; rule: string }[]>(`rules.notRelevant:${settings.id}`) ?? []).filter((x) => x.prKey === key).map((x) => x.rule)
     }
   }
 
@@ -465,7 +469,7 @@ export class PrService {
   }
 
   /** Repo rules from the clone plus the enabled Confluence layers. */
-  private async rulesFor(settings: RepoSettings): Promise<{ rules: RepoRule[]; skipped: string[] }> {
+  async rulesFor(settings: RepoSettings): Promise<{ rules: RepoRule[]; skipped: string[] }> {
     const repo = settings.localPath ? (await this.d.loadRules(settings.localPath)).rules : []
     const repoOn = settings.ruleLayers.find((l) => l.level === 'repo')?.enabled ?? true
     const cf = this.d.atlassian ? await this.d.atlassian.rules(settings) : { rules: [], failed: false }
@@ -962,6 +966,147 @@ export class PrService {
       rules: applies.slice(0, 8).map((r) => `${r.title} (${r.source.path})`)
     }
     return { ctx, clone: settings.localPath }
+  }
+
+  // ---------- Jira tickets ----------
+
+  private jira(): AtlassianContext {
+    const a = this.d.atlassian
+    if (!a?.configured) throw new Error('atlassian-not-configured')
+    return a
+  }
+
+  /** The PR's Jira key and epic, when the follow-up came from one. */
+  private async ticketContext(f: FollowUp): Promise<{ pr: PullRequest | null; key: string | null; epic?: string }> {
+    const settings = this.settingsFor(f.repoId)
+    const pr = f.prKey ? await this.findPr(f.prKey).catch(() => null) : null
+    const key = pr ? findJiraKey(settings.jiraKeyPattern, pr.sourceBranch, pr.title, pr.description) : null
+    const epic = pr ? this.epicOf(pr.key)?.key : undefined
+    return { pr, key, ...(epic ? { epic } : {}) }
+  }
+
+  /**
+   * A Jira draft built from the follow-up alone, fitted to the project's types, priorities and
+   * required fields. Given the user's draft, only the fitting runs again (project or type changed).
+   */
+  async jiraDraft(f: FollowUp, edited?: JiraDraft): Promise<JiraDraftView> {
+    const jira = this.jira()
+    const settings = this.settingsFor(f.repoId)
+    const home = defaultProject(settings, null)
+    let draft: JiraDraft
+    if (edited) draft = { ...edited, project: edited.project.trim().toUpperCase() }
+    else {
+      const { pr, key, epic } = await this.ticketContext(f)
+      const project = defaultProject(settings, key)
+      const create = settings.jiraCreate
+      draft = draftFromFollowUp(f, {
+        project,
+        repo: settings.slug,
+        ...(pr ? { pr: { id: pr.id, title: pr.title, url: pr.url } } : {}),
+        // an epic of another project cannot be the parent
+        ...(epic && epic.startsWith(`${project}-`) ? { epic } : {}),
+        ...(create?.labels?.length ? { labels: create.labels } : {}),
+        sprint: !!(create?.sprint && create.boardId && project === home)
+      })
+    }
+    const acceptanceField = settings.jiraAcceptanceField?.trim()
+    let meta: JiraDraftView['meta'] = null
+    let error: string | undefined
+    if (draft.project) {
+      try {
+        meta = await jira.createMeta(draft.project, draft.issueType)
+      } catch (e) {
+        error = e instanceof Error ? e.message : String(e)
+      }
+    }
+    if (meta) draft = { ...fitDraft(draft, meta), issueType: meta.issueType }
+    const boardId = settings.jiraCreate?.boardId
+    let sprint: string | null | undefined
+    if (boardId && draft.project === home) sprint = (await jira.activeSprint(boardId).catch(() => null))?.name ?? null
+    else draft = { ...draft, sprint: false }
+    return {
+      draft,
+      meta,
+      acceptanceInField: !!acceptanceField && !!meta?.fields.some((x) => x.id === acceptanceField),
+      extra: extraFields(meta, acceptanceField),
+      ...(sprint !== undefined ? { sprint } : {}),
+      notes: this.ticketNotes(f.repoId, draft.project).length,
+      ...(error ? { error } : {})
+    }
+  }
+
+  /** Accepted memories about how this project writes tickets. */
+  private ticketNotes(repoId: string, project: string): Memory[] {
+    return (this.d.memory?.all() ?? []).filter(
+      (m) =>
+        m.status === 'active' &&
+        (m.scope === 'user' || m.repoId === repoId) &&
+        (m.jiraProject ? m.jiraProject === project : m.kind === 'requirement')
+    )
+  }
+
+  async rewriteJiraDraft(f: FollowUp, draft: JiraDraft): Promise<{ draft: JiraDraft; tokens: number; costUsd: number }> {
+    const settings = this.settingsFor(f.repoId)
+    if (!draft.summary.trim()) throw new Error('jira-missing: summary')
+    const usage = this.d.snapshots.getUsage(today(this.now()))
+    if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
+    const notes = this.ticketNotes(f.repoId, draft.project)
+    const reply = await this.d.agent.writeTicket({
+      draft,
+      notes: notes.map((m) => m.text),
+      model: settings.chatModel,
+      cwd: settings.localPath || tmpdir()
+    })
+    this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    this.d.memory?.used(notes.map((m) => m.id))
+    return {
+      draft: { ...draft, summary: reply.summary, description: reply.description || draft.description, acceptance: reply.acceptance.length ? reply.acceptance : draft.acceptance },
+      tokens: reply.tokens,
+      costUsd: reply.costUsd
+    }
+  }
+
+  /**
+   * Creates the issue the user confirmed. The PR link and the sprint come after: if either
+   * fails the issue stays and the reply says what is left to do by hand.
+   */
+  async createJiraIssue(f: FollowUp, draft: JiraDraft): Promise<Omit<JiraIssueCreated, 'item'>> {
+    if (f.jira) throw new Error('jira-exists')
+    const jira = this.jira()
+    const settings = this.settingsFor(f.repoId)
+    const acceptanceField = settings.jiraAcceptanceField?.trim()
+    const project = draft.project.trim().toUpperCase()
+    const meta = project ? await jira.createMeta(project, draft.issueType).catch(() => null) : null
+    const missing = missingRequired(draft, meta, acceptanceField)
+    if (missing.length) throw new Error(`jira-missing: ${missing.join(', ')}`)
+    let created: { key: string; url: string }
+    try {
+      created = await jira.createIssue(issueFields(draft, meta, acceptanceField))
+    } catch (e) {
+      if (e instanceof AtlassianHttpError && e.status === 400) throw new Error(`jira-rejected: ${e.detail || e.path}`, { cause: e })
+      throw e
+    }
+    const warnings: string[] = []
+    const pr = f.prKey ? await this.findPr(f.prKey).catch(() => null) : null
+    if (pr) {
+      await jira.addRemoteLink(created.key, pr.url, `${pr.repo} PR #${pr.id}: ${pr.title}`).catch(() => warnings.push('jira-link-failed'))
+    }
+    let sprint: string | undefined
+    const boardId = settings.jiraCreate?.boardId
+    if (draft.sprint && boardId && project === defaultProject(settings, null)) {
+      const active = await jira.activeSprint(boardId, true).catch(() => undefined)
+      if (active === null) warnings.push('jira-no-sprint')
+      else if (!active) warnings.push('jira-sprint-failed')
+      else {
+        try {
+          await jira.addToSprint(active.id, created.key)
+          sprint = active.name
+        } catch {
+          warnings.push('jira-sprint-failed')
+        }
+      }
+    }
+    return { ...created, ...(sprint ? { sprint } : {}), warnings }
   }
 
   // ---------- memory ----------

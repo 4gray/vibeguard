@@ -40,7 +40,12 @@ import type {
   FollowUpOrigin,
   FollowUpPriority,
   FollowUpStatus,
-  FollowUpWhere
+  FollowUpWhere,
+  JiraDraft,
+  JiraFieldInfo,
+  JiraProjectMeta,
+  RulePatch,
+  RuleSuggestion
 } from './types'
 
 export type PrFilter =
@@ -138,6 +143,8 @@ export interface PrDetail {
   agentKind: AgentKind
   /** follow-ups that came from this PR, any status */
   followUps: FollowUp[]
+  /** rule titles marked "not relevant" on this PR */
+  notRelevant: string[]
 }
 
 export interface FollowUpList {
@@ -201,6 +208,42 @@ export interface MemoryPatch {
   jiraProject?: string | null
   /** accept: proposed → active; reject: proposed → archived (never proposed again); archive / restore */
   action?: 'accept' | 'reject' | 'archive' | 'restore'
+}
+
+export interface JiraDraftView {
+  draft: JiraDraft
+  /** null when Jira did not answer: the form still works, Create then fails with Jira's reason */
+  meta: JiraProjectMeta | null
+  /** the repo's acceptance field exists in this project, so the criteria go there */
+  acceptanceInField: boolean
+  /** required fields only the user can fill */
+  extra: JiraFieldInfo[]
+  /** the active sprint of the repo's board, when the draft is for the repo's project; null: no active sprint */
+  sprint?: string | null
+  /** accepted memories about this project's tickets, for "Rewrite" */
+  notes: number
+  /** why the project's fields could not be read */
+  error?: string
+}
+
+export interface RuleSuggestionList {
+  items: RuleSuggestion[]
+  /** what the numbers come from: the latest assessment of each PR, and "not relevant" marks */
+  basis: { assessments: number; decisions: number; since?: string }
+  rules: number
+  open: number
+  /** demo: Apply marks a suggestion applied without writing the fixtures */
+  demo: boolean
+}
+
+export interface JiraIssueCreated {
+  key: string
+  url: string
+  /** the sprint the issue went to */
+  sprint?: string
+  /** steps after the create that failed: jira-link-failed, jira-sprint-failed, jira-no-sprint */
+  warnings: string[]
+  item: FollowUp
 }
 
 export interface FollowUpHandoff {
@@ -305,6 +348,22 @@ export interface VibeApi {
   startFollowUp(id: string, model?: string): Promise<{ prKey: string; changeId: string | null }>
   /** opens the PR worktree (or the clone) in Cursor and copies the handoff as the prompt */
   openFollowUpInCursor(id: string): Promise<{ path: string; copied: boolean }>
+  /** a Jira draft from the follow-up; with `draft`, the user's edits refitted to its project and type */
+  jiraDraft(id: string, draft?: JiraDraft): Promise<JiraDraftView>
+  /** the chat model rewrites summary, description and criteria; nothing goes to Jira */
+  rewriteJiraDraft(id: string, draft: JiraDraft): Promise<{ draft: JiraDraft; tokens: number; costUsd: number }>
+  /** "not relevant" on a rule verdict of the PR's latest assessment; returns the marked titles */
+  markRuleNotRelevant(prKey: string, rule: string, on: boolean): Promise<string[]>
+  listRuleSuggestions(repoId: string): Promise<RuleSuggestionList>
+  /** the chat model writes the change for one suggestion; nothing is written to disk */
+  writeRuleSuggestion(repoId: string, id: string): Promise<RuleSuggestion>
+  /** writes the change into the local clone, uncommitted; `edited` keeps the files, changes the text */
+  applyRuleSuggestion(repoId: string, id: string, edited?: RulePatch[]): Promise<RuleSuggestion>
+  dismissRuleSuggestion(repoId: string, id: string, on: boolean): Promise<RuleSuggestion>
+  /** "Turn into a rule…" on a memory */
+  ruleFromMemory(memoryId: string, repoId?: string): Promise<{ repoId: string; id: string }>
+  /** creates the issue the user confirmed, links the PR, moves it to the sprint; refuses a second ticket */
+  createJiraIssue(id: string, draft: JiraDraft): Promise<JiraIssueCreated>
 
   listMemories(): Promise<MemoryList>
   updateMemory(id: string, patch: MemoryPatch): Promise<Memory>
@@ -371,6 +430,15 @@ export const API_METHODS = [
   'saveFollowUpHandoff',
   'startFollowUp',
   'openFollowUpInCursor',
+  'jiraDraft',
+  'rewriteJiraDraft',
+  'createJiraIssue',
+  'markRuleNotRelevant',
+  'listRuleSuggestions',
+  'writeRuleSuggestion',
+  'applyRuleSuggestion',
+  'dismissRuleSuggestion',
+  'ruleFromMemory',
   'listMemories',
   'updateMemory',
   'forgetMemory',

@@ -39,7 +39,7 @@ function said(now: number, prId: number, author: string, quote: string, days: nu
   }
 }
 
-/** The demo memory: three to review, two in use, one rejected. */
+/** The demo memory: three to review, three in use, one rejected. */
 export function demoMemories(now = Date.now()): Memory[] {
   return [
     mem(now, {
@@ -116,6 +116,24 @@ export function demoMemories(now = Date.now()): Memory[] {
       uses: 4,
       lastUsedOn: ago(now, 2),
       days: 12
+    }),
+    mem(now, {
+      id: 'mem-demo-outbox',
+      scope: 'repo',
+      repoId: PAY,
+      globs: ['src/**/*.events.ts', 'events/**'],
+      kind: 'convention',
+      text: 'Outbox events have a versioned schema in events/',
+      status: 'active',
+      source: 'learned',
+      evidence: [
+        said(now, 401, 'Dmitri P.', 'New event without a schema in events/. Consumers need it.', 22, 'src/refunds/refund.events.ts', 8),
+        said(now, 405, 'Anna K.', 'Please add `version: 1` to the event and its schema file.', 14, 'src/payments/payment.events.ts', 15),
+        said(now, 410, 'Anna K.', 'Schema for RefundCancelled in events/, same as the others.', 4, 'src/refunds/refund.events.ts', 31)
+      ],
+      uses: 5,
+      lastUsedOn: ago(now, 1),
+      days: 20
     }),
     mem(now, {
       id: 'mem-demo-redis',

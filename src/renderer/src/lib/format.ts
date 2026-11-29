@@ -22,10 +22,11 @@ export function ago(iso: string, now = Date.now()): string {
   return r === t.time.yesterday || r === t.time.justNow ? r : t.time.ago(r)
 }
 
-export function duration(sec?: number): string {
+/** Compact duration for columns and headers: never wraps, reads at a glance. */
+export function dur(sec?: number): string {
   if (sec == null) return ''
-  if (sec < 60) return t.time.seconds(sec)
-  return t.time.minSec(Math.floor(sec / 60), sec % 60)
+  const n = Math.max(0, Math.round(sec))
+  return t.time.compact(Math.floor(n / 3600), Math.floor((n % 3600) / 60), n % 60)
 }
 
 export function clock(iso: string): string {

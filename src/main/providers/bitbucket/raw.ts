@@ -58,8 +58,8 @@ export interface RawComment {
 }
 
 export interface RawPipelineState {
-  name: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'PAUSED' | 'HALTED'
-  result?: { name: 'SUCCESSFUL' | 'FAILED' | 'ERROR' | 'STOPPED' | 'EXPIRED' }
+  name: 'PENDING' | 'READY' | 'IN_PROGRESS' | 'COMPLETED' | 'PAUSED' | 'HALTED' | 'NOT_RUN'
+  result?: { name: 'SUCCESSFUL' | 'FAILED' | 'ERROR' | 'STOPPED' | 'EXPIRED' | 'NOT_RUN' | 'SKIPPED' }
   stage?: { name: string }
 }
 
@@ -69,6 +69,7 @@ export interface RawPipeline {
   state: RawPipelineState
   target: { ref_name?: string; commit?: { hash: string } }
   created_on: string
+  completed_on?: string
   duration_in_seconds?: number
 }
 
@@ -76,6 +77,8 @@ export interface RawPipelineStep {
   uuid: string
   name: string
   state: RawPipelineState
+  started_on?: string
+  completed_on?: string
   duration_in_seconds?: number
 }
 

@@ -6,6 +6,7 @@ import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
 import { AccountScreen } from './screens/Account'
 import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
+import { LogScreen } from './screens/Log'
 import { CompanyRulesScreen } from './screens/CompanyRules'
 import { AppearanceScreen } from './screens/Appearance'
 
@@ -19,6 +20,8 @@ export function App() {
       return <PrDetailScreen key={route.key} prKey={route.key} />
     case 'change':
       return <ChangeScreen key={route.id} prKey={route.key} id={route.id} />
+    case 'log':
+      return <LogScreen key={`${route.key}|${route.pipelineId}`} prKey={route.key} pipelineId={route.pipelineId} stepId={route.stepId} />
     case 'settings':
       return <RepoSettingsScreen repoId={route.repoId} />
     case 'add-repo':

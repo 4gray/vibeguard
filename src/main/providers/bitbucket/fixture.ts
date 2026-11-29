@@ -1,6 +1,7 @@
 import type { DiffStat, MergeChecks, Pipeline, PipelineStep, PrComment, PrRole, PrState, PullRequest, UserRef } from '@shared/types'
 import type { BitbucketProvider, RepoRef } from './types'
 import { buildDemoDataset, ME, type DemoPr } from '../../demo/data'
+import { demoStepLog } from '../../demo/logs'
 
 /** Serves the demo dataset. Default provider; never touches the network. */
 export class FixtureBitbucketProvider implements BitbucketProvider {
@@ -35,7 +36,8 @@ export class FixtureBitbucketProvider implements BitbucketProvider {
 
   async listPipelines(repo: RepoRef, branch: string): Promise<Pipeline[]> {
     const d = this.data.find((x) => matches(x.pr, repo) && x.pr.sourceBranch === branch)
-    return d ? d.pipelines.map((p) => ({ ...structuredClone(p), steps: [] })) : []
+    const web = `https://bitbucket.org/${repo.workspace}/${repo.slug}/pipelines/results`
+    return d ? d.pipelines.map((p) => ({ ...structuredClone(p), url: `${web}/${p.buildNumber}`, steps: [] })) : []
   }
 
   async listPipelineSteps(repo: RepoRef, pipelineId: string): Promise<PipelineStep[]> {
@@ -45,6 +47,15 @@ export class FixtureBitbucketProvider implements BitbucketProvider {
       if (p) return structuredClone(p.steps)
     }
     return []
+  }
+
+  async getStepLog(repo: RepoRef, pipelineId: string, stepId: string): Promise<string | null> {
+    for (const d of this.data) {
+      if (!matches(d.pr, repo)) continue
+      const step = d.pipelines.find((x) => x.id === pipelineId)?.steps.find((s) => s.id === stepId)
+      if (step) return demoStepLog(step)
+    }
+    return null
   }
 
   async getMergeChecks(repo: RepoRef, pr: PullRequest): Promise<MergeChecks> {

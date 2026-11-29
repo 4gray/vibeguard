@@ -126,30 +126,55 @@ function diff(files: [string, number, number, DiffFile['status']?][]): DiffStat 
 
 const rv = (user: UserRef, state: Reviewer['state']): Reviewer => ({ user, state })
 
-function pipeline(
-  now: number,
-  commit: string,
-  build: number,
-  status: Pipeline['status'],
-  steps: PipelineStep[],
-  minutesAgo: number
-): Pipeline {
-  const durationSec = steps.reduce((s, x) => s + (x.durationSec ?? 0), 0)
+type StepIn = Omit<PipelineStep, 'id' | 'startedOn' | 'completedOn'>
+/** a stage is one step, or several that run side by side */
+type Stage = StepIn | StepIn[]
+
+const stepId = (name: string) => `{step-${name.replace(/[^\w]+/g, '-')}}`
+
+/**
+ * Lays the stages out on a clock the way Bitbucket runs them: a stage starts when the one before it
+ * has finished, parallel steps start together. The build's duration is wall-clock, as Bitbucket reports it.
+ */
+function pipeline(now: number, commit: string, build: number, status: Pipeline['status'], stages: Stage[], minutesAgo: number): Pipeline {
+  const created = now - minutesAgo * 60_000
+  let clock = created + 9_000
+  const steps: PipelineStep[] = []
+  for (const stage of stages) {
+    const group = Array.isArray(stage) ? stage : [stage]
+    let end = clock
+    for (const s of group) {
+      const step: PipelineStep = { id: stepId(s.name), ...s }
+      if (s.status !== 'pending' && s.status !== 'stopped') step.startedOn = new Date(clock).toISOString()
+      if (s.durationSec != null) {
+        const done = clock + s.durationSec * 1000
+        step.completedOn = new Date(done).toISOString()
+        end = Math.max(end, done)
+      } else if (s.status === 'running') end = Math.max(end, now)
+      steps.push(step)
+    }
+    clock = end + 3_000
+  }
+  const finished = status === 'passed' || status === 'failed'
+  const last = Math.max(...steps.map((x) => (x.completedOn ? Date.parse(x.completedOn) : created)))
   return {
     id: `{pipe-${build}}`,
     buildNumber: build,
     status,
     commit,
-    ...(status === 'passed' || status === 'failed' ? { durationSec } : {}),
-    createdOn: ago(now, minutesAgo),
+    ...(finished ? { durationSec: Math.round((last - created) / 1000), completedOn: new Date(last).toISOString() } : {}),
+    createdOn: new Date(created).toISOString(),
     steps
   }
 }
 
-const greenSteps: PipelineStep[] = [
+const greenSteps: Stage[] = [
   { name: 'install', status: 'passed', durationSec: 44 },
-  { name: 'lint and typecheck', status: 'passed', durationSec: 69 },
-  { name: 'test', status: 'passed', durationSec: 151 }
+  [
+    { name: 'lint and typecheck', status: 'passed', durationSec: 69 },
+    { name: 'test', status: 'passed', durationSec: 151 }
+  ],
+  { name: 'build image', status: 'passed', durationSec: 58 }
 ]
 
 let commentSeq = 1000
@@ -312,14 +337,19 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
           1873,
           'failed',
           [
-            { name: 'install', status: 'passed', durationSec: 48 },
-            { name: 'lint and typecheck', status: 'passed', durationSec: 72 },
-            {
-              name: 'test:integration',
-              status: 'failed',
-              durationSec: 220,
-              failureExcerpt: 'RefundService › retries with same key\nexpected 1 refund, received 2'
-            }
+            { name: 'Install dependencies and detect affected projects', status: 'passed', durationSec: 48 },
+            [
+              { name: 'lint and typecheck', status: 'passed', durationSec: 72 },
+              { name: 'test:unit', status: 'passed', durationSec: 131 },
+              {
+                name: 'test:integration',
+                status: 'failed',
+                durationSec: 220,
+                failureExcerpt: 'RefundService › retries with same key\nexpected 1 refund, received 2'
+              },
+              { name: 'Semgrep security scan', status: 'passed', durationSec: 41 }
+            ],
+            { name: 'Push PR image', status: 'stopped' }
           ],
           58
         )
@@ -356,8 +386,11 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
           'running',
           [
             { name: 'install', status: 'passed', durationSec: 46 },
-            { name: 'lint and typecheck', status: 'running' },
-            { name: 'test:integration', status: 'pending' }
+            [
+              { name: 'lint and typecheck', status: 'running' },
+              { name: 'test:integration', status: 'running' }
+            ],
+            { name: 'build image', status: 'pending' }
           ],
           3
         )

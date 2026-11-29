@@ -76,6 +76,7 @@ export function mapComment(c: RawComment): PrComment {
 export function mapPipelineStatus(s: RawPipelineState): PipelineStatus {
   switch (s.name) {
     case 'PENDING':
+    case 'READY':
       return 'pending'
     case 'IN_PROGRESS':
     case 'PAUSED':
@@ -88,14 +89,21 @@ export function mapPipelineStatus(s: RawPipelineState): PipelineStatus {
           return 'passed'
         case 'STOPPED':
         case 'EXPIRED':
+        case 'NOT_RUN':
+        case 'SKIPPED':
           return 'stopped'
         default:
           return 'failed'
       }
+    case 'NOT_RUN':
+      return 'stopped'
+    default:
+      return 'pending'
   }
 }
 
-export function mapPipeline(p: RawPipeline): Pipeline {
+/** `web`: the repo on bitbucket.org, e.g. https://bitbucket.org/acme/payments-api */
+export function mapPipeline(p: RawPipeline, web?: string): Pipeline {
   return {
     id: p.uuid,
     buildNumber: p.build_number,
@@ -103,15 +111,20 @@ export function mapPipeline(p: RawPipeline): Pipeline {
     commit: p.target.commit?.hash ?? '',
     ...(p.duration_in_seconds != null ? { durationSec: p.duration_in_seconds } : {}),
     createdOn: p.created_on,
+    ...(p.completed_on ? { completedOn: p.completed_on } : {}),
+    ...(web ? { url: `${web}/pipelines/results/${p.build_number}` } : {}),
     steps: []
   }
 }
 
 export function mapStep(s: RawPipelineStep): PipelineStep {
   return {
+    id: s.uuid,
     name: s.name,
     status: mapPipelineStatus(s.state),
-    ...(s.duration_in_seconds != null ? { durationSec: s.duration_in_seconds } : {})
+    ...(s.duration_in_seconds != null ? { durationSec: s.duration_in_seconds } : {}),
+    ...(s.started_on ? { startedOn: s.started_on } : {}),
+    ...(s.completed_on ? { completedOn: s.completed_on } : {})
   }
 }
 

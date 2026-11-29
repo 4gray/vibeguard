@@ -102,25 +102,36 @@ export class CloudBitbucketProvider implements BitbucketProvider {
     const page = await this.get<RawPage<RawPipeline>>(
       `${repoPath(repo)}/pipelines/?target.branch=${encodeURIComponent(branch)}&sort=-created_on&pagelen=5`
     )
-    return page.values.map(mapPipeline)
+    const web = `https://bitbucket.org/${encodeURIComponent(repo.workspace)}/${encodeURIComponent(repo.slug)}`
+    return page.values.map((p) => mapPipeline(p, web))
   }
 
-  async listPipelineSteps(repo: RepoRef, pipelineId: string): Promise<PipelineStep[]> {
+  async listPipelineSteps(repo: RepoRef, pipelineId: string, opts: { excerpts?: boolean } = {}): Promise<PipelineStep[]> {
     const pid = encodeURIComponent(pipelineId)
     const raw = await this.all<RawPipelineStep>(`${repoPath(repo)}/pipelines/${pid}/steps/`)
     const steps: PipelineStep[] = []
     for (const s of raw) {
       const step = mapStep(s)
-      if (step.status === 'failed') {
-        const log = await this.text(`${repoPath(repo)}/pipelines/${pid}/steps/${encodeURIComponent(s.uuid)}/log`).catch(
-          () => ''
-        )
-        const excerpt = extractFailureExcerpt(log)
+      if (step.status === 'failed' && opts.excerpts !== false) {
+        const log = await this.getStepLog(repo, pipelineId, s.uuid).catch(() => null)
+        const excerpt = log ? extractFailureExcerpt(log) : undefined
         if (excerpt) step.failureExcerpt = excerpt
       }
       steps.push(step)
     }
     return steps
+  }
+
+  /** read:pipeline:bitbucket covers this; Bitbucket answers with a redirect to the stored log, which fetch follows. */
+  async getStepLog(repo: RepoRef, pipelineId: string, stepId: string): Promise<string | null> {
+    const path = `${repoPath(repo)}/pipelines/${encodeURIComponent(pipelineId)}/steps/${encodeURIComponent(stepId)}/log`
+    try {
+      return await this.text(path)
+    } catch (e) {
+      // no log until the step's container has started
+      if (e instanceof BitbucketHttpError && e.status === 404) return null
+      throw e
+    }
   }
 
   async getMergeChecks(repo: RepoRef, pr: PullRequest): Promise<MergeChecks> {

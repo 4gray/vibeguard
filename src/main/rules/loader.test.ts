@@ -5,9 +5,9 @@ import { classify, dedupeRules, loadRepoRules, parseRuleFile } from './loader'
 const SAMPLE = join(__dirname, '../../../fixtures/sample-repos/payments-api')
 
 describe('loadRepoRules on the sample repo', () => {
-  it('finds 9 rules and hides 2 duplicates', async () => {
+  it('finds 11 rules and hides 2 duplicates', async () => {
     const r = await loadRepoRules(SAMPLE)
-    expect(r.rules).toHaveLength(9)
+    expect(r.rules).toHaveLength(11)
     expect(r.duplicatesHidden).toBe(2)
   })
 
@@ -29,9 +29,11 @@ describe('loadRepoRules on the sample repo', () => {
       new Set([
         '.cursor/rules/clients.mdc',
         '.cursor/rules/db.mdc',
+        '.cursor/rules/flags.mdc',
         '.cursor/rules/logging.mdc',
         '.cursor/rules/money.mdc',
         '.agents/rules/errors.md',
+        '.agents/rules/tests.md',
         '.agents/rules/time.md',
         'src/refunds/AGENTS.md',
         'AGENTS.md'

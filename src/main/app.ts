@@ -22,7 +22,7 @@ import { MemoryStore } from './store/memory'
 import type { Store } from './store/types'
 import type { SecretVault } from './secrets'
 import { PrService, today } from './prService'
-import { buildDemoDataset, demoRepoSettings, ME } from './demo/data'
+import { buildDemoDataset, demoRepoSettings, ME, WORKSPACE } from './demo/data'
 import { CANNED_ASSESSMENTS, DEMO_EPICS, demoChat } from './demo/assessments'
 import { DEMO_COMPANY_RULES, FixtureAtlassianProvider } from './demo/atlassian'
 import { AtlassianContext } from './atlassianContext'
@@ -31,11 +31,13 @@ import { AtlassianNotConfigured, type AtlassianProvider } from './providers/atla
 import { parseConfluenceRef } from '@shared/domain/atlassianText'
 import { normalizeAppearance, type Appearance } from '@shared/themes'
 import { FollowUpBox } from './followups'
+import { RuleAdvisor } from './ruleAdvisor'
 import { doNowRequest, handoffMarkdown, slugify } from '@shared/domain/followups'
 import type { FollowUp, MemoryStatus } from '@shared/types'
 import { MEMORY_STATUSES } from '@shared/types'
 import { MemoryBox } from './memory'
 import { demoLearnRuns, demoMemories } from './demo/memories'
+import { demoRuleDecisions, demoRuleHistory } from './demo/rules'
 import { memoriesMarkdown } from '@shared/domain/memory'
 import type { LearnRun } from '@shared/ipc'
 
@@ -200,6 +202,14 @@ export class AppController {
   private snapshots!: Store
   private readonly box = new FollowUpBox({ store: () => this.snapshots })
   private readonly memory = new MemoryBox({ store: () => this.snapshots })
+  private readonly advisor = new RuleAdvisor({
+    store: () => this.snapshots,
+    agent: () => this.agent,
+    repos: () => this.repos(),
+    rules: (s) => this.service.rulesFor(s),
+    memory: this.memory,
+    demo: () => this.demoMode
+  })
 
   constructor(private readonly d: AppDeps) {
     this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
@@ -283,6 +293,8 @@ export class AppController {
       }
       for (const m of demoMemories()) snapshots.putMemory(m)
       for (const run of demoLearnRuns()) snapshots.setJson(`learn.run:${run.repoId}`, run)
+      for (const a of demoRuleHistory()) snapshots.putAssessment(a)
+      snapshots.setJson(`rules.notRelevant:${WORKSPACE}/payments-api`, demoRuleDecisions())
       snapshots.addUsage(today(Date.now()), 412_000, 0.31)
       this.atlassian = new AtlassianContext(new FixtureAtlassianProvider(), snapshots, () => this.companyRules())
     } else {
@@ -703,6 +715,12 @@ export class AppController {
         const item = this.box.mark(id, { status: 'handed-off', jira: { key: r.key, url: r.url, at: new Date().toISOString() } })
         return { ...r, item }
       },
+      markRuleNotRelevant: async (prKey, rule, on) => this.advisor.markNotRelevant(prKey, rule, on),
+      listRuleSuggestions: (repoId) => this.advisor.list(repoId),
+      writeRuleSuggestion: (repoId, id) => this.advisor.write(repoId, id),
+      applyRuleSuggestion: (repoId, id, edited) => this.advisor.apply(repoId, id, edited),
+      dismissRuleSuggestion: (repoId, id, on) => this.advisor.dismiss(repoId, id, on),
+      ruleFromMemory: (memoryId, repoId) => this.advisor.fromMemory(memoryId, repoId),
 
       listMemories: async () => {
         const items = this.memory.all()

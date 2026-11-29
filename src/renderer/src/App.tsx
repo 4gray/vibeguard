@@ -3,6 +3,7 @@ import { useVibeEvents } from './lib/events'
 import { PrListScreen } from './screens/PrList'
 import { PrDetailScreen } from './screens/PrDetail'
 import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
+import { RuleSuggestionsScreen } from './screens/RuleSuggestions'
 import { AccountScreen } from './screens/Account'
 import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
@@ -44,6 +45,8 @@ function Screen() {
       )
     case 'settings':
       return <RepoSettingsScreen repoId={route.repoId} />
+    case 'rules':
+      return <RuleSuggestionsScreen key={`${route.repoId}|${route.id ?? ''}`} repoId={route.repoId} {...(route.id ? { id: route.id } : {})} />
     case 'add-repo':
       return <AddRepoScreen />
     case 'account':

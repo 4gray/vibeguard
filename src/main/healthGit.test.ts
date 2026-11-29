@@ -18,7 +18,7 @@ function repo(): string {
   git(['add', '.'])
   git(['commit', '-qm', 'one'], old)
   for (let i = 0; i < 3; i++) {
-    writeFileSync(join(dir, 'src/pay.ts'), `export const a = ${i}\n// TODO: remove the fallback\nexport const b = ${i}\n`)
+    writeFileSync(join(dir, 'src/pay.ts'), `export const a = ${i}\n// TODO: remove the fallback\nexport const TODO_COUNT = ${i}\n`)
     writeFileSync(join(dir, 'src/conf.ts'), `const key = "AKIA${'ABCDEFGHIJKLMNOP'}"\nconst ok = process.env.KEY\n`)
     writeFileSync(join(dir, '.env'), `A=${i}\n`)
     writeFileSync(join(dir, '.env.example'), 'A=\n')

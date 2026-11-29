@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
-import type { ContextLink, Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
+import type { ContextLink, Gate, Readiness, RecentPr, RiskFactor, RuleResult } from '@shared/types'
 import { t } from '../i18n'
-import { api, codeText, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
+import { api, codeText, errorText, keys, useAccount, useAssess, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
 import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
@@ -13,6 +13,7 @@ import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
 import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
+import { RecentSection } from '../components/RecentSection'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 
@@ -34,6 +35,13 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const inView = useFileInView(paths, prFileAnchor, '.prbody.scrolling')
   const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId) : []), [d])
   const tree = tab === 'files' && !!files?.length
+  const recent = useRecent().data
+  const qc = useQueryClient()
+  const opened = d?.pr.key
+  // main records the view when it serves the PR; the rail list follows
+  useEffect(() => {
+    if (opened) void qc.invalidateQueries({ queryKey: keys.recent })
+  }, [opened, qc])
 
   // ⌘↑ back to the summary from anywhere in the diff
   useEffect(() => {
@@ -75,7 +83,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
           {d && <RailMeter d={d} />}
         </nav>
       ) : (
-        <DetailRail current={prKey} list={list.data} detail={d} />
+        <DetailRail current={prKey} list={list.data} detail={d} recent={recent} />
       )}
       <main className={`main prmain chat-${layout.mode}`} style={{ '--chat-w': `${layout.width}px` } as CSSProperties}>
         {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
@@ -604,6 +612,78 @@ function FactsColumn({ d }: { d: PrDetail }) {
   )
 }
 
+/** Descriptions taller than this start folded. */
+const DESCRIPTION_FOLD = 520
+const SUMMARY_MIN_CHARS = 280
+
+/**
+ * The author's description from Bitbucket, and a short agent summary of it that is saved by
+ * description: made once on request, shown again for free, marked when the text changed since.
+ */
+function Description({ d }: { d: PrDetail }) {
+  const text = d.pr.description.trim()
+  const s = d.descriptionSummary
+  const summarize = useSummarize(d.row.key)
+  const long = text.length > DESCRIPTION_FOLD
+  // with a summary on top the full text can wait behind "show all"
+  const [open, setOpen] = useState(false)
+  const folded = long && !open
+  const offer = text.length >= SUMMARY_MIN_CHARS && d.agentAvailable
+  const model = d.settings.chatModel
+  return (
+    <div className="block desc">
+      <h3>
+        {t.detail.description}
+        <small>{t.detail.descriptionBy(d.pr.author.displayName)}</small>
+      </h3>
+      {!text && <p className="placeholder">{t.detail.descriptionEmpty}</p>}
+      {s && (
+        <div className="dsum">
+          <Markdown text={s.text} />
+          <div className="by">
+            {t.detail.summaryBy(s.model)} · {ago(s.createdOn)}
+            {s.stale && <span className="warn"> · {t.detail.summaryStale}</span>}
+            {offer && (
+              <>
+                {' · '}
+                <button type="button" className="linkish" disabled={summarize.isPending} onClick={() => summarize.mutate(!s.stale)}>
+                  {summarize.isPending ? t.detail.summarizing : t.detail.summaryUpdate}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {text && (
+        <div className={`dtext${s ? ' after' : ''}${folded ? ' folded' : ''}`}>
+          <Markdown text={text} />
+        </div>
+      )}
+      {(long || (!s && offer) || summarize.error) && (
+        <div className="dacts">
+          {long && (
+            <button type="button" className="linkish" onClick={() => setOpen(!open)}>
+              {open ? t.detail.showLess : t.detail.showAll}
+            </button>
+          )}
+          {!s && offer && (
+            <button
+              type="button"
+              className="linkish"
+              disabled={summarize.isPending}
+              title={t.detail.summarizeHint(model)}
+              onClick={() => summarize.mutate(false)}
+            >
+              {summarize.isPending ? t.detail.summarizing : t.detail.summarize}
+            </button>
+          )}
+          {summarize.error && <span className="bad">{errorText(summarize.error)}</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const VERDICT_ORDER: Record<RuleResult['verdict'], number> = { fail: 0, warn: 1, pass: 2 }
 
 function RulesColumn({ d }: { d: PrDetail }) {
@@ -612,6 +692,7 @@ function RulesColumn({ d }: { d: PrDetail }) {
   if (!a) {
     return (
       <div className="col">
+        <Description d={d} />
         <div className="block">
           <h3>{t.detail.rules}</h3>
           <p className="placeholder">{t.detail.noAssessmentRules}</p>
@@ -627,6 +708,7 @@ function RulesColumn({ d }: { d: PrDetail }) {
   const hidden = rules.length - visible.length
   return (
     <div className="col">
+      <Description d={d} />
       <div className="block">
         <h3>
           {t.detail.rules}
@@ -965,7 +1047,17 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
 
 // ---------- rail ----------
 
-function DetailRail({ current, list, detail }: { current: string; list: PrListResult | undefined; detail: PrDetail | undefined }) {
+function DetailRail({
+  current,
+  list,
+  detail,
+  recent
+}: {
+  current: string
+  list: PrListResult | undefined
+  detail: PrDetail | undefined
+  recent: RecentPr[] | undefined
+}) {
   const jira = detail?.jira
   const epicKey = detail?.assessment?.epic?.key ?? jira?.epic?.key
   // before an assessment the ticket alone still gives the PR its context
@@ -991,6 +1083,7 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
             </RailItem>
           )
         })}
+        <RecentSection recent={recent} current={current} skip={list?.mineOpen.map((p) => p.key) ?? []} />
         {!!context.length && <h6>{t.rail.prContext}</h6>}
         {context.map((c) => (
           <RailItem

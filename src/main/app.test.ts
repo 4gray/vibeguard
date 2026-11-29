@@ -32,7 +32,8 @@ function controller(sdk = new MockCursorSdk()) {
     cursorSdk: async () => sdk,
     worktreeBase: mkdtempSync(join(tmpdir(), 'vg-wt-')),
     gitFetch: false,
-    emit: (e) => void events.push(e)
+    emit: (e) => void events.push(e),
+    lateCostDelaysMs: [40, 40]
   })
   return { api: c.api(), store, sdk, events, opened, controller: c }
 }
@@ -125,6 +126,37 @@ describe('demo mode end to end', () => {
     const chat = await api.sendChat('acme/payments-api#413', 'What should I fix first?', 'composer-2.5')
     expect(chat).toHaveLength(5)
     expect(chat[4]).toMatchObject({ role: 'agent', model: 'composer-2.5' })
+  })
+
+  it('summarises the description once and keeps the summary until the description changes', async () => {
+    const { api } = controller()
+    const key = 'acme/payments-api#413'
+    expect((await api.getPr(key)).descriptionSummary).toBeNull()
+    const s = await api.summarizeDescription(key)
+    expect(s.text).toContain('Idempotency-Key')
+    expect(s.model).toBe((await api.getPr(key)).settings.chatModel)
+    const again = await api.summarizeDescription(key)
+    expect(again.createdOn).toBe(s.createdOn)
+    expect((await api.getPr(key)).descriptionSummary).toMatchObject({ text: s.text, stale: false })
+    // another language is another summary
+    await api.setLanguage('ru')
+    expect((await api.getPr(key)).descriptionSummary?.stale).toBe(true)
+    expect((await api.summarizeDescription(key)).text).toContain('Повторный запрос')
+    await expect(api.summarizeDescription('acme/payments-api#412')).resolves.toMatchObject({ text: expect.stringContaining('PAY-1201') })
+  })
+
+  it('remembers recently viewed PRs, newest first, without duplicates', async () => {
+    const { api } = controller()
+    expect(await api.recentPrs()).toEqual([])
+    await api.getPr('acme/payments-api#413')
+    await api.getPr('acme/web-checkout#866')
+    await api.getPr('acme/payments-api#413')
+    const recent = await api.recentPrs()
+    expect(recent.map((r) => r.id)).toEqual([413, 866])
+    expect(recent[0]).toMatchObject({ repo: 'payments-api', title: 'Refund service and idempotency', state: 'OPEN' })
+    // demo and real mode keep their own lists
+    await api.setDemoMode(false)
+    expect(await api.recentPrs()).toEqual([])
   })
 })
 
@@ -323,6 +355,68 @@ describe('Cursor agent (mock SDK)', () => {
     expect(r.errors).toEqual(['acme/payments-api#414: budget-exceeded'])
   })
 
+  it('streams the steps of an assessment, also in demo mode', async () => {
+    const { api, events } = controller()
+    await api.assess(['acme/payments-api#414'], { force: true })
+    const steps = events.flatMap((e) => (e.type === 'assess-progress' && e.prKey === 'acme/payments-api#414' ? [e.step] : []))
+    expect(steps[0]).toEqual({ kind: 'phase', phase: 'workspace' })
+    expect(steps.some((s) => s.kind === 'tool')).toBe(true)
+    expect(steps.at(-1)).toEqual({ kind: 'end', outcome: 'done' })
+    // a notice for the inbox and the system notification
+    const finished = events.find((e) => e.type === 'assess-finished')
+    expect(finished).toMatchObject({ notice: { prKey: 'acme/payments-api#414', id: 414, outcome: 'done', seen: false } })
+    expect((await api.recentAssessments()).map((n) => n.prKey)).toEqual(['acme/payments-api#414'])
+    expect((await api.markAssessmentsSeen('acme/payments-api#414'))[0]?.seen).toBe(true)
+  })
+
+  it('runs assessments of different PRs at the same time', async () => {
+    const { api, sdk } = controller(new MockCursorSdk({ latencyMs: 30 }))
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    for (const r of await api.getRepos()) await api.saveRepo({ ...r, evalTrigger: 'manual' })
+    const keys = ['acme/payments-api#414', 'acme/web-checkout#871']
+    const runs = keys.map((k) => api.assess([k], { force: true }))
+    while ((await api.assessing()).length < 2) await new Promise((r) => setTimeout(r, 2))
+    expect((await api.assessing()).sort()).toEqual(keys)
+    const res = await Promise.all(runs)
+    expect(res.flatMap((r) => r.assessed).sort()).toEqual(keys)
+    expect(sdk.calls.filter((c) => c.kind === 'create')).toHaveLength(2)
+  })
+
+  it('stops a running assessment and saves nothing for it', async () => {
+    const { api, events } = controller(new MockCursorSdk({ latencyMs: 60 }))
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    for (const r of await api.getRepos()) await api.saveRepo({ ...r, evalTrigger: 'manual' })
+    const key = 'acme/payments-api#414'
+    const before = (await api.getPr(key)).assessment
+    const run = api.assess([key], { force: true })
+    while (!(await api.assessing()).includes(key)) await new Promise((r) => setTimeout(r, 2))
+    expect(await api.cancelAssess(key)).toBe(true)
+    expect((await run).errors).toEqual([`${key}: assess-cancelled`])
+    expect((await api.getPr(key)).assessment).toEqual(before)
+    expect(await api.assessing()).toEqual([])
+    const last = events.filter((e) => e.type === 'assess-progress').at(-1)
+    expect(last).toMatchObject({ step: { kind: 'end', outcome: 'cancelled' } })
+  })
+
+  it('puts a cost Cursor reports late on the assessment and the day', async () => {
+    const { api } = controller(new MockCursorSdk({ script: { cost: 'late' } }))
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    for (const r of await api.getRepos()) await api.saveRepo({ ...r, evalTrigger: 'manual' })
+    const key = 'acme/payments-api#414'
+    await api.assess([key], { force: true })
+    expect((await api.getPr(key)).assessment).toMatchObject({ costUsd: 0, costReported: false })
+    const spent = (await api.getUsageHistory(1))[0]?.usd ?? 0
+    await new Promise((r) => setTimeout(r, 90))
+    const a = (await api.getPr(key)).assessment
+    expect(a?.costReported).toBe(true)
+    expect(a?.costUsd).toBeGreaterThan(0)
+    const [today] = await api.getUsageHistory(1)
+    expect((today?.usd ?? 0) - spent).toBeCloseTo(a?.costUsd ?? 0, 3)
+  })
+
   it('streams chat replies and opens the PR folder in Cursor', async () => {
     const { api, events, opened } = controller()
     await api.saveCursorKey('team-key')
@@ -331,7 +425,13 @@ describe('Cursor agent (mock SDK)', () => {
     const last = chat.at(-1)!
     expect(last).toMatchObject({ role: 'agent', model: 'grok-4.20' })
     const streamed = events.filter((e) => e.type === 'chat-delta').map((e) => (e.type === 'chat-delta' ? e.text : '')).join('')
-    expect(streamed.trim()).toBe(last.text)
+    // the Next block streams too, then becomes structured lines under the answer
+    expect(streamed).toContain(last.text)
+    expect(last.text).not.toContain('```next')
+    expect(last.next).toEqual([
+      { kind: 'question', text: 'Mock: what else should I check?' },
+      { kind: 'task', text: 'Mock: add a regression test', category: 'tests', priority: 2 }
+    ])
     const { path } = await api.openInCursor('acme/payments-api#413')
     expect(opened).toEqual([path])
     expect(path).toContain('payments-api')
@@ -360,6 +460,23 @@ describe('Cursor agent (mock SDK)', () => {
     await api.sendChat('acme/payments-api#413', 'Why?', 'grok-4.20', { path: 'a.ts', side: 'new', from: 3, to: 3, snippet: '+x' })
     const last = sdk.calls.filter((x) => x.kind === 'send').at(-1)
     expect(last?.message).toContain('About `a.ts` line 3 of the PR diff:\n```diff\n+x\n```\n\nWhy?')
+  })
+
+  it('summarises a description with the chat model in one throwaway run and bills it', async () => {
+    const { api, sdk } = controller()
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    const before = (await api.getUsageHistory(1))[0]!.tokens
+    const s = await api.summarizeDescription('acme/payments-api#413')
+    const send = sdk.calls.filter((x) => x.kind === 'send').at(-1)
+    expect(send?.message).toMatch(/^Summarise a pull request description/)
+    expect(send?.message).toContain('Idempotency-Key')
+    expect(sdk.calls.at(-1)?.kind).toBe('close')
+    expect(s.text.length).toBeGreaterThan(0)
+    expect((await api.getUsageHistory(1))[0]!.tokens).toBeGreaterThan(before)
+    const sends = sdk.calls.filter((x) => x.kind === 'send').length
+    await api.summarizeDescription('acme/payments-api#413')
+    expect(sdk.calls.filter((x) => x.kind === 'send').length).toBe(sends)
   })
 
   it('answers in the UI language, English by default', async () => {
@@ -463,5 +580,156 @@ describe('Jira and Confluence', () => {
     const cleared = await api.clearConnection('atlassian')
     expect(cleared.connections.atlassian.configured).toBe(false)
     expect(await api.testAtlassian()).toEqual({ ok: false, error: 'not-configured' })
+  })
+})
+
+describe('follow-ups and the Inbox (demo)', () => {
+  const key = 'acme/payments-api#413'
+
+  it('collects agent findings, deferred review comments and non-blocking Bugbot notes', async () => {
+    const { api } = controller()
+    const before = await api.listFollowUps()
+    // canned assessments seed the agent's findings
+    expect(before.items.map((f) => [f.prId, f.priority, f.origin.kind])).toEqual([
+      [866, 0, 'assessment'],
+      [413, 1, 'assessment'],
+      [866, 2, 'assessment'],
+      [413, 3, 'assessment']
+    ])
+    expect(before.urgent).toBe(1)
+    // opening the PR reads its comments: Anna's "in a follow-up" and the low Bugbot note
+    const d = await api.getPr(key)
+    expect(d.followUps.map((f) => [f.origin.kind, f.priority, f.category])).toEqual([
+      ['assessment', 1, 'bugfix'],
+      ['comment', 2, 'tests'],
+      // same priority: newest first
+      ['bugbot', 3, 'bugfix'],
+      ['assessment', 3, 'refactor']
+    ])
+    expect(d.followUps.find((f) => f.origin.kind === 'comment')).toMatchObject({ origin: { author: 'Anna K.' }, where: [{ path: 'src/refunds/refund.controller.ts', line: 22 }] })
+    // reading the PR again adds nothing new
+    await api.getPr(key)
+    expect((await api.listFollowUps()).items).toHaveLength(6)
+    expect((await api.listFollowUps()).openPrs).toContain(key)
+  })
+
+  it('never brings back a dismissed item and re-opens one saved again', async () => {
+    const { api } = controller()
+    await api.getPr(key)
+    const bugbot = (await api.listFollowUps()).items.find((f) => f.origin.kind === 'bugbot')!
+    expect((await api.updateFollowUp(bugbot.id, { status: 'dismissed', dismissReason: 'generated code' })).dismissReason).toBe('generated code')
+    await api.getPr(key)
+    expect((await api.listFollowUps()).items.filter((f) => f.origin.kind === 'bugbot')).toHaveLength(1)
+    const again = await api.addFollowUp({ repoId: bugbot.repoId, prKey: key, title: bugbot.title, category: bugbot.category, priority: 3, where: bugbot.where ?? [] })
+    expect(again).toMatchObject({ id: bugbot.id, status: 'queued' })
+    expect(again.dismissReason).toBeUndefined()
+  })
+
+  it('snoozes until a date or a merge, and needs one of them', async () => {
+    const { api } = controller()
+    const f = (await api.listFollowUps()).items[0]!
+    await expect(api.updateFollowUp(f.id, { status: 'later' })).rejects.toThrow('followup-later-needs-time')
+    const later = await api.updateFollowUp(f.id, { status: 'later', later: { until: '2000-01-01T00:00:00Z' } })
+    expect(later.status).toBe('later')
+    // the date has passed: listing wakes it up
+    expect((await api.listFollowUps()).items.find((x) => x.id === f.id)?.status).toBe('new')
+  })
+
+  it('saves a Next line from the chat, straight to Queued', async () => {
+    const { api } = controller()
+    const d = await api.getPr(key)
+    const msg = d.chat.find((m) => m.next?.length)!
+    const task = msg.next!.find((n) => n.kind === 'task')!
+    const f = await api.addFollowUp({
+      repoId: d.row.repoId,
+      prKey: key,
+      title: task.text,
+      category: task.category!,
+      priority: task.priority!,
+      origin: { kind: 'chat', messageId: msg.id }
+    })
+    expect(f).toMatchObject({ status: 'queued', prId: 413, origin: { kind: 'chat', messageId: msg.id } })
+    expect((await api.getPr(key)).followUps.map((x) => x.id)).toContain(f.id)
+    await expect(api.addFollowUp({ repoId: d.row.repoId, title: '  ', category: 'docs', priority: 2 })).rejects.toThrow('followup-empty')
+  })
+
+  it('does it now as a change, and applying the change marks it done', async () => {
+    const { api } = controller()
+    const f = (await api.listFollowUps()).items.find((x) => x.prId === 413 && x.priority === 1)!
+    const r = await api.startFollowUp(f.id)
+    expect(r.prKey).toBe(key)
+    expect(r.changeId).not.toBeNull()
+    const change = await api.getChange(key, r.changeId!)
+    expect(change.request).toContain('Refund webhook retries have no backoff')
+    expect(change.request).toContain('Done when:')
+    expect((await api.listFollowUps()).items.find((x) => x.id === f.id)).toMatchObject({ status: 'queued', changeId: r.changeId })
+    // a revision moves the link to the newest change
+    const rev = (await api.proposeChange(key, 'Also log it', 'composer-2.5', r.changeId!)).change!
+    expect((await api.listFollowUps()).items.find((x) => x.id === f.id)?.changeId).toBe(rev.id)
+    await api.applyChange(key, rev.id, [])
+    expect((await api.listFollowUps()).items.find((x) => x.id === f.id)?.status).toBe('done')
+  })
+
+  it('refuses Do now without an open PR', async () => {
+    const { api } = controller()
+    const f = await api.addFollowUp({ repoId: 'acme/payments-api', title: 'Update the README', category: 'docs', priority: 3 })
+    await expect(api.startFollowUp(f.id)).rejects.toThrow('followup-no-pr')
+  })
+
+  it('writes a handoff with the rules for its files, saves it through a dialog in demo, and opens Cursor', async () => {
+    const saved: [string, string, string | undefined][] = []
+    const clip: string[] = []
+    const store = new MemoryStore()
+    const opened: string[] = []
+    const c = new AppController({
+      store,
+      vault: new SecretVault(store, cipher),
+      platform: {
+        pickFolder: async () => null,
+        saveFile: async (p, content, kind) => {
+          saved.push([p, content, kind])
+          return `/tmp/${p}`
+        },
+        openExternal: async () => {},
+        openInCursor: async (p) => void opened.push(p),
+        writeClipboard: (s) => void clip.push(s)
+      },
+      fixturesDir: join(__dirname, '../../fixtures/sample-repos'),
+      worktreeBase: mkdtempSync(join(tmpdir(), 'vg-wt-')),
+      gitFetch: false
+    })
+    const api = c.api()
+    const f = (await api.listFollowUps()).items.find((x) => x.prId === 413 && x.priority === 1)!
+    const h = await api.followUpHandoff(f.id)
+    // demo fixtures are never written to: no target, a dialog asks
+    expect(h.target).toBeNull()
+    expect(h.markdown).toContain('# Refund webhook retries have no backoff')
+    expect(h.markdown).toContain('base `refunds/2-service` (#413')
+    expect(h.markdown).toContain('- `src/refunds/refund.webhook.ts:31-58`')
+    expect(h.markdown).toContain('## Done when\n- Retries use exponential backoff with jitter')
+    const r = await api.saveFollowUpHandoff(f.id)
+    expect(r?.path).toBe('/tmp/refund-webhook-retries-have-no-backoff.md')
+    expect(saved[0]?.[2]).toBe('markdown')
+    expect((await api.listFollowUps()).items.find((x) => x.id === f.id)).toMatchObject({ status: 'handed-off', handoff: { savedTo: r?.path } })
+
+    const o = await api.openFollowUpInCursor(f.id)
+    expect(o.copied).toBe(true)
+    expect(opened).toEqual([o.path])
+    expect(clip[0]).toContain('# Refund webhook retries have no backoff')
+  })
+})
+
+describe('follow-ups from the real agent path', () => {
+  it('stores the follow-ups an assessment returns, once', async () => {
+    const { api } = controller()
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    await api.assess(['acme/payments-api#414'], { force: true })
+    const mine = (await api.listFollowUps()).items.filter((f) => f.prId === 414)
+    expect(mine.map((f) => [f.title, f.category, f.origin.kind])).toEqual([['Mock: cover the new error path with a test', 'tests', 'assessment']])
+    await api.assess(['acme/payments-api#414'], { force: true })
+    expect((await api.listFollowUps()).items.filter((f) => f.prId === 414)).toHaveLength(1)
+    const prompt = (await api.getPr('acme/payments-api#414')).assessment
+    expect(prompt?.followUps?.[0]?.where).toEqual([{ path: 'src/refunds/refund.service.ts', line: 40 }])
   })
 })

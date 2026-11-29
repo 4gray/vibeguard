@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { MemoryStore } from './store/memory'
 import { SqliteStore } from './store/sqlite'
 import type { Store } from './store/types'
 import { SecretVault } from './secrets'
+import { noticeText } from './notify'
 import { normalizeAppearance, palette, type Appearance } from '@shared/themes'
 
 async function openStore(): Promise<Store> {
@@ -88,7 +89,7 @@ function loadRenderer(win: BrowserWindow, hash = ''): Promise<void> {
 /** Dev helper: VG_SCREENSHOTS=<dir> captures the main screens and quits; VG_APPEARANCE=slate:dark picks the theme. */
 async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true })
-  // VG_SHOTS=2,9 captures only the shots whose names start with those prefixes
+  // VG_SHOTS=2,l1 captures only the shots whose names start with those prefixes
   const detail = '/pr/' + encodeURIComponent('acme/payments-api#413')
   // [file, route, script to run before the capture]
   const shots: [string, string, string?][] = [
@@ -97,15 +98,16 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['3-repo-settings', '/settings/' + encodeURIComponent('acme/payments-api')],
     ['4-connections', '/account'],
     ['7-appearance', '/appearance'],
+    ['9-inbox', '/inbox/new'],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
-    ['9-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
+    ['l1-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
     [
-      '10-step-log-search',
+      'l2-step-log-search',
       `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`,
       `const i = document.querySelector('.logbar input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'refund'); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus()`
     ],
     [
-      '12-step-log-ask',
+      'l4-step-log-ask',
       `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`,
       `document.querySelector('.la-start .btn')?.click();
        setTimeout(() => {
@@ -126,9 +128,9 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
        }, 150)`
     ],
     [
-      '11-step-log-running',
+      'l3-step-log-running',
       '/pr/' + encodeURIComponent('acme/payments-api#414') + `/log/${encodeURIComponent('{pipe-1876}')}/${encodeURIComponent('{step-lint-and-typecheck}')}`
-    ]
+    ],
   ]
   const only = process.env.VG_SHOTS?.split(',').map((x) => x.trim() + '-')
   for (const [name, hash, script] of shots) {
@@ -137,7 +139,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 1500))
     if (script) {
       await win.webContents.executeJavaScript(script)
-      await new Promise((r) => setTimeout(r, name.startsWith('12-') ? 3000 : 800))
+      await new Promise((r) => setTimeout(r, name.startsWith('l4-') ? 3000 : 800))
     }
     const img = await win.webContents.capturePage()
     await writeFile(join(dir, `${name}.png`), img.toPNG())
@@ -153,14 +155,16 @@ app.whenReady().then(async () => {
       const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
       return r.canceled ? null : (r.filePaths[0] ?? null)
     },
-    saveFile: async (defaultPath, content) => {
-      const r = await dialog.showSaveDialog({ defaultPath, filters: [{ name: 'YAML', extensions: ['yaml', 'yml'] }] })
+    saveFile: async (defaultPath, content, kind = 'yaml') => {
+      const filters = kind === 'markdown' ? [{ name: 'Markdown', extensions: ['md'] }] : [{ name: 'YAML', extensions: ['yaml', 'yml'] }]
+      const r = await dialog.showSaveDialog({ defaultPath, filters })
       if (r.canceled || !r.filePath) return null
       await writeFile(r.filePath, content, 'utf8')
       return r.filePath
     },
     openExternal: (url) => shell.openExternal(url),
     openInCursor: (path) => openInCursor(path),
+    writeClipboard: (text) => clipboard.writeText(text),
     applyAppearance
   }
   const controller = new AppController({
@@ -173,8 +177,23 @@ app.whenReady().then(async () => {
     agentDelayMs: 600,
     emit: (e) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC_EVENT, e)
+      if (e.type === 'assess-finished') systemNotice(e.notice)
     }
   })
+  /** In the background, a finished assessment also shows as a system notification; a click opens the PR. */
+  const systemNotice = (n: Parameters<typeof noticeText>[0]): void => {
+    if (BrowserWindow.getFocusedWindow() || !Notification.isSupported()) return
+    const note = new Notification({ ...noticeText(n, controller.language), silent: n.outcome === 'done' })
+    note.on('click', () => {
+      const w = BrowserWindow.getAllWindows()[0]
+      if (!w) return
+      if (w.isMinimized()) w.restore()
+      w.show()
+      w.focus()
+      w.webContents.send(IPC_EVENT, { type: 'open-pr', prKey: n.prKey })
+    })
+    note.show()
+  }
   const api = controller.api()
   for (const name of API_METHODS) {
     ipcMain.handle(IPC_PREFIX + name, (_e, ...args: unknown[]) =>

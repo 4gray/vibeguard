@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { PrFilter, PrListResult, PrRow, PrSort } from '@shared/ipc'
 import type { PrState, RepoSettings, Severity } from '@shared/types'
 import { t } from '../i18n'
-import { codeText, errorText, useAssess, usePrList, useRepos } from '../lib/api'
+import { codeText, errorText, useAssess, usePrList, useRecent, useRepos } from '../lib/api'
 import { useLive } from '../lib/events'
 import { go, sameFilter } from '../lib/route'
 import { clock, relative, thousands, usd } from '../lib/format'
 import { TitleBar } from '../components/TitleBar'
 import { GateTicks, Icon, RailItem, readinessText } from '../components/ui'
+import { RecentSection } from '../components/RecentSection'
+import { InboxItem } from '../components/InboxItem'
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
 
@@ -229,7 +231,18 @@ function OpenCells({ row }: { row: PrRow }) {
       <td>
         <span className="ready">
           <GateTicks readiness={row.readiness} />
-          <span className={r.cls}>{r.text}</span>
+          <span>
+            <span className={r.cls}>{r.text}</span>
+            {/* which gates block, so the ticks need no legend */}
+            {row.readiness.summary.kind === 'blockers' && (
+              <span className="ready-why">
+                {row.readiness.gates
+                  .filter((g) => g.state === 'fail')
+                  .map((g) => t.gates.names[g.id])
+                  .join(' · ')}
+              </span>
+            )}
+          </span>
         </span>
       </td>
       <td className={risk === 'low' ? 'quiet' : risk === 'medium' ? 'warn' : 'bad'}>{t.risk.level[risk]}</td>
@@ -279,14 +292,17 @@ export function BugbotCounts({ counts }: { counts: Partial<Record<Severity, numb
   )
 }
 
-function ListRail({ filter, data }: { filter: PrFilter; data: PrListResult | undefined }) {
+/** The list's rail; the Inbox screen shows it too, with no filter selected. */
+export function ListRail({ filter, data }: { filter: PrFilter | null; data: PrListResult | undefined }) {
   const rail = data?.rail
   const to = (f: PrFilter) => () => go({ screen: 'list', filter: f })
-  const on = (f: PrFilter) => sameFilter(f, filter)
+  const on = (f: PrFilter) => !!filter && sameFilter(f, filter)
+  const recent = useRecent().data
   return (
     <nav className="rail">
       <div className="scroll">
         <h6>{t.rail.work}</h6>
+        <InboxItem on={!filter} />
         <RailItem on={on({ kind: 'mine' })} onClick={to({ kind: 'mine' })} count={rail?.mine}>
           {t.rail.mine}
         </RailItem>
@@ -296,6 +312,7 @@ function ListRail({ filter, data }: { filter: PrFilter; data: PrListResult | und
         <RailItem on={on({ kind: 'blocking' })} onClick={to({ kind: 'blocking' })} count={rail?.blocking} countFail={!!rail?.blocking}>
           {t.rail.blocking}
         </RailItem>
+        <RecentSection recent={recent} />
         {!!rail?.repos.length && <h6>{t.rail.repos}</h6>}
         {rail?.repos.map((r) => (
           <RailItem key={r.id} on={on({ kind: 'repo', repoId: r.id })} onClick={to({ kind: 'repo', repoId: r.id })} count={r.count}>

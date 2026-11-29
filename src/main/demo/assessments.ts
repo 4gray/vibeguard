@@ -51,6 +51,23 @@ export const CANNED_ASSESSMENTS: Record<string, Canned> = {
       { label: 'Payments guidelines', kind: 'doc' }
     ],
     epic: { key: 'PAY-1200', title: 'Refunds v2', done: 4, total: 7 },
+    followUps: [
+      {
+        title: 'Refund webhook retries have no backoff',
+        body: 'On a 5xx from the PSP the webhook handler retries immediately, up to five times. During an outage that is five calls in a second, and the same refund can be logged as failed twice.',
+        category: 'bugfix',
+        priority: 1,
+        where: [{ path: 'src/refunds/refund.webhook.ts', line: 31, endLine: 58 }],
+        done: ['Retries use exponential backoff with jitter', 'A test covers two 503 responses followed by a 200']
+      },
+      {
+        title: 'RefundAmount duplicates the rounding in Money',
+        body: '`RefundAmount.round()` repeats `Money.round()` with a different tie rule. One of them will drift.',
+        category: 'refactor',
+        priority: 3,
+        where: [{ path: 'src/refunds/refund.model.ts', line: 12 }]
+      }
+    ],
     tokens: 41_000,
     costUsd: 0.03
   },
@@ -110,6 +127,23 @@ export const CANNED_ASSESSMENTS: Record<string, Canned> = {
       { label: 'Epic WEB-880', meta: '2 of 5', kind: 'epic' }
     ],
     epic: { key: 'WEB-880', title: 'Checkout A/B', done: 2, total: 5 },
+    followUps: [
+      {
+        title: 'Orders over 10 000 skip the fraud check on the summary step',
+        body: '`OrderSummary` calls `submitOrder` directly when the amount comes back formatted with a thousands separator: `Number("10 000")` is `NaN`, and `NaN > limit` is false.',
+        category: 'bugfix',
+        priority: 0,
+        where: [{ path: 'src/checkout/OrderSummary.tsx', line: 58 }],
+        done: ['Amounts are compared in minor units, never parsed back from display strings', 'A test covers 10 000.00 in EUR and JPY']
+      },
+      {
+        title: 'Summary re-renders on every keystroke in the coupon field',
+        body: 'The coupon input lifts its state into `OrderSummary`, so the whole price table re-renders while typing.',
+        category: 'optimization',
+        priority: 2,
+        where: [{ path: 'src/checkout/OrderSummary.tsx', line: 22 }]
+      }
+    ],
     tokens: 22_000,
     costUsd: 0.02
   },
@@ -157,7 +191,12 @@ export function demoChat(prRef: string, now = Date.now()): ChatMessage[] {
       model: 'composer-2.5',
       createdOn: t(11),
       text: 'Claim the idempotency key in a keys table inside the refund transaction, as ADR-017 says, instead of `redis.lock` in `refund.service.ts`. That fixes the failing test and the Bugbot finding. While there, `RefundFailed` should extend `DomainError` for the warning.',
-      offers: ['Draft a reply to Bugbot']
+      offers: ['Draft a reply to Bugbot'],
+      next: [
+        { kind: 'question', text: 'Is the keys table cleaned up anywhere?' },
+        { kind: 'task', text: 'Expire idempotency keys after 24 hours', category: 'bugfix', priority: 2 },
+        { kind: 'task', text: 'Drop the unused RefundLock type', category: 'style', priority: 3 }
+      ]
     }
   ]
 }

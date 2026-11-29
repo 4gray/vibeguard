@@ -2,6 +2,7 @@ import type {
   CursorSdk,
   SdkAgent,
   SdkAgentOptions,
+  SdkAgentUsage,
   SdkLoginOptions,
   SdkLoginResult,
   SdkModel,
@@ -28,6 +29,12 @@ export interface MockScript {
   models?: string[]
   /** what an agent with the edit tool does to its folder; default: appends the request to MOCK_CHANGES.md */
   edit?: (cwd: string, message: string, turn: number) => Promise<void>
+  /**
+   * How cost shows up: 'now' (default) with getUsage right after the run, 'late' only from
+   * agentUsage() once `lateAfter` calls went by (like Cursor's billing lag), 'never'.
+   */
+  cost?: 'now' | 'late' | 'never'
+  lateAfter?: number
 }
 
 export interface MockCall {
@@ -44,6 +51,8 @@ export class MockCursorSdk implements CursorSdk {
   readonly kind = 'mock' as const
   readonly calls: MockCall[] = []
   private seq = 0
+  private usageById = new Map<string, { tokens: number; cents: number }>()
+  private lateCalls = 0
 
   constructor(private readonly opts: { latencyMs?: number; script?: MockScript } = {}) {}
 
@@ -70,6 +79,14 @@ export class MockCursorSdk implements CursorSdk {
     this.calls.push({ kind: 'models' })
     this.check(apiKey)
     return (this.opts.script?.models ?? MOCK_MODELS).map((id) => ({ id, displayName: id }))
+  }
+
+  async agentUsage(agentId: string, apiKey: string): Promise<SdkAgentUsage> {
+    this.check(apiKey)
+    const u = this.usageById.get(agentId) ?? { tokens: 0, cents: 0 }
+    const mode = this.opts.script?.cost ?? 'now'
+    const billed = mode === 'now' || (mode === 'late' && ++this.lateCalls > (this.opts.script?.lateAfter ?? 0))
+    return { usage: { totalTokens: u.tokens }, ...(billed ? { cost: { rawCostCents: u.cents, chargedCents: 0 } } : {}) }
   }
 
   async me(apiKey: string): Promise<SdkUser> {
@@ -111,8 +128,9 @@ export class MockCursorSdk implements CursorSdk {
 
   private agent(agentId: string, options: SdkAgentOptions): SdkAgent {
     let turn = 0
-    let tokens = 0
-    let cents = 0
+    const u = this.usageById.get(agentId) ?? { tokens: 0, cents: 0 }
+    this.usageById.set(agentId, u)
+    const costNow = (this.opts.script?.cost ?? 'now') === 'now'
     return {
       agentId,
       send: async (message, sendOpts) => {
@@ -127,32 +145,68 @@ export class MockCursorSdk implements CursorSdk {
           this.opts.script?.reply?.(message, { agentId, turn, options }) ??
           (edits ? `Mock Cursor: added the request to \`MOCK_CHANGES.md\` (turn ${turn}).` : defaultReply(message))
         const used = 3_000 + Math.round(message.length / 4)
-        tokens += used
-        cents += used / 10_000
-        return this.run(`${agentId}-run-${turn}`, text, used)
+        u.tokens += used
+        u.cents += used / 10_000
+        const steps = message.includes(RESPONSE_FORMAT_HEADING) ? assessSteps(message, options.local.cwd, used) : []
+        return this.run(`${agentId}-run-${turn}`, text, used, steps)
       },
       close: () => void this.calls.push({ kind: 'close', agentId }),
-      getUsage: async () => ({ usage: { totalTokens: tokens }, cost: { rawCostCents: cents, chargedCents: 0 } })
+      getUsage: async () => ({
+        usage: { totalTokens: u.tokens },
+        ...(costNow ? { cost: { rawCostCents: u.cents, chargedCents: 0 } } : {})
+      })
     }
   }
 
-  private run(id: string, text: string, used: number): SdkRun {
-    const done = this.wait()
+  private run(id: string, text: string, used: number, steps: SdkStreamMessage[] = []): SdkRun {
+    const ms = this.opts.latencyMs ?? 0
+    let cancelled = false
+    // with latency, the scripted steps spread over the run like a real agent's would
+    const pause = (): Promise<void> => (ms ? new Promise((r) => setTimeout(r, ms / 2)) : Promise.resolve())
+    const done = (async () => {
+      for (let n = 0; n < steps.length && !cancelled; n++) if (steps[n]?.type === 'tool_call') await pause()
+      if (!cancelled) await this.wait()
+    })()
     return {
       id,
       async *stream(): AsyncGenerator<SdkStreamMessage, void> {
+        for (const s of steps) {
+          if (cancelled) return
+          if (s.type === 'tool_call' && s.status === 'running') await pause()
+          yield s
+        }
         await done
+        if (cancelled) return
         for (const part of text.match(/[\s\S]{1,40}(\s|$)/g) ?? [text]) {
           yield { type: 'assistant', message: { content: [{ type: 'text', text: part }] } }
         }
       },
       wait: async (): Promise<SdkRunResult> => {
         await done
+        if (cancelled) return { status: 'cancelled' }
         return { status: 'finished', result: text, usage: { totalTokens: used } }
       },
-      cancel: async () => {}
+      cancel: async () => {
+        cancelled = true
+      }
     }
   }
+}
+
+/** What a real assessment run streams: some reasoning, a read per changed file, per-turn usage. */
+function assessSteps(message: string, cwd: string, used: number): SdkStreamMessage[] {
+  const files = [...message.matchAll(/^- (?:added|modified|removed|renamed) (\S+) \(/gm)].map((m) => m[1] as string).slice(0, 4)
+  const out: SdkStreamMessage[] = [
+    { type: 'thinking', text: 'Reading the diff against the rules. ' },
+    { type: 'thinking', text: `${files.length} changed files; checking the ones a rule is about.` }
+  ]
+  files.forEach((f, n) => {
+    out.push({ type: 'tool_call', call_id: `c${n}`, name: 'read', status: 'running', args: { path: `${cwd}/${f}` } })
+    out.push({ type: 'tool_call', call_id: `c${n}`, name: 'read', status: 'completed', args: { path: `${cwd}/${f}` } })
+    out.push({ type: 'usage', usage: { totalTokens: Math.round(used / (files.length + 1)), inputTokens: 900, outputTokens: 60, cacheReadTokens: 2_000, cacheWriteTokens: 0 } })
+  })
+  out.push({ type: 'thinking', text: ' No rule looks broken; writing the verdicts.' })
+  return out
 }
 
 async function mockEdit(cwd: string, message: string, turn: number): Promise<void> {
@@ -169,9 +223,22 @@ function defaultReply(message: string): string {
       summary: 'Mock Cursor: the repository rules hold and the diff shows no obvious risk.',
       rules: ids.map((id) => ({ id, verdict: 'pass' })),
       riskFactors: [],
-      acceptance: ac.map((id, i) => ({ id, met: i === 0, ...(i ? { note: 'mock: not found in the diff' } : {}) }))
+      acceptance: ac.map((id, i) => ({ id, met: i === 0, ...(i ? { note: 'mock: not found in the diff' } : {}) })),
+      followUps: [
+        {
+          title: 'Mock: cover the new error path with a test',
+          body: 'Mock Cursor: a follow-up the real agent would explain here.',
+          category: 'tests',
+          priority: 2,
+          where: ['src/refunds/refund.service.ts:40']
+        }
+      ]
     })
   }
   const asked = message.split('\n').filter(Boolean).pop() ?? ''
-  return `Mock Cursor standing in for the real agent. Your question "${asked.slice(0, 120)}" arrived; with a real Cursor key the selected model answers here.`
+  const next = [
+    { kind: 'question', text: 'Mock: what else should I check?' },
+    { kind: 'task', text: 'Mock: add a regression test', category: 'tests', priority: 2 }
+  ]
+  return `Mock Cursor standing in for the real agent. Your question "${asked.slice(0, 120)}" arrived; with a real Cursor key the selected model answers here.\n\n\`\`\`next\n${JSON.stringify(next)}\n\`\`\``
 }

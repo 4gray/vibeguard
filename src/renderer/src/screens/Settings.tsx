@@ -5,7 +5,7 @@ import { SEVERITIES } from '@shared/types'
 import { toHarnessYaml } from '@shared/domain/harness'
 import { projectFromPattern } from '@shared/domain/jiraDraft'
 import { t } from '../i18n'
-import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview, useRuleSuggestions } from '../lib/api'
+import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview, useRuleSuggestions, useLastSelfCheck } from '../lib/api'
 import { go } from '../lib/route'
 import { homeShort, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
@@ -16,6 +16,7 @@ import { RailItem, SelectField, Switch } from '../components/ui'
 export function SettingsRail({ current }: { current: string }) {
   const repos = useRepos().data ?? []
   const acc = useAccount().data
+  const checkFails = useLastSelfCheck().data?.results.filter((r) => r.status === 'fail').length ?? 0
   const configured = acc
     ? Number(acc.connections.bitbucket.configured) + Number(acc.connections.cursor.configured) + Number(acc.connections.atlassian.configured)
     : 0
@@ -42,6 +43,9 @@ export function SettingsRail({ current }: { current: string }) {
         </RailItem>
         <RailItem on={current === 'appearance'} onClick={() => go({ screen: 'appearance' })}>
           {t.rail.appearance}
+        </RailItem>
+        <RailItem on={current === 'self-check'} onClick={() => go({ screen: 'self-check' })} count={checkFails || undefined} countFail={checkFails > 0}>
+          {t.selfCheck.rail}
         </RailItem>
       </div>
       {acc && (

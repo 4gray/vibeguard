@@ -1083,3 +1083,35 @@ svg.ch .clickrow:hover text.pr { fill: var(--ink); }
 .dig .w { color: var(--ink-2); font-size: 12.5px; margin-top: 1px; }
 .dig .mono { font-size: 11.5px; margin-top: 2px; }
 .dig .acts { display: flex; gap: 6px; }
+
+/* ---------- self-check ---------- */
+.selfcheck .sc-demo { margin: 12px 0 0; max-width: 72ch; }
+.sc-actions { display: flex; gap: 10px; align-items: center; margin-top: 20px; max-width: 1040px; }
+.sc-actions .fill { flex: 1; }
+.sc-actions label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-2); }
+.sc-line { display: flex; gap: 16px; align-items: baseline; margin-top: 12px; font-size: 12.5px; min-height: 18px; flex-wrap: wrap; }
+.sc-line b { font-weight: 600; }
+.sc-line .waiting { color: var(--ink-2); }
+.sc-note { max-width: 72ch; }
+table.sc-table { width: 100%; max-width: 1040px; border-collapse: collapse; margin-top: 8px; }
+.sc-table th { font: 500 12px Geist; color: var(--ink-3); text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule-strong); }
+.sc-table td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.sc-table .r { text-align: right; padding-right: 0; white-space: nowrap; }
+.sc-rows { margin-top: 14px; }
+.sc-rows tr.grp td { padding: 18px 0 6px; font-size: 12.5px; font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
+.sc-rows tr.grp:first-child td { padding-top: 6px; }
+.sc-rows td.st { width: 92px; font-size: 12px; white-space: nowrap; }
+.sc-rows td.st.quiet { font-weight: 400; }
+.sc-rows td.what { width: 250px; font-weight: 500; }
+.sc-rows td.what .subj { display: block; font-weight: 400; color: var(--ink-3); margin-top: 1px; }
+.sc-rows td.found { color: var(--ink-2); }
+.sc-rows td.found .hint { color: var(--ink); margin-top: 3px; }
+.sc-rows td.ms { width: 64px; font-size: 12px; }
+.sc-rows tr.sc-fail td.found > div:first-child, .sc-rows tr.sc-warn td.found > div:first-child { color: var(--ink-2); }
+.sc-shapes { max-width: 1040px; }
+.sc-shapes .warn-text { color: var(--warn); }
+.sc-calls { margin-top: 22px; max-width: 1040px; }
+.sc-calls summary { cursor: default; color: var(--ink-2); font-size: 12.5px; }
+.sc-calls .mono { color: var(--ink-2); }
+.sc-counts { display: inline-flex; gap: 14px; }
+.sc-counts .okc { color: var(--ink); font-weight: 500; }

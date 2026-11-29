@@ -44,6 +44,9 @@ import { demoLearnRuns, demoMemories } from './demo/memories'
 import { demoRuleDecisions, demoRuleHistory } from './demo/rules'
 import { memoriesMarkdown } from '@shared/domain/memory'
 import type { LearnRun } from '@shared/ipc'
+import type { SelfCheckReport } from '@shared/types'
+import { SelfCheck, recordingFetch } from './selfCheck'
+import type { RecordedResponse } from '@shared/domain/shapes'
 
 /** Things only the Electron shell can do; injected so the controller stays testable. */
 export interface Platform {
@@ -57,6 +60,10 @@ export interface Platform {
   openInCursor(path: string): Promise<void>
   /** native theme and window background follow the chosen appearance */
   applyAppearance?(appearance: Appearance): void
+  /** app, electron, os and arch for the self-check report */
+  env?(): Record<string, string>
+  /** whether the Cursor app can be opened */
+  cursorApp?(): Promise<boolean>
 }
 
 export interface AppDeps {
@@ -95,7 +102,9 @@ const K = {
   company: 'company.rules',
   demoCompany: 'demo.company.rules',
   recent: 'recent.prs',
-  demoRecent: 'demo.recent.prs'
+  demoRecent: 'demo.recent.prs',
+  selfCheck: 'selfcheck.last',
+  demoSelfCheck: 'demo.selfcheck.last'
 }
 
 interface CursorMeta {
@@ -506,6 +515,49 @@ export class AppController {
     return (this.d.store.getJson<RecentPr[]>(this.recentKey()) ?? []).filter((r) => repos.has(r.repoId))
   }
 
+  private selfChecking: Promise<SelfCheckReport> | null = null
+
+  /** One run at a time; a second call joins the one in progress. */
+  private runSelfCheck(agentRun: boolean): Promise<SelfCheckReport> {
+    this.selfChecking ??= this.selfCheckOnce(agentRun).finally(() => {
+      this.selfChecking = null
+      this.d.emit?.({ type: 'self-check', done: true })
+    })
+    return this.selfChecking
+  }
+
+  private async selfCheckOnce(agentRun: boolean): Promise<SelfCheckReport> {
+    const records: RecordedResponse[] = []
+    let bitbucket = this.bitbucket
+    if (!this.demoMode) {
+      const email = this.d.store.getJson<string>(K.email)
+      const token = this.d.vault.get('bitbucket.token')
+      // a fresh client of its own, so the responses are recorded and no cache hides a call
+      if (email && token) bitbucket = new CloudBitbucketProvider({ email, token, fetch: recordingFetch(globalThis.fetch as never, records) })
+    }
+    const apiKey = this.d.vault.get('cursor.apiKey')
+    const useCursor = apiKey && (!this.demoMode || this.demoWithCursor)
+    const meta = this.cursorMeta()
+    const report = await new SelfCheck({
+      demo: this.demoMode,
+      repos: this.repos(),
+      bitbucket,
+      records,
+      worktrees: this.worktrees,
+      loadRules: loadRepoRules,
+      secureStorage: this.d.vault.available(),
+      cursor: useCursor ? { sdk: this.sdk, apiKey, ...(meta?.via ? { via: meta.via } : {}), ...(meta?.expiresAt ? { expiresAt: meta.expiresAt } : {}) } : null,
+      demoAgent: this.demoMode && !useCursor,
+      atlassian: this.atlassian.provider,
+      companySources: this.companyRules().sources,
+      env: this.d.platform.env?.() ?? { os: process.platform, arch: process.arch },
+      cursorApp: () => this.d.platform.cursorApp?.() ?? Promise.resolve(false),
+      emit: (result) => this.d.emit?.({ type: 'self-check', result })
+    }).run({ agentRun })
+    this.d.store.setJson(this.demoMode ? K.demoSelfCheck : K.selfCheck, report)
+    return report
+  }
+
   /** The object exposed over IPC. */
   api(): VibeApi {
     return {
@@ -671,6 +723,17 @@ export class AppController {
         } catch (e) {
           return { error: e instanceof Error ? e.message : String(e) }
         }
+      },
+      runSelfCheck: (opts) => this.runSelfCheck(!!opts?.agentRun),
+      lastSelfCheck: async () => this.d.store.getJson<SelfCheckReport>(this.demoMode ? K.demoSelfCheck : K.selfCheck) ?? null,
+      selfCheckRunning: async () => this.selfChecking !== null,
+      saveSelfCheckReport: async (markdown) => {
+        const path = await this.d.platform.saveFile('vibeguard-self-check.md', markdown, 'markdown')
+        return path ? { path } : null
+      },
+      copyText: async (text) => {
+        this.d.platform.writeClipboard?.(text)
+        return !!this.d.platform.writeClipboard
       },
       testBitbucket: async () => {
         const email = this.d.store.getJson<string>(K.email)

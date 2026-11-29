@@ -17,6 +17,7 @@ export type Route =
   | { screen: 'models' }
   | { screen: 'company-rules' }
   | { screen: 'appearance' }
+  | { screen: 'self-check' }
   | { screen: 'inbox'; status: FollowUpStatus; id?: string }
   | { screen: 'memory'; status: MemoryStatus; id?: string }
 
@@ -50,6 +51,8 @@ export function parseRoute(hash: string): Route {
       return { screen: 'company-rules' }
     case 'appearance':
       return { screen: 'appearance' }
+    case 'self-check':
+      return { screen: 'self-check' }
     case 'inbox': {
       const status = (FOLLOW_UP_STATUSES as readonly string[]).includes(parts[1] ?? '') ? (parts[1] as FollowUpStatus) : 'new'
       return parts[2] ? { screen: 'inbox', status, id: parts[2] } : { screen: 'inbox', status }
@@ -101,6 +104,8 @@ export function href(r: Route): string {
       return '#/company-rules'
     case 'appearance':
       return '#/appearance'
+    case 'self-check':
+      return '#/self-check'
     case 'inbox':
       return `#/inbox/${r.status}${r.id ? `/${e(r.id)}` : ''}`
     case 'memory':

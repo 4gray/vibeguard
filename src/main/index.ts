@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { access, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { API_METHODS, IPC_EVENT, IPC_PREFIX, type VibeApi } from '@shared/ipc'
 import { AppController, type Platform } from './app'
@@ -32,6 +32,21 @@ function openInCursor(path: string): Promise<void> {
     child.once('error', () => reject(new Error('cursor-not-installed')))
     child.once('exit', (code) => (code === 0 || code === null ? resolve() : reject(new Error('cursor-not-installed'))))
     child.unref()
+  })
+}
+
+/** The Cursor app in /Applications or ~/Applications on macOS, the `cursor` CLI on the PATH elsewhere. */
+async function cursorAppInstalled(): Promise<boolean> {
+  if (process.platform === 'darwin') {
+    for (const dir of ['/Applications', join(app.getPath('home'), 'Applications')]) {
+      if (await access(join(dir, 'Cursor.app')).then(() => true, () => false)) return true
+    }
+    return false
+  }
+  return new Promise((resolve) => {
+    const child = spawn(process.platform === 'win32' ? 'where' : 'which', ['cursor'], { stdio: 'ignore' })
+    child.once('error', () => resolve(false))
+    child.once('exit', (code) => resolve(code === 0))
   })
 }
 
@@ -100,6 +115,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['7-appearance', '/appearance'],
     ['9-inbox', '/inbox/new'],
     ['memory', '/memory/proposed'],
+    ['s1-self-check', '/self-check', `document.querySelector('.sc-actions .btn.primary')?.click()`],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
     ['l1-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
     [
@@ -166,7 +182,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 1500))
     if (script) {
       await win.webContents.executeJavaScript(script)
-      await new Promise((r) => setTimeout(r, name.startsWith('l4-') ? 3000 : 800))
+      await new Promise((r) => setTimeout(r, name.startsWith('l4-') || name.startsWith('s1-') ? 3000 : 800))
     }
     const img = await win.webContents.capturePage()
     await writeFile(join(dir, `${name}.png`), img.toPNG())
@@ -192,7 +208,15 @@ app.whenReady().then(async () => {
     openExternal: (url) => shell.openExternal(url),
     openInCursor: (path) => openInCursor(path),
     writeClipboard: (text) => clipboard.writeText(text),
-    applyAppearance
+    applyAppearance,
+    env: () => ({
+      app: app.getVersion(),
+      electron: process.versions.electron ?? '?',
+      os: `${process.platform} ${process.getSystemVersion?.() ?? ''}`.trim(),
+      arch: process.arch,
+      packaged: String(app.isPackaged)
+    }),
+    cursorApp: () => cursorAppInstalled()
   }
   const controller = new AppController({
     store,

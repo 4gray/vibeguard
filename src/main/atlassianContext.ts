@@ -32,7 +32,7 @@ export function pageRule(p: ConfluencePage, level: 'company' | 'team'): RepoRule
  */
 export class AtlassianContext {
   constructor(
-    private readonly provider: AtlassianProvider,
+    readonly provider: AtlassianProvider,
     private readonly store: Store,
     private readonly company: () => CompanyRules,
     private readonly now: () => number = Date.now

@@ -530,7 +530,7 @@ table.code tr.noterow td, table.code tr.askrow td { padding: 8px 12px 10px 106px
 .ft-row.file .ft-name { padding-left: 15px; }
 .ft-row.file .ft-name:hover { color: var(--ink); }
 .ft-row.file .fs { width: 10px; }
-.ft-row .mono.gone, .ft-row .mono.gone .stem { text-decoration: line-through; text-decoration-color: var(--rule-strong); }
+.ft-row .mono.gone, .ft-row .mono.gone .stem { text-decoration: line-through; text-decoration-color: var(--ink-3); }
 .ft-row.on { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
 .ft-row.on .mono { font-weight: 500; }
 .ft-row.off .ft-name, .ft-row.off .counts { opacity: 0.55; }

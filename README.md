@@ -53,7 +53,7 @@ If SQLite fails to load after an Electron upgrade, run `pnpm rebuild:native`. Wi
 
 The UI is in English by default; switch to Russian in **Settings → Appearance → Interface language**. The agent answers in the same language.
 
-The app follows the macOS light/dark setting. **Settings → Appearance** pins light or dark and picks one of four themes, each with a light and a dark side: Paper (default), Slate, Colour-blind friendly (blue and orange instead of green and red, diffs included) and High contrast. Palettes live in `src/shared/themes.ts`; `themes.test.ts` holds every palette to the same contrast floors for text and diffs.
+A fresh install opens in **Midnight, dark**. **Settings → Appearance** picks light, dark or the macOS setting and one of six themes, each with a light and a dark side: Midnight (default), Cream and graphite, Paper, Slate, Colour-blind friendly (blue and orange instead of green and red, diffs included) and High contrast. Palettes live in `src/shared/themes.ts`; `themes.test.ts` holds every palette to the same contrast floors for text and diffs. UI rules for people and agents: [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md), checked by `pnpm design:check`.
 
 ![Appearance](docs/screenshots/7-appearance.png)
 

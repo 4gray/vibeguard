@@ -84,6 +84,8 @@ components:
 
 # Design System: VibeGuard
 
+> The binding rules for building UI (tokens, components, strings, checks) are in [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md). This file describes the look.
+
 ## Overview
 
 **Creative North Star: "The Timetable"**
@@ -103,7 +105,7 @@ Density is high and calm: 13px body, tabular figures, no cards, no chips, no sta
 
 Two warm neutrals and ink; colour is a signal, never decoration.
 
-The values below are the **Paper** theme, light side. Every theme in `src/shared/themes.ts` (Paper, Slate, Colour-blind friendly, High contrast, each light and dark) fills the same roles, and `styles.css` only reads tokens. A new theme keeps the rules below and passes the contrast floors in `themes.test.ts`: body text 12:1, faint text 4.5:1, code on diff rows 10:1.
+The values below are the **Paper** theme, light side, where the timetable started. The app now opens in **Midnight, dark** by default. Every theme in `src/shared/themes.ts` (Midnight, Cream and graphite, Paper, Slate, Colour-blind friendly, High contrast, each light and dark) fills the same roles, and `styles.css` only reads tokens. A new theme keeps the rules below and passes the contrast floors in `themes.test.ts`: body text 12:1, faint text 4.5:1, code on diff rows 10:1.
 
 ### Primary
 - **Selection Cobalt** (#2846a8): the current selection and the single primary action per view (Save, Send). Its wash (#e3e8f6) marks the user's own chat messages.

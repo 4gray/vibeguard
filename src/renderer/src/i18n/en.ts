@@ -1030,7 +1030,7 @@ export const en: Strings = {
     noSpend: 'The agent has not worked on this PR yet.',
     loading: 'Reading the PR activity…'
   },
-  span: (d: number, h: number, m: number) => (d ? `${d} d ${h} h` : h ? (m && h < 10 ? `${h} h ${m} min` : `${h} h`) : `${m} min`),
+  span: (d: number, h: number, m: number) => (d ? (h ? `${d} d ${h} h` : `${d} d`) : h ? (m && h < 10 ? `${h} h ${m} min` : `${h} h`) : `${m} min`),
   errors: {
     generic: 'Something went wrong',
     budget: 'Daily limit reached',

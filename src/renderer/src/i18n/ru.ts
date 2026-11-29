@@ -1045,7 +1045,7 @@ export const ru = {
     noSpend: 'Агент на этом PR ещё не работал.',
     loading: 'Читаю активность PR…'
   },
-  span: (d: number, h: number, m: number) => (d ? `${d} д ${h} ч` : h ? (m && h < 10 ? `${h} ч ${m} мин` : `${h} ч`) : `${m} мин`),
+  span: (d: number, h: number, m: number) => (d ? (h ? `${d} д ${h} ч` : `${d} д`) : h ? (m && h < 10 ? `${h} ч ${m} мин` : `${h} ч`) : `${m} мин`),
   errors: {
     generic: 'Что-то пошло не так',
     budget: 'Дневной лимит исчерпан',

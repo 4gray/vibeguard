@@ -5,6 +5,7 @@ import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readines
 import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
 import { CHAT_SOURCES, countBySource, groupChat, replyCount, type ChatSource } from '@shared/domain/chatThreads'
 import { t } from '../i18n'
+import { JourneyTab } from '../components/Journey'
 import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
@@ -230,7 +231,7 @@ function Resizer({ layout }: { layout: ChatLayout }) {
   )
 }
 
-type Tab = 'overview' | 'files'
+type Tab = 'overview' | 'files' | 'path'
 type DiffQuery = UseQueryResult<Awaited<ReturnType<typeof api.getPrDiff>>>
 
 const prFileAnchor = (path: string) => `pr-file-${path}`
@@ -324,6 +325,9 @@ function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; t
           {t.prDiff.files}
           <em>{d.diff.files.length}</em>
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'path'} className={tab === 'path' ? 'on' : ''} onClick={() => setTab('path')}>
+          {t.journey.tab}
+        </button>
         {tab === 'files' &&
           (stuck ? (
             <button type="button" className="tabhint to-top" onClick={toSummary} title="⌘↑">
@@ -338,6 +342,10 @@ function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; t
         <div className="cols">
           <FactsColumn d={d} />
           <RulesColumn d={d} />
+        </div>
+      ) : tab === 'path' ? (
+        <div className="prpath">
+          <JourneyTab prKey={d.row.key} />
         </div>
       ) : (
         <PrFiles d={d} model={model} q={diff} />

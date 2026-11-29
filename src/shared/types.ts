@@ -1,4 +1,5 @@
 // Domain types shared by main and renderer. No Electron or Node imports here.
+import type { WatchEvent } from './domain/watch'
 
 export type PrState = 'OPEN' | 'MERGED' | 'DECLINED'
 export type PrRole = 'author' | 'reviewer'
@@ -465,6 +466,8 @@ export type VibeEvent =
   | { type: 'health-progress'; repoId: string; read: number; files: number; tokens: number; target?: string; done?: boolean }
   /** the self-check finished one row; `done` when the whole run ended */
   | { type: 'self-check'; result?: SelfCheckResult; done?: boolean }
+  /** the watcher's look found these; `badge` is the Dock count (0 hides it) */
+  | { type: 'watch'; events: WatchEvent[]; badge: number }
 
 /** One finished assessment, for the "recently assessed" list and notifications. */
 export interface AssessNotice {

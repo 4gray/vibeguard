@@ -1,5 +1,6 @@
 // Russian strings. en.ts has the same shape (typed as Strings); i18n/index.ts picks one at startup.
 import type { GateId, RiskLevel, SelfCheckCode, SelfCheckGroup, SelfCheckStatus, Severity } from '@shared/types'
+import type { WatchEvent, WatchKind } from '@shared/domain/watch'
 
 /** Russian plural: one (1, 21), few (2–4, 22–24), many (0, 5–20, 25…). */
 export function plural(n: number, one: string, few: string, many: string): string {
@@ -1008,6 +1009,49 @@ export const ru = {
     prCol: 'PR',
     totalCol: 'Всего'
   },
+  watch: {
+    title: 'Уведомления',
+    rail: 'Уведомления',
+    sub: 'Пока VibeGuard запущен, он раз в несколько минут смотрит ваши открытые PR и те, что ждут вашего ревью, и сообщает, что изменилось. Если приложение в фоне, приходит системное уведомление, если на экране, то заметка в углу.',
+    demo: 'Демо-данные не меняются, поэтому в демо-режиме наблюдение спит, а список ниже из демо-данных. Проверочное уведомление работает и здесь.',
+    watching: 'Следить за моими пул-реквестами',
+    every: 'Проверять каждые',
+    minutes: (n: number) => `${n} мин`,
+    badge: 'Показывать на значке в Dock, сколько PR можно мержить',
+    kinds: 'Сообщать, когда',
+    lookNow: 'Проверить сейчас',
+    looked: (n: number) => (n ? `Изменений: ${n}` : 'Ничего нового'),
+    test: 'Отправить проверочное уведомление',
+    testSent: 'Отправлено. Если ничего не появилось, разрешите VibeGuard в Системных настройках → Уведомления.',
+    recent: 'Недавно',
+    empty: 'Пока ничего. Первая проверка запоминает исходное состояние, изменения видны со второй.',
+    kind: {
+      ready: 'Мой PR можно мержить',
+      'pipeline-failed': 'Падает сборка',
+      'pipeline-fixed': 'Упавшая сборка снова прошла',
+      'changes-requested': 'Ревьюер просит изменения',
+      approved: 'Ревьюер ставит аппрув',
+      comments: 'Появились новые комментарии',
+      'bugbot-high': 'Bugbot нашёл проблему high или critical',
+      'review-requested': 'Меня позвали на ревью',
+      merged: 'Мой PR смержен',
+      declined: 'Мой PR отклонён'
+    } as Record<WatchKind, string>,
+    event: {
+      ready: () => 'Можно мержить',
+      'pipeline-failed': (e) => (e.step ? `Сборка упала на шаге ${e.step}` : 'Сборка упала'),
+      'pipeline-fixed': () => 'Сборка снова прошла',
+      'changes-requested': () => 'Просят изменения',
+      approved: (e) => (e.of ? `Аппрув ${e.n ?? 0} из ${e.of}` : 'Аппрув'),
+      comments: (e) => `${e.n ?? 0} ${plural(e.n ?? 0, 'новый комментарий', 'новых комментария', 'новых комментариев')}`,
+      'bugbot-high': (e) => `Bugbot: high и выше, ${e.n ?? 0}`,
+      'review-requested': () => 'Ждёт вашего ревью',
+      merged: () => 'Смержен',
+      declined: () => 'Отклонён'
+    } as Record<WatchKind, (e: WatchEvent) => string>,
+    testSuffix: (s: string) => `${s} (проверка)`
+  },
+
   selfCheck: {
     title: 'Самопроверка',
     rail: 'Самопроверка',

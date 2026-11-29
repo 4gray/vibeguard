@@ -27,7 +27,13 @@ import type {
   RulesLoadResult,
   Severity,
   Stack,
-  Usage
+  Usage,
+  FollowUp,
+  FollowUpCategory,
+  FollowUpOrigin,
+  FollowUpPriority,
+  FollowUpStatus,
+  FollowUpWhere
 } from './types'
 
 export type PrFilter =
@@ -121,6 +127,45 @@ export interface PrDetail {
   settings: RepoSettings
   agentAvailable: boolean
   agentKind: AgentKind
+  /** follow-ups that came from this PR, any status */
+  followUps: FollowUp[]
+}
+
+export interface FollowUpList {
+  items: FollowUp[]
+  counts: Record<FollowUpStatus, number>
+  /** P0 items still open: the rail shows them in the fail colour */
+  urgent: number
+  repos: { id: string; slug: string }[]
+  /** PRs of these items that are still open: "Do now" works only on them */
+  openPrs: string[]
+}
+
+export interface NewFollowUp {
+  repoId: string
+  prKey?: string
+  title: string
+  body?: string
+  category: FollowUpCategory
+  priority: FollowUpPriority
+  where?: FollowUpWhere[]
+  origin?: FollowUpOrigin
+}
+
+export interface FollowUpPatch {
+  title?: string
+  body?: string
+  category?: FollowUpCategory
+  priority?: FollowUpPriority
+  status?: FollowUpStatus
+  later?: { until?: string; untilMerged?: boolean }
+  dismissReason?: string
+}
+
+export interface FollowUpHandoff {
+  markdown: string
+  /** where "Save to plans" writes in the local clone; null when there is no clone (a dialog asks) */
+  target: string | null
 }
 
 export interface RulesOverview {
@@ -201,6 +246,18 @@ export interface VibeApi {
   /** creates/updates the PR worktree and opens it in the Cursor app */
   openInCursor(key: string): Promise<{ path: string }>
 
+  // follow-ups (the Inbox)
+  listFollowUps(): Promise<FollowUpList>
+  addFollowUp(input: NewFollowUp): Promise<FollowUp>
+  updateFollowUp(id: string, patch: FollowUpPatch): Promise<FollowUp>
+  followUpHandoff(id: string): Promise<FollowUpHandoff>
+  /** writes the handoff to plans/<slug>.md in the clone; marks the item handed off */
+  saveFollowUpHandoff(id: string): Promise<{ path: string } | null>
+  /** "Do now": the agent makes the change in a scratch copy of the PR branch */
+  startFollowUp(id: string, model?: string): Promise<{ prKey: string; changeId: string | null }>
+  /** opens the PR worktree (or the clone) in Cursor and copies the handoff as the prompt */
+  openFollowUpInCursor(id: string): Promise<{ path: string; copied: boolean }>
+
   openExternal(url: string): Promise<void>
 }
 
@@ -246,6 +303,13 @@ export const API_METHODS = [
   'setLanguage',
   'setAppearance',
   'getUsageHistory',
+  'listFollowUps',
+  'addFollowUp',
+  'updateFollowUp',
+  'followUpHandoff',
+  'saveFollowUpHandoff',
+  'startFollowUp',
+  'openFollowUpInCursor',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

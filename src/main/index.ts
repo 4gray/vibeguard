@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -97,6 +97,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['3-repo-settings', '/settings/' + encodeURIComponent('acme/payments-api')],
     ['4-connections', '/account'],
     ['7-appearance', '/appearance'],
+    ['9-inbox', '/inbox/new'],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`]
   ]
   for (const [name, hash, script] of shots) {
@@ -120,14 +121,16 @@ app.whenReady().then(async () => {
       const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
       return r.canceled ? null : (r.filePaths[0] ?? null)
     },
-    saveFile: async (defaultPath, content) => {
-      const r = await dialog.showSaveDialog({ defaultPath, filters: [{ name: 'YAML', extensions: ['yaml', 'yml'] }] })
+    saveFile: async (defaultPath, content, kind = 'yaml') => {
+      const filters = kind === 'markdown' ? [{ name: 'Markdown', extensions: ['md'] }] : [{ name: 'YAML', extensions: ['yaml', 'yml'] }]
+      const r = await dialog.showSaveDialog({ defaultPath, filters })
       if (r.canceled || !r.filePath) return null
       await writeFile(r.filePath, content, 'utf8')
       return r.filePath
     },
     openExternal: (url) => shell.openExternal(url),
     openInCursor: (path) => openInCursor(path),
+    writeClipboard: (text) => clipboard.writeText(text),
     applyAppearance
   }
   const controller = new AppController({

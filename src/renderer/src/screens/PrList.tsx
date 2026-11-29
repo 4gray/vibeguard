@@ -8,6 +8,7 @@ import { go, sameFilter } from '../lib/route'
 import { clock, relative, thousands, usd } from '../lib/format'
 import { TitleBar } from '../components/TitleBar'
 import { GateTicks, Icon, RailItem, readinessText } from '../components/ui'
+import { InboxItem } from '../components/InboxItem'
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
 
@@ -290,14 +291,16 @@ export function BugbotCounts({ counts }: { counts: Partial<Record<Severity, numb
   )
 }
 
-function ListRail({ filter, data }: { filter: PrFilter; data: PrListResult | undefined }) {
+/** The list's rail; the Inbox screen shows it too, with no filter selected. */
+export function ListRail({ filter, data }: { filter: PrFilter | null; data: PrListResult | undefined }) {
   const rail = data?.rail
   const to = (f: PrFilter) => () => go({ screen: 'list', filter: f })
-  const on = (f: PrFilter) => sameFilter(f, filter)
+  const on = (f: PrFilter) => !!filter && sameFilter(f, filter)
   return (
     <nav className="rail">
       <div className="scroll">
         <h6>{t.rail.work}</h6>
+        <InboxItem on={!filter} />
         <RailItem on={on({ kind: 'mine' })} onClick={to({ kind: 'mine' })} count={rail?.mine}>
           {t.rail.mine}
         </RailItem>

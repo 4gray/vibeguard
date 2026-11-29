@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
-import type { ContextLink, Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
+import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readiness, RiskFactor, RuleResult } from '@shared/types'
+import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
 import { api, codeText, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
 import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
-import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
+import { gateClass, Icon, Priority, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
 import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
+import { InboxItem } from '../components/InboxItem'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 import { AssessProgress } from '../components/AssessProgress'
@@ -637,6 +639,7 @@ function RulesColumn({ d }: { d: PrDetail }) {
           <p className="placeholder">{t.detail.noAssessmentRules}</p>
         </div>
         <Acceptance d={d} />
+        <FollowUpsBlock d={d} />
       </div>
     )
   }
@@ -692,6 +695,55 @@ function RulesColumn({ d }: { d: PrDetail }) {
         ))}
       </div>
       <Acceptance d={d} />
+      <FollowUpsBlock d={d} />
+    </div>
+  )
+}
+
+const OPEN_FU: FollowUpStatus[] = ['new', 'queued', 'later', 'handed-off']
+
+/** What was deferred from this PR: agent findings, reviewer "in a follow-up", non-blocking Bugbot notes. */
+function FollowUpsBlock({ d }: { d: PrDetail }) {
+  const open = d.followUps.filter((f) => OPEN_FU.includes(f.status))
+  return (
+    <div className="block">
+      <h3>
+        {t.followUps.prSection}
+        <small>{open.length ? t.followUps.prSectionNote(open.length) : ''}</small>
+      </h3>
+      {!open.length && <p className="placeholder">{t.followUps.prSectionEmpty}</p>}
+      {!!open.length && (
+        <table className="rules fu">
+          <tbody>
+            {open.map((f) => (
+              <tr key={f.id} className="link-row" onClick={() => go({ screen: 'inbox', status: f.status, id: f.id })}>
+                <td className="v">
+                  <Priority p={f.priority} />
+                </td>
+                <td>
+                  <button type="button" className="rowlink" onClick={(e) => { e.stopPropagation(); go({ screen: 'inbox', status: f.status, id: f.id }) }}>
+                    {f.title}
+                  </button>
+                  <div className="src">
+                    {t.followUps.categories[f.category]} ·{' '}
+                    {f.origin.kind === 'comment' && f.origin.author ? `${f.origin.author}, ${t.followUps.origin.comment}` : t.followUps.origin[f.origin.kind]}
+                    {f.where?.[0] && (
+                      <>
+                        {' · '}
+                        <span className="mono">
+                          {f.where[0].path.split('/').pop()}
+                          {f.where[0].line ? `:${f.where[0].line}` : ''}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </td>
+                <td className="st">{f.status === 'new' ? t.followUps.inInbox : t.followUps.statusOne[f.status]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }
@@ -909,6 +961,9 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
                   ))}
                 </div>
               )}
+              {m.id === lastAgent && !!m.next?.length && (
+                <NextLines d={d} m={m} busy={busy || !d.agentAvailable} onAsk={(q) => submit(q, 'ask')} onDo={(q) => submit(q, 'change')} />
+              )}
             </div>
           )
         })}
@@ -921,7 +976,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
               <div className="who2">
                 <b>{t.detail.agent}</b> · {model} · {propose.isPending ? t.change.making : t.detail.thinking}
               </div>
-              {streamed && <Markdown text={streamed} />}
+              {streamed && <Markdown text={withoutNextBlock(streamed)} />}
               {propose.isPending && <div className="working" aria-hidden="true" />}
             </div>
           </>
@@ -984,6 +1039,75 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
   )
 }
 
+/** The ```next block arrives at the end of a streamed answer; it becomes the Next lines, not text. */
+function withoutNextBlock(text: string): string {
+  const i = text.indexOf('```next')
+  return i < 0 ? text : text.slice(0, i).trimEnd()
+}
+
+/**
+ * Up to three suggestions under the latest answer. A question is asked on click; a task can be
+ * done now (Change mode) or saved to the Inbox with the priority and category the agent proposed.
+ */
+function NextLines({ d, m, busy, onAsk, onDo }: { d: PrDetail; m: ChatMessage; busy: boolean; onAsk: (q: string) => void; onDo: (q: string) => void }) {
+  const qc = useQueryClient()
+  const saved = useMemo(
+    () => new Set(d.followUps.filter((f) => f.origin.messageId === m.id).map((f) => normalizeTitle(f.title))),
+    [d.followUps, m.id]
+  )
+  const save = useMutation({
+    mutationFn: (n: NextStep) =>
+      api.addFollowUp({
+        repoId: d.row.repoId,
+        prKey: d.row.key,
+        title: n.text,
+        category: n.category ?? 'refactor',
+        priority: n.priority ?? 2,
+        origin: { kind: 'chat', ...(m.model ? { author: m.model } : {}), messageId: m.id }
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
+      void qc.invalidateQueries({ queryKey: ['followups'] })
+    }
+  })
+  return (
+    <div className="next" role="group" aria-label={t.followUps.next}>
+      <div className="lbl">{t.followUps.next}</div>
+      {m.next?.map((n) => {
+        if (n.kind === 'question') {
+          return (
+            <button key={n.text} type="button" className="it ask" disabled={busy} onClick={() => onAsk(n.text)}>
+              <Icon name="next" />
+              <span className="txt">{n.text}</span>
+              <span className="meta">{t.followUps.question}</span>
+            </button>
+          )
+        }
+        const isSaved = saved.has(normalizeTitle(n.text)) || (save.isSuccess && save.variables?.text === n.text)
+        const meta = `${PRIORITY_LABEL[n.priority ?? 2]} · ${t.followUps.categories[n.category ?? 'refactor']}`
+        return (
+          <div key={n.text} className="it task">
+            <Icon name="next" />
+            <span className="txt">{n.text}</span>
+            <span className="meta">{isSaved ? t.followUps.keptIt : meta}</span>
+            <span className="acts2">
+              <button type="button" className="linkish" disabled={busy} onClick={() => onDo(n.text)}>
+                {t.followUps.doNow}
+              </button>
+              {!isSaved && (
+                <button type="button" className="linkish" disabled={save.isPending} onClick={() => save.mutate(n)}>
+                  {t.followUps.keepIt} · {meta}
+                </button>
+              )}
+            </span>
+          </div>
+        )
+      })}
+      {save.error && <p className="bad">{errorText(save.error)}</p>}
+    </div>
+  )
+}
+
 // ---------- rail ----------
 
 function DetailRail({ current, list, detail }: { current: string; list: PrListResult | undefined; detail: PrDetail | undefined }) {
@@ -1003,6 +1127,7 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
   return (
     <nav className="rail">
       <div className="scroll">
+        <InboxItem />
         <h6>{t.rail.myPrs}</h6>
         {list?.mineOpen.map((p) => {
           const s = readinessShort(p.readiness)

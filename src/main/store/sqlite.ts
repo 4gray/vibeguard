@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3'
-import type { Assessment, ChatMessage, Usage } from '@shared/types'
+import type { Assessment, ChatMessage, FollowUp, Usage } from '@shared/types'
 import type { Store } from './types'
 
 type Db = Database.Database
@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS chat (
 );
 CREATE INDEX IF NOT EXISTS chat_pr ON chat(pr_key, id);
 CREATE TABLE IF NOT EXISTS usage (date TEXT PRIMARY KEY, tokens INTEGER NOT NULL, usd REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS followups (id TEXT PRIMARY KEY, updated_on TEXT NOT NULL, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, value BLOB NOT NULL);
 `
 
@@ -58,6 +59,15 @@ export class SqliteStore implements Store {
     this.db.transaction(() => {
       for (const m of messages) stmt.run(prKey, JSON.stringify(m))
     })()
+  }
+  listFollowUps(): FollowUp[] {
+    const rows = this.db.prepare('SELECT json FROM followups ORDER BY updated_on DESC').all() as { json: string }[]
+    return rows.map((r) => JSON.parse(r.json) as FollowUp)
+  }
+  putFollowUp(f: FollowUp): void {
+    this.db
+      .prepare('INSERT INTO followups(id, updated_on, json) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET updated_on = excluded.updated_on, json = excluded.json')
+      .run(f.id, f.updatedOn, JSON.stringify(f))
   }
   addUsage(date: string, tokens: number, usd: number): Usage {
     this.db

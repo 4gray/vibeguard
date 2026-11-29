@@ -60,6 +60,7 @@ export function useVibeEvents(): void {
           case 'assessed':
             void qc.invalidateQueries({ queryKey: ['prs'] })
             for (const k of e.prKeys) void qc.invalidateQueries({ queryKey: ['pr', k] })
+            void qc.invalidateQueries({ queryKey: ['followups'] })
             break
           case 'auto-assess':
             set({ autoAssess: { running: e.running, queued: e.queued } })

@@ -34,6 +34,10 @@ import type { Workspace } from './worktree'
 import { AgentError } from './providers/agent/errors'
 import { rulesHash } from './providers/agent/assessPrompt'
 import { buildRow, compareByReadiness, compareByUpdated, matchesQuery, type PrSnapshot } from './view'
+import type { FollowUpBox } from './followups'
+import { followUpsFromBugbot, followUpsFromComments, type HandoffContext } from '@shared/domain/followups'
+import { matchesAny } from '@shared/domain/glob'
+import type { FollowUp } from '@shared/types'
 
 export interface PrServiceDeps {
   bitbucket: BitbucketProvider
@@ -49,6 +53,8 @@ export interface PrServiceDeps {
   emit?: (e: VibeEvent) => void
   now?: () => number
   listTtlMs?: number
+  /** the Inbox; absent in tests that do not need it */
+  followUps?: FollowUpBox
 }
 
 export interface WorkspaceProvider {
@@ -376,6 +382,16 @@ export class PrService {
       (c) => !c.deleted && !c.resolved && c.parentId === undefined && !isBugbotAuthor(c, bugbotAuthor)
     ).length
 
+    // review comments that defer work, and Bugbot findings that do not block, go to the Inbox
+    const box = this.d.followUps
+    if (box && pr.state === 'OPEN') {
+      const repoId = `${pr.workspace}/${pr.repo}`
+      box.ingest(repoId, pr, [
+        ...followUpsFromComments(snap.comments, (c) => isBugbotAuthor(c, bugbotAuthor)),
+        ...followUpsFromBugbot(extractBugbotNotes(snap.comments, bugbotAuthor), settings.bugbotBlocking)
+      ])
+    }
+
     const chat = this.d.snapshots.getChat(key)
     const changes: Record<string, ChangeProposal> = {}
     for (const m of chat) {
@@ -400,7 +416,8 @@ export class PrService {
       models: await this.d.agent.listModels().catch(() => []),
       settings,
       agentAvailable: this.d.agent.kind !== 'unavailable',
-      agentKind: this.d.agent.kind
+      agentKind: this.d.agent.kind,
+      followUps: box?.forPr(key) ?? []
     }
   }
 
@@ -524,6 +541,13 @@ export class PrService {
       if (skipped.length) a.skippedSources = skipped
       this.d.snapshots.putAssessment(a)
       this.d.snapshots.addUsage(day, a.tokens, a.costUsd)
+      if (a.followUps?.length) {
+        this.d.followUps?.ingest(
+          settings.id,
+          pr,
+          a.followUps.map((draft) => ({ draft, origin: { kind: 'assessment', author: a.model, commit: a.commit } }))
+        )
+      }
       step({ kind: 'end', outcome: 'done' })
       this.notify(pr, { outcome: 'done', fail: a.rules.filter((r) => r.verdict === 'fail').length, warn: a.rules.filter((r) => r.verdict === 'warn').length, ...(a.summary ? { summary: a.summary } : {}) })
     } catch (e) {
@@ -753,7 +777,10 @@ export class PrService {
         costUsd: reply.costUsd
       })
       agentMsg.changeId = id
-      if (base) this.saveChange({ ...base, state: 'superseded' })
+      if (base) {
+        this.saveChange({ ...base, state: 'superseded' })
+        this.d.followUps?.changeRevised(base.id, id)
+      }
     } else if (!agentMsg.text) {
       agentMsg.text = '—'
     }
@@ -786,6 +813,7 @@ export class PrService {
     const target = await this.applyTarget(key)
     const on = new Date(this.now()).toISOString()
     if (!target.git || !target.path) {
+      this.d.followUps?.changeApplied(id)
       return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: null, path: target.path, demo: true } })
     }
     if (!target.onPrBranch) throw new AgentError('apply-wrong-branch', target.branch ?? '')
@@ -794,7 +822,41 @@ export class PrService {
         ? []
         : c.files.filter((f) => picked.includes(f.path)).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
     await (this.d.workspaces as WorkspaceProvider).applyToCheckout(target.path, c.patch, include)
+    this.d.followUps?.changeApplied(id)
     return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+  }
+
+  // ---------- follow-ups ----------
+
+  /** My open and merged PR keys: "Do now" needs an open PR, "Later, until merged" a merged one. */
+  async prStates(): Promise<{ open: Set<string>; merged: Set<string> }> {
+    const listing = await this.load()
+    const keys = (k: string) => new Set((listing.prs.get(k) ?? []).map((p) => p.key))
+    return { open: keys('author:OPEN'), merged: keys('author:MERGED') }
+  }
+
+  async prRef(key: string): Promise<{ key: string; id: number; state: PrState }> {
+    const pr = await this.findPr(key)
+    return { key: pr.key, id: pr.id, state: pr.state }
+  }
+
+  /** What a handoff needs: base branch, PR, and the rules for the files the follow-up names. */
+  async handoffContext(f: FollowUp): Promise<{ ctx: HandoffContext; clone: string }> {
+    const settings = this.settingsFor(f.repoId)
+    const pr = f.prKey ? await this.findPr(f.prKey).catch(() => null) : null
+    const { rules } = await this.rulesFor(settings)
+    const paths = f.where?.map((w) => w.path) ?? []
+    const applies = rules.filter((r) => {
+      if (r.level === 'company' || r.level === 'team') return false
+      if (r.alwaysApply) return true
+      return !!r.globs?.length && paths.some((p) => matchesAny(p, r.globs as string[]))
+    })
+    const ctx: HandoffContext = {
+      repo: settings.slug,
+      ...(pr ? { base: pr.state === 'OPEN' ? pr.sourceBranch : pr.destinationBranch, prId: pr.id, prTitle: pr.title } : {}),
+      rules: applies.slice(0, 8).map((r) => `${r.title} (${r.source.path})`)
+    }
+    return { ctx, clone: settings.localPath }
   }
 
   async discardChange(key: string, id: string): Promise<ChangeProposal> {

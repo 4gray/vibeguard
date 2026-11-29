@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RulesOverview, VibeApi } from '@shared/ipc'
@@ -30,11 +30,17 @@ import { CloudAtlassianProvider, siteUrl } from './providers/atlassian/cloud'
 import { AtlassianNotConfigured, type AtlassianProvider } from './providers/atlassian/types'
 import { parseConfluenceRef } from '@shared/domain/atlassianText'
 import { normalizeAppearance, type Appearance } from '@shared/themes'
+import { FollowUpBox } from './followups'
+import { doNowRequest, handoffMarkdown, slugify } from '@shared/domain/followups'
+import type { FollowUp } from '@shared/types'
 
 /** Things only the Electron shell can do; injected so the controller stays testable. */
 export interface Platform {
   pickFolder(): Promise<string | null>
-  saveFile(defaultPath: string, content: string): Promise<string | null>
+  /** kind picks the dialog's file filter */
+  saveFile(defaultPath: string, content: string, kind?: 'yaml' | 'markdown'): Promise<string | null>
+  /** puts text on the clipboard; absent in tests */
+  writeClipboard?(text: string): void
   openExternal(url: string): Promise<void>
   /** opens a folder in the Cursor app */
   openInCursor(path: string): Promise<void>
@@ -181,6 +187,8 @@ export class AppController {
   private readonly sdk: CursorSdk
   private readonly worktrees: WorktreeManager
   private login: AbortController | null = null
+  private snapshots!: Store
+  private readonly box = new FollowUpBox({ store: () => this.snapshots })
 
   constructor(private readonly d: AppDeps) {
     this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
@@ -241,6 +249,7 @@ export class AppController {
       this.bitbucket = new FixtureBitbucketProvider(data)
       // demo snapshots live in memory so demo assessments never mix with real ones
       snapshots = new MemoryStore()
+      this.snapshots = snapshots
       this.agent = (this.demoWithCursor && this.cursorAgent(snapshots)) || new FakeAgentProvider(this.d.agentDelayMs ?? 0)
       const repos = this.repos()
       for (const { pr } of data) {
@@ -249,6 +258,12 @@ export class AppController {
         if (canned && pr.state === 'OPEN') {
           const model = repos.find((r) => r.slug === pr.repo)?.reviewModel ?? 'grok-4.20'
           snapshots.putAssessment({ ...structuredClone(canned), prKey: pr.key, commit: pr.headCommit, model, createdOn: pr.updatedOn })
+          const drafts = canned.followUps ?? []
+          this.box.ingest(
+            `${pr.workspace}/${pr.repo}`,
+            pr,
+            drafts.map((draft) => ({ draft, origin: { kind: 'assessment' as const, author: model, commit: pr.headCommit } }))
+          )
         }
         const epic = DEMO_EPICS[ref]
         if (epic) snapshots.setJson(`epic:${pr.key}`, epic)
@@ -265,7 +280,9 @@ export class AppController {
       this.agent = this.cursorAgent(snapshots) ?? new UnavailableAgentProvider()
       this.atlassian = new AtlassianContext(this.atlassianProvider(), snapshots, () => this.companyRules())
     }
+    this.snapshots = snapshots
     this.service = new PrService({
+      followUps: this.box,
       bitbucket: this.bitbucket,
       agent: this.agent,
       git: new LocalGitProvider(),
@@ -384,6 +401,14 @@ export class AppController {
       layer.found = failed && !pages ? 'error' : `pages|${pages}`
     }
     return { loaded, layers }
+  }
+
+  /** plans/<slug>.md in a real clone; demo fixtures are never written to */
+  private planTarget(f: FollowUp, clone: string): string | null {
+    if (this.demoMode || !clone) return null
+    const repo = this.repoById(f.repoId)
+    const dir = (repo.plansGlob.split('/').slice(0, -1).join('/') || 'plans').replace(/[*?[\]{}]/g, '')
+    return join(clone, dir || 'plans', `${slugify(f.title)}.md`)
   }
 
   private repoById(repoId: string): RepoSettings {
@@ -562,6 +587,69 @@ export class AppController {
         }
       },
 
+      listFollowUps: async () => {
+        const prs = await this.service.prStates().catch(() => ({ open: new Set<string>(), merged: new Set<string>() }))
+        this.box.wake((k) => prs.merged.has(k))
+        const items = this.box.all()
+        return {
+          items,
+          counts: this.box.counts(),
+          urgent: items.filter((f) => f.priority === 0 && (f.status === 'new' || f.status === 'queued')).length,
+          repos: this.repos().map((r) => ({ id: r.id, slug: r.slug })),
+          openPrs: items.flatMap((f) => (f.prKey && prs.open.has(f.prKey) ? [f.prKey] : [])).filter((k, i, a) => a.indexOf(k) === i)
+        }
+      },
+      addFollowUp: async (input) => {
+        this.repoById(input.repoId)
+        const pr = input.prKey ? await this.service.prRef(input.prKey) : null
+        return this.box.add(input, pr)
+      },
+      updateFollowUp: async (id, patch) => this.box.update(id, patch),
+      followUpHandoff: async (id) => {
+        const f = this.box.get(id)
+        const { ctx, clone } = await this.service.handoffContext(f)
+        return { markdown: handoffMarkdown(f, ctx), target: this.planTarget(f, clone) }
+      },
+      saveFollowUpHandoff: async (id) => {
+        const f = this.box.get(id)
+        const { ctx, clone } = await this.service.handoffContext(f)
+        const md = handoffMarkdown(f, ctx)
+        const target = this.planTarget(f, clone)
+        let path: string | null
+        if (target) {
+          await mkdir(join(target, '..'), { recursive: true })
+          path = await uniquePath(target)
+          await writeFile(path, md, 'utf8')
+        } else {
+          path = await this.d.platform.saveFile(`${slugify(f.title)}.md`, md, 'markdown')
+        }
+        if (!path) return null
+        this.box.mark(id, { status: 'handed-off', handoff: { at: new Date().toISOString(), savedTo: path } })
+        return { path }
+      },
+      startFollowUp: async (id, model) => {
+        const f = this.box.get(id)
+        if (!f.prKey) throw new Error('followup-no-pr')
+        const pr = await this.service.prRef(f.prKey)
+        if (pr.state !== 'OPEN') throw new Error('followup-pr-closed')
+        const settings = this.repoById(f.repoId)
+        const r = await this.service.proposeChange(f.prKey, doNowRequest(f), model || settings.chatModel)
+        this.box.mark(id, { status: 'queued', ...(r.change ? { changeId: r.change.id } : {}) })
+        return { prKey: f.prKey, changeId: r.change?.id ?? null }
+      },
+      openFollowUpInCursor: async (id) => {
+        const f = this.box.get(id)
+        const { ctx, clone } = await this.service.handoffContext(f)
+        const pr = f.prKey ? await this.service.prRef(f.prKey) : null
+        const path = pr?.state === 'OPEN' ? await this.service.prepareWorkspace(pr.key) : clone
+        if (!path) throw new Error('no-local-clone')
+        await this.d.platform.openInCursor(path)
+        const copied = !!this.d.platform.writeClipboard
+        this.d.platform.writeClipboard?.(handoffMarkdown(f, ctx))
+        this.box.mark(id, { status: 'handed-off', handoff: { at: new Date().toISOString() } })
+        return { path, copied }
+      },
+
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)
         const ownSite = !!site && url.startsWith(`https://${site}/`)
@@ -572,6 +660,17 @@ export class AppController {
       }
     }
   }
+}
+
+/** a.md → a-2.md → a-3.md: a handoff never overwrites an earlier one */
+async function uniquePath(path: string): Promise<string> {
+  const exists = (p: string) => access(p).then(() => true, () => false)
+  if (!(await exists(path))) return path
+  for (let n = 2; n < 100; n++) {
+    const p = path.replace(/\.md$/, `-${n}.md`)
+    if (!(await exists(p))) return p
+  }
+  return path
 }
 
 /** Real mode without credentials: every call fails with a code the UI turns into "connect Bitbucket". */

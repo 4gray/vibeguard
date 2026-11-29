@@ -800,4 +800,7 @@ class NotConfiguredBitbucket implements BitbucketProvider {
   listPipelineSteps = async () => this.fail()
   getStepLog = async () => this.fail()
   getMergeChecks = async () => this.fail()
+  listRepoPullRequests = async () => this.fail()
+  listActivity = async () => this.fail()
+  listRepoPipelines = async () => this.fail()
 }

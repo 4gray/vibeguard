@@ -1,4 +1,4 @@
-import type { DiffStat, MergeChecks, Pipeline, PipelineStep, PrComment, PrRole, PrState, PullRequest, UserRef } from '@shared/types'
+import type { DiffStat, MergeChecks, Pipeline, PipelineStep, PrActivity, PrComment, PrRole, PrState, PullRequest, UserRef } from '@shared/types'
 
 export interface RepoRef {
   workspace: string
@@ -20,4 +20,10 @@ export interface BitbucketProvider {
   /** the step's full log, escapes included; null when Bitbucket has none yet */
   getStepLog(repo: RepoRef, pipelineId: string, stepId: string): Promise<string | null>
   getMergeChecks(repo: RepoRef, pr: PullRequest): Promise<MergeChecks>
+  /** every PR of the repo in this state, any author, newest update first, back to `updatedSince` */
+  listRepoPullRequests(repo: RepoRef, state: PrState, updatedSince: string): Promise<PullRequest[]>
+  /** the PR's activity feed: pushes, state changes, approvals and comments */
+  listActivity(repo: RepoRef, id: number): Promise<PrActivity[]>
+  /** pipelines of every branch, newest first, back to `since`; without steps */
+  listRepoPipelines(repo: RepoRef, since: string): Promise<Pipeline[]>
 }

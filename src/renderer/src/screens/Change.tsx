@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ApplyTarget, ChangeFile, ChangeProposal } from '@shared/types'
-import { countByPath, DiffFileView, notesFrom, type Selection } from '../components/DiffView'
+import { countByPath, DiffFileView, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
@@ -137,6 +137,7 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
   const paths = useMemo(() => c?.files.map((f) => f.path) ?? [], [c])
   const inView = useFileInView(paths, fileAnchor, '.chscroll')
   const noteCounts = useMemo(() => countByPath(notes), [notes])
+  const notesOf = useMemo(() => notesByPath(notes), [notes])
 
   const jump = inView.jump
   useEffect(() => {
@@ -211,7 +212,8 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
                         <Counts add={f.additions} del={f.deletions} />
                       </>
                     }
-                    notes={notes.filter((n) => n.ref.path === f.path)}
+                    notes={notesOf(f.path)}
+                    headerKey={`${live && selected.has(f.path)}|${skipped}`}
                     sel={sel}
                     setSel={setSel}
                     canChange={live}

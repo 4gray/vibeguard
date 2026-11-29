@@ -339,7 +339,7 @@ svg.i.right { transform: rotate(-90deg); }
 .applyband .acts { display: flex; gap: 8px; align-items: center; flex: none; }
 .applyband .note { font-size: 12px; margin-right: 4px; }
 .diffs { padding: 16px 28px 0; display: flex; flex-direction: column; gap: 14px; }
-.df { border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); overflow: hidden; scroll-margin-top: 84px; }
+.df { border: 1px solid var(--rule); border-radius: 8px; background: var(--sheet); overflow: hidden; scroll-margin-top: 84px; content-visibility: auto; contain-intrinsic-size: auto 480px; }
 .df.off { opacity: 0.55; }
 .df header { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border-bottom: 1px solid var(--rule); background: var(--paper); }
 .df header .fs { width: auto; font-family: inherit; font-size: 12px; }

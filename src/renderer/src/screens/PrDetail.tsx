@@ -11,7 +11,7 @@ import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
-import { countByPath, DiffFileView, linesLabel, notesFrom, type Selection } from '../components/DiffView'
+import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
@@ -332,6 +332,7 @@ function PrFiles({ d, model, q }: { d: PrDetail; model: string; q: DiffQuery }) 
     return ask.pending ? [...list, ask.pending] : list
   }, [d.chat, ask.pending])
   const files = q.data?.files ?? []
+  const notesOf = useMemo(() => notesByPath(notes), [notes])
   return (
     <div className="prfiles">
       {q.isLoading && <p className="placeholder">…</p>}
@@ -359,7 +360,7 @@ function PrFiles({ d, model, q }: { d: PrDetail; model: string; q: DiffQuery }) 
                 </span>
               </>
             }
-            notes={notes.filter((n) => n.ref.path === f.path)}
+            notes={notesOf(f.path)}
             sel={sel}
             setSel={setSel}
             canChange={d.agentAvailable}

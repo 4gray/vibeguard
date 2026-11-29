@@ -15,10 +15,20 @@ import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Sel
 import { FileTree } from '../components/FileTree'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
+import { AssessProgress } from '../components/AssessProgress'
+import { useAssessFeed } from '../lib/assessLive'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
   const list = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
+  const qcSeen = useQueryClient()
+  // opening a PR reads its "assessment finished" notice
+  useEffect(() => {
+    void api
+      .markAssessmentsSeen(prKey)
+      .then((l) => qcSeen.setQueryData(['recent-assessments'], l))
+      .catch(() => {})
+  }, [prKey, qcSeen])
   const d = q.data
   const [chatModel, setChatModel] = useState<string | null>(null)
   const model = chatModel ?? d?.settings.chatModel ?? ''
@@ -410,6 +420,8 @@ function Verdict({ d }: { d: PrDetail }) {
   const risk = d.row.risk
   const a = d.assessment
   const assess = useAssess()
+  const running = useAssessFeed(d.row.key)?.running ?? false
+  const busy = assess.isPending || running
   return (
     <div className="verdict">
       <div>
@@ -439,7 +451,11 @@ function Verdict({ d }: { d: PrDetail }) {
             <>
               {t.detail.by} <b>{a.model}</b>
               {d.agentKind === 'fake' && <> ({t.detail.agentFake})</>} {t.detail.byRules(a.rules.length)} · {t.detail.commit} <span className="mono">{sha7(a.commit)}</span> ·{' '}
-              {t.detail.tokens(thousands(a.tokens))} · {usd(a.costUsd)}
+              <span title={a.usage ? t.detail.tokenParts(thousands(a.usage.input), thousands(a.usage.cacheRead), thousands(a.usage.output)) : undefined}>
+                {t.detail.tokens(thousands(a.tokens))}
+              </span>
+              {a.toolCalls ? <> · {t.detail.toolCalls(a.toolCalls)}</> : null} ·{' '}
+              {a.costReported === false ? <span title={t.detail.costUnknownHint}>{t.detail.costUnknown}</span> : usd(a.costUsd)}
               {d.row.assessmentStale && <> · {t.detail.staleAssessment(sha7(a.commit))}</>} ·{' '}
             </>
           ) : (
@@ -448,16 +464,17 @@ function Verdict({ d }: { d: PrDetail }) {
           <button
             type="button"
             className="linkish"
-            disabled={!d.agentAvailable || assess.isPending}
+            disabled={!d.agentAvailable || busy}
             title={d.agentAvailable ? undefined : t.errors.agentUnavailable}
             onClick={() => assess.mutate({ keys: [d.row.key], force: true })}
           >
-            {assess.isPending ? t.detail.assessing : a ? t.detail.reassess : t.detail.assess}
+            {busy ? t.detail.assessing : a ? t.detail.reassess : t.detail.assess}
           </button>
           {assess.data?.errors.length ? <span className="bad"> · {codeText(assess.data.errors[0]?.replace(/^.+#\d+: /, '') ?? '')}</span> : null}
           {assess.error ? <span className="bad"> · {errorText(assess.error)}</span> : null}
         </div>
       </div>
+      <AssessProgress prKey={d.row.key} />
     </div>
   )
 }
@@ -648,6 +665,7 @@ function RulesColumn({ d }: { d: PrDetail }) {
                       r.source
                     )}
                   </div>
+                  {r.outOfScope && <div className="src">{t.detail.outOfScope}</div>}
                   {r.evidence && <div className="ev mono">{r.evidence}</div>}
                 </td>
               </tr>

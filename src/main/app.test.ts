@@ -32,7 +32,8 @@ function controller(sdk = new MockCursorSdk()) {
     cursorSdk: async () => sdk,
     worktreeBase: mkdtempSync(join(tmpdir(), 'vg-wt-')),
     gitFetch: false,
-    emit: (e) => void events.push(e)
+    emit: (e) => void events.push(e),
+    lateCostDelaysMs: [40, 40]
   })
   return { api: c.api(), store, sdk, events, opened, controller: c }
 }
@@ -283,6 +284,68 @@ describe('Cursor agent (mock SDK)', () => {
     for (const r of repos) await api.saveRepo({ ...r, dailyBudgetUsd: 0.01, evalTrigger: 'manual' })
     const r = await api.assess(['acme/payments-api#414'], { force: true })
     expect(r.errors).toEqual(['acme/payments-api#414: budget-exceeded'])
+  })
+
+  it('streams the steps of an assessment, also in demo mode', async () => {
+    const { api, events } = controller()
+    await api.assess(['acme/payments-api#414'], { force: true })
+    const steps = events.flatMap((e) => (e.type === 'assess-progress' && e.prKey === 'acme/payments-api#414' ? [e.step] : []))
+    expect(steps[0]).toEqual({ kind: 'phase', phase: 'workspace' })
+    expect(steps.some((s) => s.kind === 'tool')).toBe(true)
+    expect(steps.at(-1)).toEqual({ kind: 'end', outcome: 'done' })
+    // a notice for the inbox and the system notification
+    const finished = events.find((e) => e.type === 'assess-finished')
+    expect(finished).toMatchObject({ notice: { prKey: 'acme/payments-api#414', id: 414, outcome: 'done', seen: false } })
+    expect((await api.recentAssessments()).map((n) => n.prKey)).toEqual(['acme/payments-api#414'])
+    expect((await api.markAssessmentsSeen('acme/payments-api#414'))[0]?.seen).toBe(true)
+  })
+
+  it('runs assessments of different PRs at the same time', async () => {
+    const { api, sdk } = controller(new MockCursorSdk({ latencyMs: 30 }))
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    for (const r of await api.getRepos()) await api.saveRepo({ ...r, evalTrigger: 'manual' })
+    const keys = ['acme/payments-api#414', 'acme/web-checkout#871']
+    const runs = keys.map((k) => api.assess([k], { force: true }))
+    while ((await api.assessing()).length < 2) await new Promise((r) => setTimeout(r, 2))
+    expect((await api.assessing()).sort()).toEqual(keys)
+    const res = await Promise.all(runs)
+    expect(res.flatMap((r) => r.assessed).sort()).toEqual(keys)
+    expect(sdk.calls.filter((c) => c.kind === 'create')).toHaveLength(2)
+  })
+
+  it('stops a running assessment and saves nothing for it', async () => {
+    const { api, events } = controller(new MockCursorSdk({ latencyMs: 60 }))
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    for (const r of await api.getRepos()) await api.saveRepo({ ...r, evalTrigger: 'manual' })
+    const key = 'acme/payments-api#414'
+    const before = (await api.getPr(key)).assessment
+    const run = api.assess([key], { force: true })
+    while (!(await api.assessing()).includes(key)) await new Promise((r) => setTimeout(r, 2))
+    expect(await api.cancelAssess(key)).toBe(true)
+    expect((await run).errors).toEqual([`${key}: assess-cancelled`])
+    expect((await api.getPr(key)).assessment).toEqual(before)
+    expect(await api.assessing()).toEqual([])
+    const last = events.filter((e) => e.type === 'assess-progress').at(-1)
+    expect(last).toMatchObject({ step: { kind: 'end', outcome: 'cancelled' } })
+  })
+
+  it('puts a cost Cursor reports late on the assessment and the day', async () => {
+    const { api } = controller(new MockCursorSdk({ script: { cost: 'late' } }))
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    for (const r of await api.getRepos()) await api.saveRepo({ ...r, evalTrigger: 'manual' })
+    const key = 'acme/payments-api#414'
+    await api.assess([key], { force: true })
+    expect((await api.getPr(key)).assessment).toMatchObject({ costUsd: 0, costReported: false })
+    const spent = (await api.getUsageHistory(1))[0]?.usd ?? 0
+    await new Promise((r) => setTimeout(r, 90))
+    const a = (await api.getPr(key)).assessment
+    expect(a?.costReported).toBe(true)
+    expect(a?.costUsd).toBeGreaterThan(0)
+    const [today] = await api.getUsageHistory(1)
+    expect((today?.usd ?? 0) - spent).toBeCloseTo(a?.costUsd ?? 0, 3)
   })
 
   it('streams chat replies and opens the PR folder in Cursor', async () => {

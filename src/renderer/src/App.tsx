@@ -8,8 +8,18 @@ import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
 import { CompanyRulesScreen } from './screens/CompanyRules'
 import { AppearanceScreen } from './screens/Appearance'
+import { AssessToasts } from './components/AssessNotices'
 
 export function App() {
+  return (
+    <>
+      <Screen />
+      <AssessToasts />
+    </>
+  )
+}
+
+function Screen() {
   const route = useRoute()
   useVibeEvents()
   switch (route.screen) {

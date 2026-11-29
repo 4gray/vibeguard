@@ -1,5 +1,6 @@
 import type { Appearance } from './themes'
 import type {
+  AssessNotice,
   UiLanguage,
   AccountState,
   AgentKind,
@@ -140,6 +141,14 @@ export interface VibeApi {
   getPr(key: string): Promise<PrDetail>
   /** force: re-run even when the head commit, rules and model are unchanged */
   assess(keys: string[], opts?: { force?: boolean }): Promise<{ assessed: string[]; cached: string[]; errors: string[] }>
+  /** stops a running assessment; false when none was running */
+  cancelAssess(key: string): Promise<boolean>
+  /** PR keys with an assessment running now (the live steps come as assess-progress events) */
+  assessing(): Promise<string[]>
+  /** finished assessments, newest first */
+  recentAssessments(): Promise<AssessNotice[]>
+  /** marks notices read: one PR's, or all */
+  markAssessmentsSeen(prKey?: string): Promise<AssessNotice[]>
   /** ref: the question is about these diff lines */
   sendChat(key: string, text: string, model: string, ref?: LineRef): Promise<ChatMessage[]>
   /** the agent edits a scratch copy of the PR head; `revises`: build on top of that change */
@@ -199,6 +208,10 @@ export const API_METHODS = [
   'listPrs',
   'getPr',
   'assess',
+  'cancelAssess',
+  'assessing',
+  'recentAssessments',
+  'markAssessmentsSeen',
   'sendChat',
   'proposeChange',
   'getChange',

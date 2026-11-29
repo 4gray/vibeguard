@@ -56,6 +56,8 @@ export interface AppDeps {
   /** fetch before creating a worktree; off in tests */
   gitFetch?: boolean
   emit?: (e: VibeEvent) => void
+  /** when to ask Cursor again for a cost it had not reported; short in tests */
+  lateCostDelaysMs?: number[]
 }
 
 const K = {
@@ -194,7 +196,7 @@ export class AppController {
     return normalizeAppearance(this.d.store.getJson<Appearance>(K.appearance))
   }
 
-  private get language(): UiLanguage {
+  get language(): UiLanguage {
     return this.d.store.getJson<UiLanguage>(K.lang) ?? 'en'
   }
 
@@ -209,6 +211,7 @@ export class AppController {
       sdk: this.sdk,
       apiKey,
       language: () => this.language,
+      ...(this.d.lateCostDelaysMs ? { lateCostDelaysMs: this.d.lateCostDelaysMs } : {}),
       chatIds: {
         get: (k) => snapshots.getJson<string>(`chatAgent:${k}`) ?? undefined,
         set: (k, id) => snapshots.setJson(`chatAgent:${k}`, id)
@@ -395,6 +398,10 @@ export class AppController {
       listPrs: (args) => this.service.listPrs(args),
       getPr: (key) => this.service.getPr(key),
       assess: (keys, opts) => this.service.assess(keys, opts),
+      cancelAssess: async (key) => this.service.cancelAssess(key),
+      assessing: async () => this.service.assessing(),
+      recentAssessments: async () => this.service.recentAssessments(),
+      markAssessmentsSeen: async (key) => this.service.markAssessmentsSeen(key),
       sendChat: (key, text, model, ref) => this.service.sendChat(key, text, model, ref),
       proposeChange: (key, request, model, revises, ref) => this.service.proposeChange(key, request, model, revises, ref),
       getChange: (key, id) => this.service.getChange(key, id),

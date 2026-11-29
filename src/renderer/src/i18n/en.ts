@@ -72,6 +72,7 @@ export const en: Strings = {
     notInCatalog: 'not in catalog',
     spend: 'Spend, last 14 days',
     spendHelp: 'Tokens and cost of assessments and chat, as reported by Cursor. Usage included in your plan counts too, so the limit works.',
+    noCost: 'On some days Cursor reported no cost although tokens were used. This happens with usage included in a Teams plan and with request-priced models. The dollar limit does not stop such days.',
     spendCols: { day: 'Day', tokens: 'Tokens', cost: 'Cost' },
     today: 'today',
     noSpend: 'Nothing spent yet',
@@ -244,6 +245,11 @@ export const en: Strings = {
     byRules: (n: number) => `against ${n} ${pl(n, 'rule', 'rules')}`,
     commit: 'commit',
     tokens: (k: string) => `${k} tokens`,
+    costUnknown: 'Cursor reported no cost',
+    costUnknownHint: 'Cursor computes cost on its servers with a delay, and for usage included in a Teams plan or request-priced models it may not report one at all. The daily dollar budget does not count such runs.',
+    tokenParts: (input: string, cache: string, output: string) => `input ${input} · from cache ${cache} · output ${output}`,
+    toolCalls: (n: number) => `${n} tool ${pl(n, 'call', 'calls')}`,
+    outOfScope: 'does not touch the changed files, not sent to the agent',
     reassess: 'reassess',
     assess: 'assess',
     assessing: 'assessing…',
@@ -537,6 +543,52 @@ export const en: Strings = {
     notApplied: 'not applied',
     base: 'Made on'
   },
+  notices: {
+    title: 'Assessments',
+    recent: 'Recent assessments',
+    markRead: 'mark all read',
+    empty: 'Finished assessments, manual and automatic, show up here.',
+    readyTitle: 'Assessment ready',
+    failedTitle: 'Assessment failed',
+    found: (fail: number, warn: number) =>
+      fail || warn ? [fail ? `${fail} ${pl(fail, 'rule', 'rules')} broken` : '', warn ? `${warn} doubtful` : ''].filter(Boolean).join(', ') : 'all rules hold',
+    failed: (e: string) => `failed: ${e}`,
+    dismiss: 'Dismiss'
+  },
+
+  progress: {
+    phase: {
+      workspace: 'Preparing the worktree and diff',
+      jira: 'Reading the Jira ticket',
+      agent: 'The agent is checking the PR',
+      repair: 'The agent is fixing its answer format',
+      saving: 'Saving the assessment'
+    },
+    rules: (n: number, skipped: number) =>
+      `${n} ${pl(n, 'rule', 'rules')}${skipped ? `, ${skipped} more do not touch the changed files` : ''}`,
+    tools: (n: number) => `${n} tool ${pl(n, 'call', 'calls')}`,
+    tokens: (k: string) => `${k} tokens`,
+    quiet: (s: string) => `agent quiet for ${s}`,
+    doing: {
+      read: 'reading',
+      grep: 'searching',
+      glob: 'finding files',
+      ls: 'listing',
+      tool: 'calling'
+    } as Record<string, string>,
+    writing: (k: string) => `writing the answer, ${k} characters`,
+    thinking: 'thinking',
+    show: 'show progress',
+    hide: 'hide progress',
+    stop: 'stop',
+    stopping: 'stopping…',
+    empty: 'The agent has not read anything yet. Its thinking shows here when the model streams it.',
+    cancelled: 'Assessment stopped, nothing was saved',
+    failed: (e: string) => `Assessment failed: ${e}`,
+    dismiss: 'dismiss',
+    status: { running: '…', completed: '', error: 'error' } as Record<string, string>
+  },
+
   errors: {
     generic: 'Something went wrong',
     budget: 'Daily limit reached',
@@ -560,6 +612,7 @@ export const en: Strings = {
       'change-closed': 'This change was already applied, discarded or replaced',
       'apply-wrong-branch': 'Your checkout is not on the PR branch',
       'apply-conflict': 'The change does not apply cleanly to your checkout: copy the patch and apply it by hand',
+      'assess-cancelled': 'Assessment stopped',
       'worktree-dirty': 'This PR’s worktree has uncommitted edits: commit or revert them',
       'secure-storage-unavailable': 'Encryption is unavailable: keys cannot be saved',
       'not-configured': 'No key saved',

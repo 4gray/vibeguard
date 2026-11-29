@@ -1,4 +1,5 @@
 import type { Appearance } from './themes'
+import type { WatchEvent, WatchPrefs } from './domain/watch'
 import type {
   AssessNotice,
   Memory,
@@ -82,6 +83,8 @@ export interface PrRow {
   pipeline: { status: Pipeline['status'] | 'none'; failedStep?: string }
   review: { approved: number; required: number; changesRequested: boolean }
   bugbot: Partial<Record<Severity, number>>
+  /** all comments, Bugbot's included */
+  comments: number
   jiraKey: string | null
   assessed: boolean
   assessmentStale: boolean
@@ -396,6 +399,16 @@ export interface VibeApi {
   /** hides a suggestion; later scans do not bring it back */
   dismissHealthSuggestion(repoId: string, id: string): Promise<HealthReport>
 
+  getWatchPrefs(): Promise<WatchPrefs>
+  /** saves and restarts the watcher's timer */
+  saveWatchPrefs(prefs: WatchPrefs): Promise<WatchPrefs>
+  /** what the watcher noticed lately, newest first */
+  recentWatchEvents(): Promise<WatchEvent[]>
+  /** looks now instead of waiting for the timer; nothing in demo mode */
+  watchNow(): Promise<WatchEvent[]>
+  /** a made-up "ready" notification about my newest PR, to check that notifications get through */
+  testNotification(): Promise<void>
+
   /** the live checks from the phase briefs; `agentRun` adds one tiny paid Cursor run */
   runSelfCheck(opts?: { agentRun?: boolean }): Promise<SelfCheckReport>
   lastSelfCheck(): Promise<SelfCheckReport | null>
@@ -482,6 +495,11 @@ export const API_METHODS = [
   'scanHealth',
   'cancelHealthScan',
   'dismissHealthSuggestion',
+  'getWatchPrefs',
+  'saveWatchPrefs',
+  'recentWatchEvents',
+  'watchNow',
+  'testNotification',
   'runSelfCheck',
   'lastSelfCheck',
   'selfCheckRunning',

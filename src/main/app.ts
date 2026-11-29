@@ -46,6 +46,9 @@ import { memoriesMarkdown } from '@shared/domain/memory'
 import type { LearnRun } from '@shared/ipc'
 import type { SelfCheckReport } from '@shared/types'
 import { SelfCheck, recordingFetch } from './selfCheck'
+import { Watcher } from './watcher'
+import { normalizeWatchPrefs, type WatchPrefs } from '@shared/domain/watch'
+import { demoWatchEvents } from './demo/watch'
 import type { RecordedResponse } from '@shared/domain/shapes'
 
 /** Things only the Electron shell can do; injected so the controller stays testable. */
@@ -80,6 +83,8 @@ export interface AppDeps {
   /** fetch before creating a worktree; off in tests */
   gitFetch?: boolean
   emit?: (e: VibeEvent) => void
+  /** start the background watcher in real mode (the app does; tests do not) */
+  watch?: boolean
   /** when to ask Cursor again for a cost it had not reported; short in tests */
   lateCostDelaysMs?: number[]
 }
@@ -104,7 +109,8 @@ const K = {
   recent: 'recent.prs',
   demoRecent: 'demo.recent.prs',
   selfCheck: 'selfcheck.last',
-  demoSelfCheck: 'demo.selfcheck.last'
+  demoSelfCheck: 'demo.selfcheck.last',
+  watch: 'watch.prefs'
 }
 
 interface CursorMeta {
@@ -367,6 +373,31 @@ export class AppController {
       language: () => this.language,
       ...(this.d.emit ? { emit: this.d.emit } : {})
     })
+    this.watcher?.stop()
+    this.watcher = new Watcher({
+      store: snapshots,
+      list: async (role) => {
+        const r = await this.service.listPrs({ state: 'OPEN', filter: { kind: role === 'author' ? 'mine' : 'review' }, sort: 'updated', refresh: true })
+        return r.groups.flatMap((g) => g.rows)
+      },
+      stateOf: async (key) => {
+        const [repoId = '', id = ''] = key.split('#')
+        const [workspace = '', slug = ''] = repoId.split('/')
+        return (await this.bitbucket.getPullRequest({ workspace, slug }, Number(id))).state
+      },
+      prefs: () => this.watchPrefs(),
+      emit: (events, ready) => this.d.emit?.({ type: 'watch', events, badge: this.watchPrefs().badge && !this.demoMode ? ready : 0 })
+    })
+    if (this.demoMode) snapshots.setJson('watch.events', demoWatchEvents(Date.now()))
+    else if (this.d.watch) {
+      this.watcher.schedule()
+      // a first look sets the baseline, so the next one can tell what changed
+      void this.watcher.tick().catch(() => undefined)
+    }
+  }
+
+  private watchPrefs(): WatchPrefs {
+    return normalizeWatchPrefs(this.d.store.getJson<WatchPrefs>(K.watch))
   }
 
   private atlassianProvider(token = this.d.vault.get('atlassian.token')): AtlassianProvider {
@@ -516,6 +547,7 @@ export class AppController {
   }
 
   private selfChecking: Promise<SelfCheckReport> | null = null
+  private watcher: Watcher | undefined
 
   /** One run at a time; a second call joins the one in progress. */
   private runSelfCheck(agentRun: boolean): Promise<SelfCheckReport> {
@@ -723,6 +755,17 @@ export class AppController {
         } catch (e) {
           return { error: e instanceof Error ? e.message : String(e) }
         }
+      },
+      getWatchPrefs: async () => this.watchPrefs(),
+      saveWatchPrefs: async (prefs) => {
+        this.d.store.setJson(K.watch, normalizeWatchPrefs(prefs))
+        if (!this.demoMode) this.watcher?.schedule()
+        return this.watchPrefs()
+      },
+      recentWatchEvents: async () => this.watcher?.recent() ?? [],
+      watchNow: async () => (this.demoMode ? [] : ((await this.watcher?.tick()) ?? [])),
+      testNotification: async () => {
+        await this.watcher?.test()
       },
       runSelfCheck: (opts) => this.runSelfCheck(!!opts?.agentRun),
       lastSelfCheck: async () => this.d.store.getJson<SelfCheckReport>(this.demoMode ? K.demoSelfCheck : K.selfCheck) ?? null,

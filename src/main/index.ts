@@ -8,7 +8,8 @@ import { MemoryStore } from './store/memory'
 import { SqliteStore } from './store/sqlite'
 import type { Store } from './store/types'
 import { SecretVault } from './secrets'
-import { noticeText } from './notify'
+import { noticeText, watchMoreText, watchText } from './notify'
+import type { WatchEvent } from '@shared/domain/watch'
 import { normalizeAppearance, palette, type Appearance } from '@shared/themes'
 
 async function openStore(): Promise<Store> {
@@ -115,6 +116,8 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['7-appearance', '/appearance'],
     ['9-inbox', '/inbox/new'],
     ['memory', '/memory/proposed'],
+    ['n1-notifications', '/notifications'],
+    ['n2-test-toast', '/list', `window.vibe.testNotification()`],
     ['s1-self-check', '/self-check', `document.querySelector('.sc-actions .btn.primary')?.click()`],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
     ['l1-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
@@ -226,11 +229,37 @@ app.whenReady().then(async () => {
       ? join(process.resourcesPath, 'fixtures/sample-repos')
       : join(app.getAppPath(), 'fixtures/sample-repos'),
     agentDelayMs: 600,
+    watch: true,
     emit: (e) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC_EVENT, e)
       if (e.type === 'assess-finished') systemNotice(e.notice)
+      if (e.type === 'watch') watchNotice(e.events, e.badge)
     }
   })
+  /**
+   * What the watcher found: a system notification when the app is in the background (the window
+   * shows its own toasts), at most three, then one that sums up the rest. A test always shows.
+   */
+  const watchNotice = (events: WatchEvent[], badge: number): void => {
+    if (process.platform === 'darwin') app.setBadgeCount(badge)
+    if (!Notification.isSupported()) return
+    const shown = events.filter((e) => e.test || !BrowserWindow.getFocusedWindow())
+    const lang = controller.language
+    for (const e of shown.slice(0, 3)) {
+      const note = new Notification({ ...watchText(e, lang), silent: e.kind !== 'ready' && e.kind !== 'pipeline-failed' && e.kind !== 'changes-requested' })
+      note.on('click', () => {
+        const w = BrowserWindow.getAllWindows()[0]
+        if (!w) return
+        if (w.isMinimized()) w.restore()
+        w.show()
+        w.focus()
+        if (e.prKey) w.webContents.send(IPC_EVENT, { type: 'open-pr', prKey: e.prKey })
+      })
+      note.show()
+    }
+    if (shown.length > 3) new Notification(watchMoreText(shown.length - 3, lang)).show()
+  }
+
   /** In the background, a finished assessment also shows as a system notification; a click opens the PR. */
   const systemNotice = (n: Parameters<typeof noticeText>[0]): void => {
     if (BrowserWindow.getFocusedWindow() || !Notification.isSupported()) return

@@ -1,5 +1,6 @@
 // English strings, the default UI language. Same shape as ru.ts.
 import type { GateId, RiskLevel, SelfCheckCode, SelfCheckGroup, SelfCheckStatus, Severity } from '@shared/types'
+import type { WatchEvent, WatchKind } from '@shared/domain/watch'
 import type { Strings } from './ru'
 
 /** English plural: one (1), many (everything else). */
@@ -993,6 +994,49 @@ export const en: Strings = {
     prCol: 'PR',
     totalCol: 'Total'
   },
+  watch: {
+    title: 'Notifications',
+    rail: 'Notifications',
+    sub: 'While VibeGuard runs, it looks at your open PRs and the ones waiting for your review every few minutes and tells you what changed. In the background you get a system notification; in front, a note in the corner.',
+    demo: 'Demo data never changes, so in demo mode the watcher sleeps. The list below is demo data. A test notification still works.',
+    watching: 'Watch my pull requests',
+    every: 'Look every',
+    minutes: (n: number) => `${n} min`,
+    badge: 'Show the number of PRs ready to merge on the Dock icon',
+    kinds: 'Tell me when',
+    lookNow: 'Look now',
+    looked: (n: number) => (n ? `${n} ${pl(n, 'change', 'changes')} found` : 'Nothing new'),
+    test: 'Send a test notification',
+    testSent: 'Sent. If nothing showed up, allow VibeGuard in System Settings → Notifications.',
+    recent: 'Recently',
+    empty: 'Nothing yet. The first look sets the baseline; changes show up from the second one on.',
+    kind: {
+      ready: 'A PR of mine is ready to merge',
+      'pipeline-failed': 'A build fails',
+      'pipeline-fixed': 'A failed build passes again',
+      'changes-requested': 'A reviewer requests changes',
+      approved: 'A reviewer approves',
+      comments: 'People leave new comments',
+      'bugbot-high': 'Bugbot finds a high or critical problem',
+      'review-requested': 'Someone asks for my review',
+      merged: 'A PR of mine is merged',
+      declined: 'A PR of mine is declined'
+    } as Record<WatchKind, string>,
+    event: {
+      ready: () => 'Ready to merge',
+      'pipeline-failed': (e) => (e.step ? `Build failed in ${e.step}` : 'Build failed'),
+      'pipeline-fixed': () => 'Build passes again',
+      'changes-requested': () => 'Changes requested',
+      approved: (e) => (e.of ? `Approved, ${e.n ?? 0} of ${e.of}` : 'Approved'),
+      comments: (e) => `${e.n ?? 0} new ${pl(e.n ?? 0, 'comment', 'comments')}`,
+      'bugbot-high': (e) => `Bugbot: ${e.n ?? 0} high or critical`,
+      'review-requested': () => 'Waiting for your review',
+      merged: () => 'Merged',
+      declined: () => 'Declined'
+    } as Record<WatchKind, (e: WatchEvent) => string>,
+    testSuffix: (s: string) => `${s} (test)`
+  },
+
   selfCheck: {
     title: 'Self-check',
     rail: 'Self-check',

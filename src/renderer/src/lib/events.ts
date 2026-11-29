@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { SelfCheckResult, VibeEvent } from '@shared/types'
 import { markRunning, pushAssessStep } from './assessLive'
 import { go } from './route'
-import { toastAssessment } from '../components/AssessNotices'
+import { toastAssessment, toastWatch } from '../components/AssessNotices'
 
 /** Live state pushed from main: streamed chat text, the auto-assess queue, the login URL. */
 interface LiveState {
@@ -97,6 +97,13 @@ export function useVibeEvents(): void {
           case 'assess-finished':
             toastAssessment(e.notice)
             void qc.invalidateQueries({ queryKey: ['recent-assessments'] })
+            break
+          case 'watch':
+            for (const w of e.events.slice(0, 3)) toastWatch(w)
+            if (e.events.some((w) => !w.test)) {
+              void qc.invalidateQueries({ queryKey: ['watch-events'] })
+              void qc.invalidateQueries({ queryKey: ['prs'] })
+            }
             break
           case 'self-check':
             if (e.done) {

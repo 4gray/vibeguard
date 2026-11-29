@@ -77,6 +77,7 @@ export const ru = {
     notInCatalog: 'нет в каталоге',
     spend: 'Расход за 14 дней',
     spendHelp: 'Токены и стоимость оценок и чата по данным Cursor. Входящий в план расход тоже считается, чтобы лимит работал.',
+    noCost: 'В некоторые дни Cursor не сообщил стоимость, хотя токены были. Так бывает с использованием, включённым в план Teams, и с моделями, у которых оплата за запросы. Долларовый лимит такие дни не останавливает.',
     spendCols: { day: 'День', tokens: 'Токены', cost: 'Стоимость' },
     today: 'сегодня',
     noSpend: 'Пока ничего не потрачено',
@@ -252,6 +253,11 @@ export const ru = {
     byRules: (n: number) => `по ${n} ${plural(n, 'правилу', 'правилам', 'правилам')}`,
     commit: 'коммит',
     tokens: (k: string) => `${k} токенов`,
+    costUnknown: 'Cursor не сообщил стоимость',
+    costUnknownHint: 'Cursor считает стоимость на сервере с опозданием, а для использования, включённого в план Teams, или моделей с оплатой за запросы может не отдать её совсем. Дневной бюджет в долларах такие запуски не учитывает.',
+    tokenParts: (input: string, cache: string, output: string) => `вход ${input} · из кеша ${cache} · выход ${output}`,
+    toolCalls: (n: number) => `${n} ${plural(n, 'вызов', 'вызова', 'вызовов')} инструментов`,
+    outOfScope: 'не касается изменённых файлов, агенту не отправлялось',
     reassess: 'переоценить',
     assess: 'оценить',
     assessing: 'оцениваю…',
@@ -301,7 +307,7 @@ export const ru = {
     agent: 'Агент',
     you: 'Вы',
     askPlaceholder: 'Спросите про этот PR',
-    readOnly: 'Только чтение',
+    readOnly: 'Агент только читает код и ничего не меняет',
     send: 'Отправить',
     thinking: 'думает…',
     chatUnavailable: 'Чат заработает, когда вы подключите Cursor в настройках.',
@@ -313,6 +319,7 @@ export const ru = {
   },
 
   settings: {
+    connectionsCount: (n: number) => `Подключено ${n} из 3: Bitbucket, Cursor, Jira и Confluence`,
     repoSub: (ws: string, slug: string, path: string) => `bitbucket.org/${ws}/${slug}${path ? ` · ${path}` : ''}`,
     agent: 'Агент',
     reviewModel: 'Модель для оценки PR',
@@ -550,6 +557,54 @@ export const ru = {
     notApplied: 'не применён',
     base: 'Сделана на'
   },
+  notices: {
+    title: 'Оценки',
+    recent: 'Недавние оценки',
+    markRead: 'отметить прочитанными',
+    empty: 'Здесь появятся законченные оценки, ручные и автоматические.',
+    readyTitle: 'Оценка готова',
+    failedTitle: 'Оценка не удалась',
+    found: (fail: number, warn: number) =>
+      fail || warn
+        ? [fail ? `${fail} ${plural(fail, 'правило нарушено', 'правила нарушены', 'правил нарушено')}` : '', warn ? `${warn} под вопросом` : ''].filter(Boolean).join(', ')
+        : 'правила соблюдены',
+    failed: (e: string) => `не удалась: ${e}`,
+    dismiss: 'Закрыть'
+  },
+
+  progress: {
+    phase: {
+      workspace: 'Готовлю worktree и diff',
+      jira: 'Читаю задачу в Jira',
+      agent: 'Агент проверяет PR',
+      repair: 'Агент исправляет формат ответа',
+      saving: 'Сохраняю оценку'
+    },
+    rules: (n: number, skipped: number) =>
+      `${n} ${plural(n, 'правило', 'правила', 'правил')}${skipped ? `, ещё ${skipped} ${plural(skipped, 'не касается', 'не касаются', 'не касаются')} изменённых файлов` : ''}`,
+    tools: (n: number) => `${n} ${plural(n, 'вызов', 'вызова', 'вызовов')} инструментов`,
+    tokens: (k: string) => `${k} токенов`,
+    quiet: (s: string) => `агент молчит ${s}`,
+    doing: {
+      read: 'читает',
+      grep: 'ищет',
+      glob: 'ищет файлы',
+      ls: 'смотрит папку',
+      tool: 'вызывает'
+    } as Record<string, string>,
+    writing: (k: string) => `пишет ответ, ${k} символов`,
+    thinking: 'размышляет',
+    show: 'показать ход работы',
+    hide: 'скрыть ход работы',
+    stop: 'остановить',
+    stopping: 'останавливаю…',
+    empty: 'Агент ещё ничего не прочитал. Thinking появится здесь, если модель его отдаёт.',
+    cancelled: 'Оценка остановлена, ничего не сохранено',
+    failed: (e: string) => `Оценка не удалась: ${e}`,
+    dismiss: 'скрыть',
+    status: { running: '…', completed: '', error: 'ошибка' } as Record<string, string>
+  },
+
   followUps: {
     title: 'Входящие',
     statuses: {
@@ -679,6 +734,7 @@ export const ru = {
       'change-closed': 'Эта правка уже применена, отклонена или заменена',
       'apply-wrong-branch': 'Ваш checkout не на ветке PR',
       'apply-conflict': 'Правка не применяется чисто к вашему checkout: скопируйте патч и примените вручную',
+      'assess-cancelled': 'Оценка остановлена',
       'worktree-dirty': 'В worktree этого PR есть несохранённые правки: закоммитьте или откатите их',
       'secure-storage-unavailable': 'Шифрование недоступно: сохранять ключи нельзя',
       'not-configured': 'Ключ не сохранён',

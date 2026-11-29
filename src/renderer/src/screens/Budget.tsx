@@ -82,6 +82,7 @@ function Spend() {
       <div className="help" style={{ marginTop: -4, marginBottom: 12 }}>
         {t.budget.spendHelp}
       </div>
+      {spent.some((d) => d.tokens > 0 && d.usd === 0) && <p className="skipped">{t.budget.noCost}</p>}
       {!spent.length ? (
         <p className="placeholder">{t.budget.noSpend}</p>
       ) : (

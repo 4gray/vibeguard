@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { PullRequest, RepoRule } from '@shared/types'
-import { CursorAgentProvider, READ_ONLY_TOOLS, type ChatAgentIds } from './cursor'
+import type { AssessStep, PullRequest, RepoRule } from '@shared/types'
+import { CursorAgentProvider, READ_ONLY_TOOLS, toolTarget, type ChatAgentIds } from './cursor'
 import { MockCursorSdk } from './mockSdk'
 import type { AssessInput } from './types'
 
@@ -44,6 +44,64 @@ function ids(): ChatAgentIds & { map: Map<string, string> } {
   const map = new Map<string, string>()
   return { map, get: (k) => map.get(k), set: (k, v) => void (v ? map.set(k, v) : map.delete(k)) }
 }
+
+const CHANGED = { files: [{ path: 'src/refund.ts', status: 'modified' as const, linesAdded: 4, linesRemoved: 1 }], linesAdded: 4, linesRemoved: 1 }
+
+describe('CursorAgentProvider.assess: progress, scope, cost', () => {
+  it('streams reasoning, tool calls and tokens, and counts the tool calls', async () => {
+    const sdk = new MockCursorSdk()
+    const steps: AssessStep[] = []
+    const a = await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() }).assess(input({ diff: CHANGED, onProgress: (s) => steps.push(s) }))
+    expect(steps[0]).toEqual({ kind: 'start', model: 'grok-4.20', rules: 2, outOfScope: 0 })
+    expect(steps).toContainEqual({ kind: 'tool', id: 'c0', name: 'read', target: 'src/refund.ts', status: 'running' })
+    expect(steps).toContainEqual({ kind: 'tool', id: 'c0', name: 'read', target: 'src/refund.ts', status: 'completed' })
+    expect(steps.some((s) => s.kind === 'thinking' && s.text.includes('Reading the diff'))).toBe(true)
+    expect(steps.some((s) => s.kind === 'tokens' && s.total > 0)).toBe(true)
+    expect(a.toolCalls).toBe(1)
+    expect(a.usage).toEqual({ input: 900, output: 60, cacheRead: 2_000, cacheWrite: 0 })
+    expect(a.costReported).toBe(true)
+  })
+
+  it('does not send rules whose globs miss every changed file, and passes them as out of scope', async () => {
+    const sdk = new MockCursorSdk()
+    const scoped: RepoRule = { ...RULES[0] as RepoRule, id: 'sql', globs: ['db/**/*.sql'] }
+    const a = await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() }).assess(input({ diff: CHANGED, rules: [scoped, RULES[1] as RepoRule] }))
+    const sent = sdk.calls.find((c) => c.kind === 'send')?.message ?? ''
+    expect(sent).not.toContain('id=sql')
+    expect(sent).toContain('id=r2')
+    expect(a.rules[0]).toMatchObject({ title: scoped.title, verdict: 'pass', outOfScope: true })
+    expect(a.rules[1]).toMatchObject({ verdict: 'pass' })
+    expect(a.rules[1]).not.toHaveProperty('outOfScope')
+    expect(a.rulesOutOfScope).toBe(1)
+    expect(a.missingVerdicts).toBeUndefined()
+  })
+
+  it('marks the cost as not reported and fetches it once Cursor has billed the run', async () => {
+    const sdk = new MockCursorSdk({ script: { cost: 'late', lateAfter: 1 } })
+    let late: number | null = null
+    const p = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids(), lateCostDelaysMs: [1, 1, 1] })
+    const a = await p.assess(input({ onLateCost: (usd) => (late = usd) }))
+    expect(a).toMatchObject({ costUsd: 0, costReported: false })
+    await new Promise((r) => setTimeout(r, 30))
+    expect(late).toBeGreaterThan(0)
+  })
+
+  it('stops the run on abort and says it was cancelled', async () => {
+    const sdk = new MockCursorSdk({ latencyMs: 40 })
+    const ctrl = new AbortController()
+    const p = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() })
+    const run = p.assess(input({ diff: CHANGED, signal: ctrl.signal }))
+    setTimeout(() => ctrl.abort(), 10)
+    await expect(run).rejects.toThrow('assess-cancelled')
+    expect(sdk.calls.at(-1)).toMatchObject({ kind: 'close' })
+  })
+
+  it('shows tool targets relative to the worktree', () => {
+    expect(toolTarget({ path: '/tmp/wt/413/src/a.ts' }, '/tmp/wt/413')).toBe('src/a.ts')
+    expect(toolTarget({ pattern: 'TODO' }, '/tmp/wt/413')).toBe('TODO')
+    expect(toolTarget('x', '/tmp')).toBeUndefined()
+  })
+})
 
 describe('CursorAgentProvider.assess', () => {
   it('runs a read-only local agent in the worktree and returns a cached-by-SHA assessment', async () => {

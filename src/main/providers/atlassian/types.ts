@@ -23,6 +23,8 @@ export interface AtlassianProvider {
   /** null when the board has no active sprint */
   activeSprint(boardId: number): Promise<{ id: number; name: string } | null>
   addToSprint(sprintId: number, key: string): Promise<void>
+  /** how many issues match, without reading them */
+  countIssues(jql: string): Promise<number>
 }
 
 export class AtlassianNotConfigured implements AtlassianProvider {
@@ -38,4 +40,5 @@ export class AtlassianNotConfigured implements AtlassianProvider {
   addRemoteLink = async () => this.fail()
   activeSprint = async () => this.fail()
   addToSprint = async () => this.fail()
+  countIssues = async () => this.fail()
 }

@@ -10,6 +10,7 @@ import { TitleBar } from '../components/TitleBar'
 import { GateTicks, Icon, RailItem, readinessText } from '../components/ui'
 import { RecentSection } from '../components/RecentSection'
 import { InboxItem, MemoryItem } from '../components/InboxItem'
+import { RepoTabs } from '../components/RepoTabs'
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
 
@@ -63,9 +64,15 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
       />
       <ListRail filter={filter} data={data} />
       <main className="main">
+        {filter.kind === 'repo' && (
+          <div className="rhead">
+            <h1>{title}</h1>
+            <RepoTabs repoId={filter.repoId} on="prs" {...(data ? { prs: data.counts.OPEN } : {})} />
+          </div>
+        )}
         <div className="head">
-          <h1>{title}</h1>
-          <div className="seg" role="tablist">
+          {filter.kind !== 'repo' && <h1>{title}</h1>}
+          <div className="seg" role="tablist" style={filter.kind === 'repo' ? { marginLeft: 0 } : undefined}>
             {STATES.map((s) => (
               <button key={s} type="button" role="tab" aria-selected={state === s} className={state === s ? 'on' : ''} onClick={() => setState(s)}>
                 {t.list.tabs[s]}

@@ -2,6 +2,7 @@ import type { AssessStep, Assessment, ChatMessage, DiffStat, JiraIssue, Memory, 
 import type { LearnedDraft, LearnPromptInput } from '@shared/domain/memory'
 import type { TicketPromptInput, TicketRewrite } from '@shared/domain/jiraDraft'
 import type { RulePromptInput, RuleReply as RuleWording } from '@shared/domain/ruleSuggestions'
+import type { ScanFinding, ScanPromptInput, ScanSuggestion } from '@shared/domain/healthScan'
 
 export interface AssessInput {
   pr: PullRequest
@@ -104,6 +105,27 @@ export interface RuleReply extends RuleWording {
   costUsd: number
 }
 
+/** One read-only health scan of a repo's hot files. */
+export interface HealthScanInput extends ScanPromptInput {
+  model: string
+  language: UiLanguage
+  /** the repo's clone, read as it is */
+  cwd: string
+  /** the run is stopped at this many tokens and asked for what it has */
+  capTokens: number
+  onProgress?: (step: AssessStep) => void
+  signal?: AbortSignal
+}
+
+export interface HealthScanReply {
+  findings: ScanFinding[]
+  deeper: ScanSuggestion[]
+  tokens: number
+  costUsd: number
+  /** stopped at the token ceiling */
+  capped: boolean
+}
+
 export interface ProposeReply {
   /** what the agent says it changed, in the UI language */
   summary: string
@@ -133,6 +155,8 @@ export interface AgentProvider {
   writeTicket(input: TicketInput): Promise<TicketReply>
   /** writes the wording of one rule suggestion; nothing is written to disk */
   writeRule(input: RuleInput): Promise<RuleReply>
+  /** reads the hot files of a repo and reports health findings; never edits */
+  scanHealth(input: HealthScanInput): Promise<HealthScanReply>
   /** drops the cached chat agent for a PR, e.g. when its worktree moved to a new commit */
   resetChat?(prKey: string): void
   dispose?(): void
@@ -169,6 +193,9 @@ export class UnavailableAgentProvider implements AgentProvider {
     throw new AgentUnavailableError()
   }
   async writeRule(): Promise<RuleReply> {
+    throw new AgentUnavailableError()
+  }
+  async scanHealth(): Promise<HealthScanReply> {
     throw new AgentUnavailableError()
   }
 }

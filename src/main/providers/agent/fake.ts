@@ -1,14 +1,15 @@
 import type { Assessment } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, RuleInput, RuleReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, HealthScanInput, HealthScanReply, LearnInput, LearnReply, ProposeInput, ProposeReply, RuleInput, RuleReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
 import { memoryUse } from '@shared/domain/memory'
 import { rulePath } from '@shared/domain/ruleSuggestions'
 import { CANNED_RULE_WORDING } from '../../demo/rules'
 import { CANNED_LEARNING } from '../../demo/memories'
 import { CANNED_ASSESSMENTS } from '../../demo/assessments'
-import { DEMO_MODELS } from '../../demo/data'
+import { DEMO_MODELS, WORKSPACE } from '../../demo/data'
 import { CANNED_CHANGES } from '../../demo/changes'
 import { CANNED_SUMMARIES } from '../../demo/descriptions'
 import { AgentError } from './errors'
+import { cannedScan } from '../../demo/health'
 
 /** Canned answers for demo mode. Deterministic apart from timestamps and ids. */
 export class FakeAgentProvider implements AgentProvider {
@@ -116,6 +117,27 @@ export class FakeAgentProvider implements AgentProvider {
     step?.({ kind: 'answer', chars: 400 })
     await this.wait()
     stop()
+  }
+
+  /** Reads the files one by one (as progress), then answers with the canned demo findings. */
+  async scanHealth(input: HealthScanInput): Promise<HealthScanReply> {
+    const repoId = `${WORKSPACE}/${input.repo}`
+    let tokens = 20_000
+    let capped = false
+    input.onProgress?.({ kind: 'start', model: input.model, rules: input.rules.length, outOfScope: 0 })
+    for (const [n, f] of input.files.entries()) {
+      if (input.signal?.aborted) throw new AgentError('assess-cancelled')
+      input.onProgress?.({ kind: 'tool', id: `scan-${n}`, name: 'read', target: f, status: 'completed' })
+      tokens += 7_000
+      input.onProgress?.({ kind: 'tokens', total: tokens })
+      if (tokens >= input.capTokens) {
+        capped = true
+        break
+      }
+      if (n % 4 === 3) await this.wait()
+    }
+    const r = cannedScan(repoId, input)
+    return { ...r, tokens, costUsd: Math.round(tokens * 0.000002 * 100) / 100, capped }
   }
 
   /** Canned notes, each proposed only when a demo comment backs it up. */

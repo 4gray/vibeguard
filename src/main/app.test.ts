@@ -985,3 +985,118 @@ describe('rule suggestions (demo)', () => {
     await expect(api.ruleFromMemory('mem-demo-contract')).rejects.toThrow('memory-not-active')
   })
 })
+
+describe('metrics', () => {
+  it('reads the demo history once and counts the repo, then only my PRs', async () => {
+    const { api } = controller()
+    const team = await api.getRepoMetrics('acme/payments-api', { scope: 'team', weeks: 12 })
+    expect(team.synced.prs).toBeGreaterThan(100)
+    expect(team.synced.runs).toBeGreaterThan(100)
+    expect(team.merged).toBeGreaterThan(50)
+    expect(team.timetable).toHaveLength(12)
+    expect(team.weekly).toHaveLength(12)
+    expect(team.kpis.find((k) => k.id === 'firstReview')?.worse).toBe(true)
+    expect(team.flaky[0]?.step).toBe('test:integration')
+    expect(team.onset?.step).toBe('test:integration')
+    expect(team.reviewers.length).toBeGreaterThan(2)
+    const mine = await api.getRepoMetrics('acme/payments-api', { scope: 'mine', weeks: 12 })
+    expect(mine.merged).toBeLessThan(team.merged)
+    expect(mine.synced.at).toBe(team.synced.at)
+  })
+
+  it('draws one PR path with the repo to compare and what the agent cost', async () => {
+    const { api } = controller()
+    const j = await api.getPrJourney('acme/payments-api#413')
+    expect(j.stops[0]?.kind).toBe('opened')
+    expect(j.stops.at(-1)?.kind).toBe('now')
+    expect(j.stops.some((s) => s.kind === 'pipeline-failed' && s.who === 'test:integration')).toBe(true)
+    expect(j.failedRuns).toBe(1)
+    expect(j.repo?.prs).toBeGreaterThan(20)
+    expect(j.spend.map((s) => s.kind)).toContain('assess')
+  })
+})
+
+describe('health', () => {
+  it('runs the free checks on the demo repo and sends P0–P1 to the Inbox by itself', async () => {
+    const { api } = controller()
+    const r = await api.getHealth('acme/payments-api')
+    const byCheck = Object.fromEntries(r.checks.map((c) => [c.id, c]))
+    expect(byCheck.env?.count).toBe(1)
+    expect(byCheck.flaky?.status).toBe('found')
+    expect(byCheck.jira?.note).toBe('PAY · 2 Highest')
+    expect(r.hotspots[0]?.path).toBe('src/refunds/refund.service.ts')
+    expect(r.hotspots.find((h) => h.path === 'src/payouts/batch.ts')?.tested).toBe(false)
+    const titles = r.findings.map((f) => `P${f.priority} ${f.title}`)
+    expect(titles).toContain('P1 deploy/staging.env is tracked in git')
+    expect(titles).toContain('P1 Flaky pipeline step test:integration')
+    expect(titles).toContain('P2 Add tests next to src/payouts/batch.ts')
+    expect(titles).toContain('P3 No rule covers scripts/payouts/')
+    expect(titles.some((t) => t.startsWith('P3 Old TODO in charge.ts'))).toBe(true)
+    // the fresh TODO in refund.service.ts is not old enough
+    expect(titles.some((t) => t.includes('idempotency keys table'))).toBe(false)
+    expect(r.autoInboxed).toBe(2)
+    const inbox = await api.listFollowUps()
+    expect(inbox.items.filter((f) => f.origin.kind === 'health').map((f) => f.priority)).toEqual([1, 1])
+    expect(r.findings.filter((f) => f.priority <= 1).every((f) => f.followUp?.status === 'new')).toBe(true)
+    expect(r.trend).toHaveLength(1)
+    expect(r.trend[0]?.open).toBe(2)
+  })
+
+  it('sends a chosen finding to the Inbox once and keeps it after a refresh', async () => {
+    const { api } = controller()
+    const r = await api.getHealth('acme/payments-api')
+    const p2 = r.findings.find((f) => f.priority === 2) as NonNullable<(typeof r.findings)[number]>
+    const after = await api.healthToInbox('acme/payments-api', [p2.id, p2.id])
+    expect(after.findings.find((f) => f.id === p2.id)?.followUp?.status).toBe('new')
+    const again = await api.getHealth('acme/payments-api', { refresh: true })
+    expect(again.autoInboxed).toBe(2)
+    expect(again.findings.find((f) => f.id === p2.id)?.firstSeen).toBe(p2.firstSeen)
+    expect((await api.listFollowUps()).items.filter((f) => f.origin.kind === 'health')).toHaveLength(3)
+  })
+})
+
+describe('health scan', () => {
+  it('scans the hot files once, sends P0–P1 to the Inbox and suggests where to dig next', async () => {
+    const { api } = controller()
+    const before = await api.getHealth('acme/payments-api')
+    expect(before.scan).toBeNull()
+    expect(before.estimate.quick.files).toBeGreaterThan(5)
+    expect(before.estimate.changes).toBeNull()
+    const r = await api.scanHealth('acme/payments-api', { mode: 'quick' })
+    expect(r.scan).toMatchObject({ mode: 'quick', capped: false, found: 6 })
+    expect(r.scan?.tokens).toBeGreaterThan(50_000)
+    const agent = r.findings.filter((f) => f.source === 'agent')
+    expect(agent.map((f) => f.priority).sort()).toEqual([0, 0, 1, 2, 2, 3])
+    // P0–P1 with medium or high confidence: the three agent ones plus the two free ones
+    expect(r.autoInboxed).toBe(5)
+    expect(r.deeper.map((d) => d.depth)).toEqual([1, 1, 1])
+
+    // a suggested scan adds findings, is marked done, and suggests nothing more (depth 2 is the last)
+    const dig = r.deeper[1] as NonNullable<(typeof r.deeper)[number]>
+    const after = await api.scanHealth('acme/payments-api', { mode: 'focus', suggestionId: dig.id })
+    expect(after.scan?.focus).toBe(dig.title)
+    expect(after.deeper.map((d) => d.id)).not.toContain(dig.id)
+    expect(after.findings.some((f) => f.title === 'Payout and ledger rows are written outside one transaction')).toBe(true)
+
+    // dismissed suggestions do not come back after another quick scan
+    const gone = after.deeper[0] as NonNullable<(typeof after.deeper)[number]>
+    await api.dismissHealthSuggestion('acme/payments-api', gone.id)
+    const again = await api.scanHealth('acme/payments-api', { mode: 'quick' })
+    expect(again.deeper.map((d) => d.title)).not.toContain(gone.title)
+    expect(again.findings.filter((f) => f.source === 'agent')).toHaveLength(7)
+  })
+
+  it('rescans only the files changed in main since the last scan', async () => {
+    const { api } = controller()
+    await api.getHealth('acme/payments-api')
+    await api.scanHealth('acme/payments-api', { mode: 'quick' })
+    const r = await api.getHealth('acme/payments-api', { refresh: true })
+    expect(r.estimate.changes?.files).toBe(4)
+    expect(r.estimate.changes?.tokens).toBeLessThan(r.estimate.quick.tokens)
+    const after = await api.scanHealth('acme/payments-api', { mode: 'changes' })
+    expect(after.scan).toMatchObject({ mode: 'changes', files: 4 })
+    expect(after.estimate.changes?.files).toBe(0)
+    // findings on files the rescan did not read are kept
+    expect(after.findings.some((f) => f.where[0]?.path === 'src/webhooks/psp.controller.ts')).toBe(true)
+  })
+})

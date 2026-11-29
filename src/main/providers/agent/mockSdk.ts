@@ -15,6 +15,7 @@ import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { RESPONSE_FORMAT_HEADING } from './assessPrompt'
 import { LEARN_HEADING, NOTES_HEADING } from '@shared/domain/memory'
+import { SCAN_FILES_HEADING, SCAN_WRAP_UP } from '@shared/domain/healthScan'
 
 /**
  * Scripted stand-in for @cursor/sdk. Used by tests and by `VG_CURSOR_SDK=mock pnpm dev`,
@@ -148,7 +149,11 @@ export class MockCursorSdk implements CursorSdk {
         const used = 3_000 + Math.round(message.length / 4)
         u.tokens += used
         u.cents += used / 10_000
-        const steps = message.includes(RESPONSE_FORMAT_HEADING) ? assessSteps(message, options.local.cwd, used) : []
+        const steps = message.includes(RESPONSE_FORMAT_HEADING)
+          ? assessSteps(message, options.local.cwd, used)
+          : message.includes(SCAN_FILES_HEADING)
+            ? scanSteps(message, options.local.cwd)
+            : []
         return this.run(`${agentId}-run-${turn}`, text, used, steps)
       },
       close: () => void this.calls.push({ kind: 'close', agentId }),
@@ -210,6 +215,15 @@ function assessSteps(message: string, cwd: string, used: number): SdkStreamMessa
   return out
 }
 
+/** A health scan reads each listed file; every read costs 30k tokens, so a low ceiling trips. */
+function scanSteps(message: string, cwd: string): SdkStreamMessage[] {
+  const files = [...message.matchAll(/^- (src\/\S+)$/gm)].map((m) => m[1] as string)
+  return files.flatMap((f, n): SdkStreamMessage[] => [
+    { type: 'tool_call', call_id: `s${n}`, name: 'read', status: 'completed', args: { path: `${cwd}/${f}` } },
+    { type: 'usage', usage: { totalTokens: 30_000 } }
+  ])
+}
+
 async function mockEdit(cwd: string, message: string, turn: number): Promise<void> {
   const asked = message.split('\n').filter(Boolean).pop() ?? ''
   await appendFile(join(cwd, 'MOCK_CHANGES.md'), `${turn === 1 ? '# Mock changes\n\n' : ''}- ${asked.slice(0, 200)}\n`)
@@ -217,6 +231,13 @@ async function mockEdit(cwd: string, message: string, turn: number): Promise<voi
 
 /** Valid JSON for every `### id=…` rule in an assessment prompt; a short echo for chat. */
 function defaultReply(message: string): string {
+  if (message.includes(SCAN_FILES_HEADING) || message.includes(SCAN_WRAP_UP)) {
+    const partial = message.includes(SCAN_WRAP_UP)
+    return JSON.stringify({
+      findings: [{ lens: 'bug', category: 'bugfix', priority: 1, title: partial ? 'Mock: found before the ceiling' : 'Mock: missing null check', body: 'Mock Cursor finding.', where: [{ path: 'src/a.ts', line: 3 }], done: ['A test covers it'], effort: 'hour', impact: 'high', confidence: 'medium' }],
+      deeper: [{ title: 'Mock: look at the callers', why: 'mock', files: ['src/**'], lens: 'bug' }]
+    })
+  }
   if (message.includes(LEARN_HEADING)) {
     const first = /^- id=(c\d+) · /m.exec(message)?.[1]
     return JSON.stringify({

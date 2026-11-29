@@ -32,6 +32,10 @@ import { parseConfluenceRef } from '@shared/domain/atlassianText'
 import { normalizeAppearance, type Appearance } from '@shared/themes'
 import { FollowUpBox } from './followups'
 import { RuleAdvisor } from './ruleAdvisor'
+import { MetricsBox } from './metrics'
+import { HealthBox } from './health'
+import { changedSince, readRepoFacts } from './healthGit'
+import { DEMO_CHANGED_FILES, demoRepoFacts } from './demo/health'
 import { doNowRequest, handoffMarkdown, slugify } from '@shared/domain/followups'
 import type { FollowUp, MemoryStatus } from '@shared/types'
 import { MEMORY_STATUSES } from '@shared/types'
@@ -210,6 +214,32 @@ export class AppController {
     memory: this.memory,
     demo: () => this.demoMode
   })
+  private readonly metrics = new MetricsBox({
+    store: () => this.snapshots,
+    bitbucket: () => this.bitbucket,
+    repos: () => this.repos(),
+    me: () => this.bitbucket.whoAmI()
+  })
+  private readonly health = new HealthBox({
+    store: () => this.snapshots,
+    repos: () => this.repos(),
+    language: () => this.language,
+    metrics: this.metrics,
+    followUps: this.box,
+    facts: async (s) => {
+      // demo repos point into the app's fixtures, which are not clones: canned facts
+      if (this.demoMode) return demoRepoFacts(s.id)
+      return s.localPath && (await this.worktrees.isGitRepo(s.localPath)) ? readRepoFacts(s.localPath) : null
+    },
+    changedSince: async (s, commit) => {
+      if (this.demoMode) return s.slug === 'payments-api' ? [...DEMO_CHANGED_FILES] : []
+      return s.localPath && (await this.worktrees.isGitRepo(s.localPath)) ? changedSince(s.localPath, commit) : null
+    },
+    rules: async (s) => (s.localPath ? (await loadRepoRules(s.localPath)).rules : []),
+    countIssues: (jql) => this.atlassian.countIssues(jql),
+    agent: () => this.agent,
+    emit: (e) => this.d.emit?.(e)
+  })
 
   constructor(private readonly d: AppDeps) {
     this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
@@ -290,6 +320,13 @@ export class AppController {
         if (epic) snapshots.setJson(`epic:${pr.key}`, epic)
         const chat = demoChat(ref)
         if (chat.length) snapshots.appendChat(pr.key, chat)
+        if (canned && pr.state === 'OPEN') {
+          const answers = chat.filter((m) => m.role === 'agent').length
+          snapshots.setJson(`spend:${pr.key}`, {
+            assess: { runs: 1, tokens: canned.tokens, usd: canned.costUsd },
+            ...(answers ? { chat: { runs: answers, tokens: answers * 7_400, usd: answers * 0.015 } } : {})
+          })
+        }
       }
       for (const m of demoMemories()) snapshots.putMemory(m)
       for (const run of demoLearnRuns()) snapshots.setJson(`learn.run:${run.repoId}`, run)
@@ -762,6 +799,13 @@ export class AppController {
         return path ? { path } : null
       },
 
+      getRepoMetrics: async (repoId, opts) => this.metrics.metrics(repoId, opts),
+      getPrJourney: async (key) => this.metrics.journey(await this.service.pullRequest(key)),
+      getHealth: async (repoId, opts) => this.health.report(repoId, opts ?? {}),
+      healthToInbox: async (repoId, ids) => this.health.toInbox(repoId, ids),
+      scanHealth: async (repoId, opts) => this.health.scan(repoId, opts),
+      cancelHealthScan: async (repoId) => this.health.cancelScan(repoId),
+      dismissHealthSuggestion: async (repoId, id) => this.health.dismissSuggestion(repoId, id),
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)
         const ownSite = !!site && url.startsWith(`https://${site}/`)
@@ -800,4 +844,7 @@ class NotConfiguredBitbucket implements BitbucketProvider {
   listPipelineSteps = async () => this.fail()
   getStepLog = async () => this.fail()
   getMergeChecks = async () => this.fail()
+  listRepoPullRequests = async () => this.fail()
+  listActivity = async () => this.fail()
+  listRepoPipelines = async () => this.fail()
 }

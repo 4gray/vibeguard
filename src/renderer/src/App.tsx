@@ -7,6 +7,7 @@ import { AccountScreen } from './screens/Account'
 import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
 import { CompanyRulesScreen } from './screens/CompanyRules'
+import { AppearanceScreen } from './screens/Appearance'
 
 export function App() {
   const route = useRoute()
@@ -28,5 +29,7 @@ export function App() {
       return <BudgetScreen />
     case 'company-rules':
       return <CompanyRulesScreen />
+    case 'appearance':
+      return <AppearanceScreen />
   }
 }

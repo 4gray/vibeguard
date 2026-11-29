@@ -6,6 +6,7 @@ import type {
   ChangeProposal,
   ChatMessage,
   ContextLink,
+  DescriptionSummary,
   JiraIssue,
   LineRef,
   AssessNotice,
@@ -17,6 +18,7 @@ import type {
   RepoSettings,
   RulesLoadResult,
   Stack,
+  UiLanguage,
   Usage,
   VibeEvent
 } from '@shared/types'
@@ -33,6 +35,8 @@ import type { Store } from './store/types'
 import type { Workspace } from './worktree'
 import { AgentError } from './providers/agent/errors'
 import { rulesHash } from './providers/agent/assessPrompt'
+import { descriptionHash } from './providers/agent/summaryPrompt'
+import { tmpdir } from 'node:os'
 import { buildRow, compareByReadiness, compareByUpdated, matchesQuery, type PrSnapshot } from './view'
 import type { FollowUpBox } from './followups'
 import { followUpsFromBugbot, followUpsFromComments, type HandoffContext } from '@shared/domain/followups'
@@ -51,6 +55,8 @@ export interface PrServiceDeps {
   /** PR worktrees; without it the agent gets no folder (fine for the fake) */
   workspaces?: WorkspaceProvider
   emit?: (e: VibeEvent) => void
+  /** language of the agent's answers; a description summary is kept per language */
+  language?: () => UiLanguage
   now?: () => number
   listTtlMs?: number
   /** the Inbox; absent in tests that do not need it */
@@ -393,6 +399,7 @@ export class PrService {
     }
 
     const chat = this.d.snapshots.getChat(key)
+    const summary = this.d.snapshots.getJson<DescriptionSummary>(`descSummary:${key}`)
     const changes: Record<string, ChangeProposal> = {}
     for (const m of chat) {
       const c = m.changeId ? this.change(m.changeId) : undefined
@@ -412,6 +419,7 @@ export class PrService {
       stackRail,
       worktreePath: await this.agentFolder(pr, settings),
       chat,
+      descriptionSummary: summary ? { ...summary, stale: summary.hash !== descriptionHash(pr.description, this.lang()) } : null,
       changes,
       models: await this.d.agent.listModels().catch(() => []),
       settings,
@@ -502,6 +510,41 @@ export class PrService {
     }
     if (out.assessed.length) this.d.emit?.({ type: 'assessed', prKeys: out.assessed })
     return out
+  }
+
+  private lang(): UiLanguage {
+    return this.d.language?.() ?? 'en'
+  }
+
+  /**
+   * A short summary of the PR description, kept by PR. It is made again only when the
+   * description or the language changed (or `force`), so opening the PR again costs nothing.
+   */
+  async summarizeDescription(key: string, opts: { force?: boolean } = {}): Promise<DescriptionSummary> {
+    const pr = await this.findPr(key)
+    if (!pr.description.trim()) throw new AgentError('description-empty')
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const language = this.lang()
+    const hash = descriptionHash(pr.description, language)
+    const saved = this.d.snapshots.getJson<DescriptionSummary>(`descSummary:${key}`)
+    if (!opts.force && saved?.hash === hash) return saved
+    const usage = this.d.snapshots.getUsage(today(this.now()))
+    if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
+    const model = settings.chatModel
+    // the text is in the prompt: any folder will do, so no worktree is made for this
+    const reply = await this.d.agent.summarize({ pr, model, language, cwd: settings.localPath || tmpdir() })
+    const s: DescriptionSummary = {
+      hash,
+      language,
+      text: reply.text,
+      model,
+      createdOn: new Date(this.now()).toISOString(),
+      tokens: reply.tokens,
+      costUsd: reply.costUsd
+    }
+    this.d.snapshots.setJson(`descSummary:${key}`, s)
+    this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    return s
   }
 
   /** One assessment with live progress; the PR screen can stop it with `cancelAssess`. */

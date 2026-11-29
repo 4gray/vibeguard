@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RulesOverview, VibeApi } from '@shared/ipc'
 import { homedir } from 'node:os'
-import type { CompanyRules, UiLanguage, AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
+import type { CompanyRules, PullRequest, RecentPr, UiLanguage, AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { HARNESS_PATH, toHarnessYaml, triggerFromYaml } from '@shared/domain/harness'
 import type { BitbucketProvider } from './providers/bitbucket/types'
@@ -66,6 +66,9 @@ export interface AppDeps {
   lateCostDelaysMs?: number[]
 }
 
+/** how many recently viewed PRs are kept */
+const RECENT_KEEP = 12
+
 const K = {
   demo: 'account.demoMode',
   email: 'bitbucket.email',
@@ -79,7 +82,9 @@ const K = {
   atlSite: 'atlassian.site',
   atlEmail: 'atlassian.email',
   company: 'company.rules',
-  demoCompany: 'demo.company.rules'
+  demoCompany: 'demo.company.rules',
+  recent: 'recent.prs',
+  demoRecent: 'demo.recent.prs'
 }
 
 interface CursorMeta {
@@ -291,6 +296,7 @@ export class AppController {
       loadRules: loadRepoRules,
       atlassian: this.atlassian,
       workspaces: this.worktrees,
+      language: () => this.language,
       ...(this.d.emit ? { emit: this.d.emit } : {})
     })
   }
@@ -417,11 +423,41 @@ export class AppController {
     return r
   }
 
+  /** Recently viewed PRs live in the main store, demo and real apart, so they survive restarts. */
+  private recentKey(): string {
+    return this.demoMode ? K.demoRecent : K.recent
+  }
+
+  private recordView(pr: PullRequest): void {
+    const entry: RecentPr = {
+      key: pr.key,
+      repoId: `${pr.workspace}/${pr.repo}`,
+      repo: pr.repo,
+      id: pr.id,
+      title: pr.title,
+      state: pr.state,
+      viewedAt: new Date().toISOString()
+    }
+    const rest = (this.d.store.getJson<RecentPr[]>(this.recentKey()) ?? []).filter((r) => r.key !== pr.key)
+    this.d.store.setJson(this.recentKey(), [entry, ...rest].slice(0, RECENT_KEEP))
+  }
+
+  private recentPrs(): RecentPr[] {
+    const repos = new Set(this.repos().map((r) => r.id))
+    return (this.d.store.getJson<RecentPr[]>(this.recentKey()) ?? []).filter((r) => repos.has(r.repoId))
+  }
+
   /** The object exposed over IPC. */
   api(): VibeApi {
     return {
       listPrs: (args) => this.service.listPrs(args),
-      getPr: (key) => this.service.getPr(key),
+      getPr: async (key) => {
+        const d = await this.service.getPr(key)
+        this.recordView(d.pr)
+        return d
+      },
+      summarizeDescription: (key, opts) => this.service.summarizeDescription(key, opts),
+      recentPrs: async () => this.recentPrs(),
       assess: (keys, opts) => this.service.assess(keys, opts),
       cancelAssess: async (key) => this.service.cancelAssess(key),
       assessing: async () => this.service.assessing(),

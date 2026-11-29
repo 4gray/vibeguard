@@ -7,6 +7,7 @@ const ISSUE_TTL = 10 * 60_000
 const PAGES_TTL = 30 * 60_000
 const META_TTL = 30 * 60_000
 const SPRINT_TTL = 10 * 60_000
+const COUNT_TTL = 30 * 60_000
 
 interface Cached<T> {
   at: number
@@ -71,6 +72,12 @@ export class AtlassianContext {
   async activeSprint(boardId: number, force = false): Promise<{ id: number; name: string } | null> {
     if (!this.configured) throw new Error('atlassian-not-configured')
     return this.cached(`jira.sprint:${boardId}`, SPRINT_TTL, () => this.provider.activeSprint(boardId), force)
+  }
+
+  /** Issue counts for the health checks; null without a connection. */
+  async countIssues(jql: string, force = false): Promise<number | null> {
+    if (!this.configured) return null
+    return this.cached(`jira.count:${jql}`, COUNT_TTL, () => this.provider.countIssues(jql), force)
   }
 
   /** Writes, never cached: only after the user pressed Create. */

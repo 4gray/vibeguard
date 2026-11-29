@@ -667,7 +667,7 @@ export interface FollowUpDraft {
 }
 
 export interface FollowUpOrigin {
-  kind: 'assessment' | 'chat' | 'comment' | 'bugbot' | 'manual'
+  kind: 'assessment' | 'chat' | 'comment' | 'bugbot' | 'manual' | 'health'
   /** reviewer name for a comment, model for the agent */
   author?: string
   /** the reviewer's words, shortened */
@@ -1015,3 +1015,65 @@ export interface PrJourney {
 }
 
 export type SpendKind = 'assess' | 'chat' | 'change' | 'other'
+
+// ---------- repo health ----------
+
+export type HealthLens = 'bug' | 'security' | 'quick-win' | 'improvement'
+export const HEALTH_LENSES: readonly HealthLens[] = ['bug', 'security', 'quick-win', 'improvement']
+export type HealthSource = 'agent' | 'git' | 'pipelines' | 'bugbot' | 'jira' | 'rules'
+export type HealthLevel = 'high' | 'medium' | 'low'
+export type HealthEffort = 'hour' | 'day' | 'more'
+
+/** One thing a health check found. Goes to the Inbox as a follow-up with the same dedupe key. */
+export interface HealthFinding extends FollowUpDraft {
+  /** = dedupeKey; stable across checks */
+  id: string
+  lens: HealthLens
+  where: FollowUpWhere[]
+  done: string[]
+  effort: HealthEffort
+  impact: HealthLevel
+  confidence: HealthLevel
+  source: HealthSource
+  /** PRs, runs or issues behind it, one line */
+  evidence?: string
+  dedupeKey: string
+  /** when a check first saw it */
+  firstSeen: string
+  /** the follow-up it became, if any, and where that follow-up is now */
+  followUp?: { id: string; status: FollowUpStatus }
+}
+
+export type HealthCheckId = 'secrets' | 'env' | 'hotspots' | 'uncovered' | 'todos' | 'flaky' | 'bugbot' | 'jira'
+export const HEALTH_CHECKS: readonly HealthCheckId[] = ['secrets', 'env', 'hotspots', 'uncovered', 'todos', 'flaky', 'bugbot', 'jira']
+
+/** One free check: found something, found nothing, or could not run (no clone, no Jira). */
+export interface HealthCheck {
+  id: HealthCheckId
+  status: 'found' | 'clean' | 'skipped'
+  count: number
+  /** why it was skipped, or a figure to show (e.g. "3 Highest") */
+  note?: string
+}
+
+/** A file that changes often: commits in 90 days × its size, and whether a test sits next to it. */
+export interface Hotspot {
+  path: string
+  changes: number
+  lines: number
+  tested: boolean
+}
+
+export interface HealthReport {
+  repoId: string
+  checkedAt: string
+  /** main's commit the checks looked at; null without a clone */
+  head: string | null
+  findings: HealthFinding[]
+  checks: HealthCheck[]
+  hotspots: Hotspot[]
+  /** open P0 + P1 after each check, oldest first */
+  trend: { at: string; open: number }[]
+  /** follow-ups this check put into the Inbox by itself (P0–P1, medium confidence or more) */
+  autoInboxed: number
+}

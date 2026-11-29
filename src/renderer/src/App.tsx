@@ -14,6 +14,7 @@ import { AssessToasts } from './components/AssessNotices'
 import { InboxScreen } from './screens/Inbox'
 import { MemoryScreen } from './screens/Memory'
 import { MetricsScreen } from './screens/Metrics'
+import { HealthScreen } from './screens/Health'
 
 export function App() {
   return (
@@ -48,6 +49,8 @@ function Screen() {
       return <RepoSettingsScreen repoId={route.repoId} />
     case 'metrics':
       return <MetricsScreen key={route.repoId} repoId={route.repoId} />
+    case 'health':
+      return <HealthScreen key={route.repoId} repoId={route.repoId} />
     case 'rules':
       return <RuleSuggestionsScreen key={`${route.repoId}|${route.id ?? ''}`} repoId={route.repoId} {...(route.id ? { id: route.id } : {})} />
     case 'add-repo':

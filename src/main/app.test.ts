@@ -985,3 +985,33 @@ describe('rule suggestions (demo)', () => {
     await expect(api.ruleFromMemory('mem-demo-contract')).rejects.toThrow('memory-not-active')
   })
 })
+
+describe('metrics', () => {
+  it('reads the demo history once and counts the repo, then only my PRs', async () => {
+    const { api } = controller()
+    const team = await api.getRepoMetrics('acme/payments-api', { scope: 'team', weeks: 12 })
+    expect(team.synced.prs).toBeGreaterThan(100)
+    expect(team.synced.runs).toBeGreaterThan(100)
+    expect(team.merged).toBeGreaterThan(50)
+    expect(team.timetable).toHaveLength(12)
+    expect(team.weekly).toHaveLength(12)
+    expect(team.kpis.find((k) => k.id === 'firstReview')?.worse).toBe(true)
+    expect(team.flaky[0]?.step).toBe('test:integration')
+    expect(team.onset?.step).toBe('test:integration')
+    expect(team.reviewers.length).toBeGreaterThan(2)
+    const mine = await api.getRepoMetrics('acme/payments-api', { scope: 'mine', weeks: 12 })
+    expect(mine.merged).toBeLessThan(team.merged)
+    expect(mine.synced.at).toBe(team.synced.at)
+  })
+
+  it('draws one PR path with the repo to compare and what the agent cost', async () => {
+    const { api } = controller()
+    const j = await api.getPrJourney('acme/payments-api#413')
+    expect(j.stops[0]?.kind).toBe('opened')
+    expect(j.stops.at(-1)?.kind).toBe('now')
+    expect(j.stops.some((s) => s.kind === 'pipeline-failed' && s.who === 'test:integration')).toBe(true)
+    expect(j.failedRuns).toBe(1)
+    expect(j.repo?.prs).toBeGreaterThan(20)
+    expect(j.spend.map((s) => s.kind)).toContain('assess')
+  })
+})

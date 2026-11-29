@@ -32,6 +32,7 @@ import { parseConfluenceRef } from '@shared/domain/atlassianText'
 import { normalizeAppearance, type Appearance } from '@shared/themes'
 import { FollowUpBox } from './followups'
 import { RuleAdvisor } from './ruleAdvisor'
+import { MetricsBox } from './metrics'
 import { doNowRequest, handoffMarkdown, slugify } from '@shared/domain/followups'
 import type { FollowUp, MemoryStatus } from '@shared/types'
 import { MEMORY_STATUSES } from '@shared/types'
@@ -210,6 +211,12 @@ export class AppController {
     memory: this.memory,
     demo: () => this.demoMode
   })
+  private readonly metrics = new MetricsBox({
+    store: () => this.snapshots,
+    bitbucket: () => this.bitbucket,
+    repos: () => this.repos(),
+    me: () => this.bitbucket.whoAmI()
+  })
 
   constructor(private readonly d: AppDeps) {
     this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
@@ -290,6 +297,13 @@ export class AppController {
         if (epic) snapshots.setJson(`epic:${pr.key}`, epic)
         const chat = demoChat(ref)
         if (chat.length) snapshots.appendChat(pr.key, chat)
+        if (canned && pr.state === 'OPEN') {
+          const answers = chat.filter((m) => m.role === 'agent').length
+          snapshots.setJson(`spend:${pr.key}`, {
+            assess: { runs: 1, tokens: canned.tokens, usd: canned.costUsd },
+            ...(answers ? { chat: { runs: answers, tokens: answers * 7_400, usd: answers * 0.015 } } : {})
+          })
+        }
       }
       for (const m of demoMemories()) snapshots.putMemory(m)
       for (const run of demoLearnRuns()) snapshots.setJson(`learn.run:${run.repoId}`, run)
@@ -762,6 +776,8 @@ export class AppController {
         return path ? { path } : null
       },
 
+      getRepoMetrics: async (repoId, opts) => this.metrics.metrics(repoId, opts),
+      getPrJourney: async (key) => this.metrics.journey(await this.service.pullRequest(key)),
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)
         const ownSite = !!site && url.startsWith(`https://${site}/`)

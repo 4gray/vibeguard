@@ -45,7 +45,10 @@ import type {
   JiraFieldInfo,
   JiraProjectMeta,
   RulePatch,
-  RuleSuggestion
+  RuleSuggestion,
+  MetricsScope,
+  PrJourney,
+  RepoMetrics
 } from './types'
 
 export type PrFilter =
@@ -375,6 +378,11 @@ export interface VibeApi {
   /** Markdown backup through a save dialog */
   exportMemories(): Promise<{ path: string } | null>
 
+  /** repo metrics from Bitbucket history, no agent; reads what is new since the last look */
+  getRepoMetrics(repoId: string, opts: { scope: MetricsScope; weeks: number; refresh?: boolean }): Promise<RepoMetrics>
+  /** one PR's stops, compared with the repo, and what the agent cost on it */
+  getPrJourney(key: string): Promise<PrJourney>
+
   openExternal(url: string): Promise<void>
 }
 
@@ -445,6 +453,8 @@ export const API_METHODS = [
   'learnMemories',
   'setLearning',
   'exportMemories',
+  'getRepoMetrics',
+  'getPrJourney',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

@@ -9,7 +9,7 @@ import { clock, relative, thousands, usd } from '../lib/format'
 import { TitleBar } from '../components/TitleBar'
 import { GateTicks, Icon, RailItem, readinessText } from '../components/ui'
 import { RecentSection } from '../components/RecentSection'
-import { InboxItem } from '../components/InboxItem'
+import { InboxItem, MemoryItem } from '../components/InboxItem'
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
 
@@ -292,8 +292,8 @@ export function BugbotCounts({ counts }: { counts: Partial<Record<Severity, numb
   )
 }
 
-/** The list's rail; the Inbox screen shows it too, with no filter selected. */
-export function ListRail({ filter, data }: { filter: PrFilter | null; data: PrListResult | undefined }) {
+/** The list's rail; the Inbox and Memory screens show it too, with no filter selected. */
+export function ListRail({ filter, data, here }: { filter: PrFilter | null; data: PrListResult | undefined; here?: 'inbox' | 'memory' }) {
   const rail = data?.rail
   const to = (f: PrFilter) => () => go({ screen: 'list', filter: f })
   const on = (f: PrFilter) => !!filter && sameFilter(f, filter)
@@ -302,7 +302,8 @@ export function ListRail({ filter, data }: { filter: PrFilter | null; data: PrLi
     <nav className="rail">
       <div className="scroll">
         <h6>{t.rail.work}</h6>
-        <InboxItem on={!filter} />
+        <InboxItem on={here === 'inbox'} />
+        <MemoryItem on={here === 'memory'} />
         <RailItem on={on({ kind: 'mine' })} onClick={to({ kind: 'mine' })} count={rail?.mine}>
           {t.rail.mine}
         </RailItem>

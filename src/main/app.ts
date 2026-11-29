@@ -32,7 +32,12 @@ import { parseConfluenceRef } from '@shared/domain/atlassianText'
 import { normalizeAppearance, type Appearance } from '@shared/themes'
 import { FollowUpBox } from './followups'
 import { doNowRequest, handoffMarkdown, slugify } from '@shared/domain/followups'
-import type { FollowUp } from '@shared/types'
+import type { FollowUp, MemoryStatus } from '@shared/types'
+import { MEMORY_STATUSES } from '@shared/types'
+import { MemoryBox } from './memory'
+import { demoLearnRuns, demoMemories } from './demo/memories'
+import { memoriesMarkdown } from '@shared/domain/memory'
+import type { LearnRun } from '@shared/ipc'
 
 /** Things only the Electron shell can do; injected so the controller stays testable. */
 export interface Platform {
@@ -194,6 +199,7 @@ export class AppController {
   private login: AbortController | null = null
   private snapshots!: Store
   private readonly box = new FollowUpBox({ store: () => this.snapshots })
+  private readonly memory = new MemoryBox({ store: () => this.snapshots })
 
   constructor(private readonly d: AppDeps) {
     this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
@@ -275,6 +281,8 @@ export class AppController {
         const chat = demoChat(ref)
         if (chat.length) snapshots.appendChat(pr.key, chat)
       }
+      for (const m of demoMemories()) snapshots.putMemory(m)
+      for (const run of demoLearnRuns()) snapshots.setJson(`learn.run:${run.repoId}`, run)
       snapshots.addUsage(today(Date.now()), 412_000, 0.31)
       this.atlassian = new AtlassianContext(new FixtureAtlassianProvider(), snapshots, () => this.companyRules())
     } else {
@@ -288,6 +296,8 @@ export class AppController {
     this.snapshots = snapshots
     this.service = new PrService({
       followUps: this.box,
+      memory: this.memory,
+      autoLearn: !this.demoMode,
       bitbucket: this.bitbucket,
       agent: this.agent,
       git: new LocalGitProvider(),
@@ -684,6 +694,45 @@ export class AppController {
         this.d.platform.writeClipboard?.(handoffMarkdown(f, ctx))
         this.box.mark(id, { status: 'handed-off', handoff: { at: new Date().toISOString() } })
         return { path, copied }
+      },
+
+      listMemories: async () => {
+        const items = this.memory.all()
+        const runs = this.repos()
+          .map((r) => this.service.lastLearnRun(r.id))
+          .filter((x): x is LearnRun => !!x)
+          .sort((a, b) => b.at.localeCompare(a.at))
+        const counts = Object.fromEntries(MEMORY_STATUSES.map((s) => [s, 0])) as Record<MemoryStatus, number>
+        for (const m of items) counts[m.status]++
+        const lastRun = runs[0]
+        return {
+          items,
+          counts,
+          repos: this.repos().map((r) => {
+            const run = this.service.lastLearnRun(r.id)
+            return { id: r.id, slug: r.slug, learning: r.learning !== false, ...(run ? { lastRun: run } : {}) }
+          }),
+          ...(lastRun ? { lastRun } : {}),
+          running: this.service.learningNow
+        }
+      },
+      updateMemory: async (id, patch) => {
+        if (patch.repoId) this.repoById(patch.repoId)
+        return this.memory.update(id, patch)
+      },
+      forgetMemory: async (id) => this.memory.forget(id),
+      learnMemories: (repoId) => this.service.learn(repoId ? { repoId } : {}),
+      setLearning: async (repoId, on) => {
+        const list = this.repos()
+        const i = list.findIndex((r) => r.id === repoId)
+        if (i < 0) throw new Error(`Unknown repo ${repoId}`)
+        list[i] = { ...(list[i] as RepoSettings), learning: on }
+        this.saveRepos(list)
+      },
+      exportMemories: async () => {
+        const slug = (id: string) => this.repos().find((r) => r.id === id)?.slug ?? id
+        const path = await this.d.platform.saveFile('vibeguard-memory.md', memoriesMarkdown(this.memory.all(), slug), 'markdown')
+        return path ? { path } : null
       },
 
       openExternal: async (url) => {

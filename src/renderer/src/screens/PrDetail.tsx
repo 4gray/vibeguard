@@ -4,7 +4,7 @@ import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readiness, RecentPr, RiskFactor, RuleResult } from '@shared/types'
 import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
-import { api, codeText, errorText, keys, useAccount, useAssess, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
+import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
 import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
@@ -15,7 +15,7 @@ import { Markdown } from '../components/Markdown'
 import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
 import { RecentSection } from '../components/RecentSection'
-import { InboxItem } from '../components/InboxItem'
+import { InboxItem, MemoryItem } from '../components/InboxItem'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 import { AssessProgress } from '../components/AssessProgress'
@@ -469,6 +469,14 @@ function Verdict({ d }: { d: PrDetail }) {
               </span>
               {a.toolCalls ? <> · {t.detail.toolCalls(a.toolCalls)}</> : null} ·{' '}
               {a.costReported === false ? <span title={t.detail.costUnknownHint}>{t.detail.costUnknown}</span> : usd(a.costUsd)}
+              {!!a.memory?.sent.length && (
+                <>
+                  {' · '}
+                  <button type="button" className="linkish" onClick={() => go({ screen: 'memory', status: 'active', ...(a.memory?.used[0] ? { id: a.memory.used[0] } : {}) })}>
+                    {t.memory.notes(a.memory.used.length, a.memory.sent.length)}
+                  </button>
+                </>
+              )}
               {d.row.assessmentStale && <> · {t.detail.staleAssessment(sha7(a.commit))}</>} ·{' '}
             </>
           ) : (
@@ -889,6 +897,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     onSuccess: () => {
       setText('')
       refresh()
+      void qc.invalidateQueries({ queryKey: ['memories'] })
     }
   })
   const propose = useMutation({
@@ -923,7 +932,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
   }
   const models = d.models.length ? d.models : [model]
   // "Make this change" only under the latest answer, so it reads as a reply to it
-  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent')?.id
+  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent' && !m.remembered)?.id
   const input = useRef<HTMLTextAreaElement>(null)
   // the composer grows with the text, up to about ten lines
   useEffect(() => {
@@ -1019,6 +1028,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
               </div>
             )
           }
+          if (m.remembered) return <Remembered key={m.id} r={m.remembered} />
           const change = m.changeId ? d.changes[m.changeId] : undefined
           const showMake = d.agentAvailable && m.id === lastAgent && !m.id.startsWith('a-')
           return (
@@ -1131,6 +1141,40 @@ function withoutNextBlock(text: string): string {
  * Up to three suggestions under the latest answer. A question is asked on click; a task can be
  * done now (Change mode) or saved to the Inbox with the priority and category the agent proposed.
  */
+/** "remember: …" in the chat: saved at once, with an undo right there. */
+function Remembered({ r }: { r: NonNullable<ChatMessage['remembered']> }) {
+  const qc = useQueryClient()
+  const mem = useMemories().data
+  const gone = !!mem && !mem.items.some((m) => m.id === r.id)
+  const forget = useMutation({
+    mutationFn: () => api.forgetMemory(r.id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['memories'] })
+  })
+  return (
+    <div className="msg remembered">
+      {gone ? (
+        <p className="quiet">{t.memory.undone}</p>
+      ) : (
+        <>
+          <div className="who2">
+            <Icon name="check" /> {r.scope === 'user' ? t.memory.rememberedAll : t.memory.rememberedRepo(r.repoSlug ?? '')}
+          </div>
+          <p>{r.text}</p>
+          <div className="mem-acts">
+            <button type="button" className="linkish" disabled={forget.isPending} onClick={() => forget.mutate()}>
+              {t.memory.undo}
+            </button>
+            {' · '}
+            <button type="button" className="linkish" onClick={() => go({ screen: 'memory', status: 'active', id: r.id })}>
+              {t.memory.openMemory}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function NextLines({ d, m, busy, onAsk, onDo }: { d: PrDetail; m: ChatMessage; busy: boolean; onAsk: (q: string) => void; onDo: (q: string) => void }) {
   const qc = useQueryClient()
   const saved = useMemo(
@@ -1220,6 +1264,7 @@ function DetailRail({
     <nav className="rail">
       <div className="scroll">
         <InboxItem />
+        <MemoryItem />
         <h6>{t.rail.myPrs}</h6>
         {list?.mineOpen.map((p) => {
           const s = readinessShort(p.readiness)

@@ -5,7 +5,8 @@ import { matchesAny } from '@shared/domain/glob'
 import { isGenerated } from '@shared/domain/generated'
 import { AgentError } from './errors'
 import { sanitizeDrafts, FOLLOW_UP_LIMITS } from '@shared/domain/followups'
-import type { FollowUpDraft } from '@shared/types'
+import type { FollowUpDraft, Memory } from '@shared/types'
+import { memoryPromptSection } from '@shared/domain/memory'
 
 /** Caps that keep one assessment inside a predictable token budget. */
 export const LIMITS = {
@@ -59,6 +60,8 @@ export interface AssessPromptInput {
   patch: string | null
   /** the PR's Jira issue; its acceptance criteria get a verdict each */
   jira?: JiraIssue | null
+  /** accepted memories for this PR, as notes (see memoryPromptSection) */
+  memories?: Memory[]
 }
 
 const LEVEL_NOTE: Record<string, string> = { company: ' (company rule, Confluence)', team: ' (team rule, Confluence)' }
@@ -117,6 +120,7 @@ export function compactPatch(patch: string): string {
  */
 export function buildAssessPrompt(i: AssessPromptInput): string {
   const out: string[] = []
+  const notes = memoryPromptSection(i.memories ?? [])
   out.push('## Rules')
   let used = 0
   for (const r of i.rules) {
@@ -137,7 +141,8 @@ export function buildAssessPrompt(i: AssessPromptInput): string {
     ' "rules": [{"id": "<rule id>", "verdict": "pass" | "warn" | "fail", "evidence": "file:line  snippet (for warn/fail)"}],',
     ` "riskFactors": [{"points": <integer from -${LIMITS.riskPoints} to ${LIMITS.riskPoints}>, "text": "why this PR is riskier or safer"}],` +
       (ac.length ? '\n "acceptance": [{"id": "ac1", "met": true | false, "note": "what is missing (when not met)"}],' : ''),
-    ' "followUps": [{"title": "imperative, under 80 characters", "body": "why it matters, 1–3 sentences", "category": "bugfix" | "optimization" | "refactor" | "tests" | "security" | "style" | "docs", "priority": 0 | 1 | 2 | 3, "where": ["path:line"], "done": ["check that says it is done"]}]}',
+    ' "followUps": [{"title": "imperative, under 80 characters", "body": "why it matters, 1–3 sentences", "category": "bugfix" | "optimization" | "refactor" | "tests" | "security" | "style" | "docs", "priority": 0 | 1 | 2 | 3, "where": ["path:line"], "done": ["check that says it is done"]}]' +
+      (notes ? ',\n "notesUsed": ["n1"]}' : '}'),
     '',
     '- A verdict for EVERY rule in the list; copy the id as is.',
     ...(ac.length ? ['- acceptance: one entry per criterion id. met only when this PR (or the code it builds on) clearly does it.'] : []),
@@ -145,7 +150,8 @@ export function buildAssessPrompt(i: AssessPromptInput): string {
     '- pass: the rule holds or does not apply to these changes. warn: doubtful. fail: clearly broken by this PR.',
     '- warn and fail only with evidence from the diff.',
     `- riskFactors: up to ${LIMITS.riskFactors} factors the harness does not count itself (it already counts diff size, migrations and Bugbot). An empty array is fine.`,
-    `- followUps: up to ${FOLLOW_UP_LIMITS.perAssessment} things worth doing that this PR does NOT need to merge: bugs nearby, missing tests, slow code, unclear docs. Not rule violations (those are verdicts) and not what reviewers already asked for. Priority 0 = a production bug, 1 = soon, 2 = normal, 3 = some day. An empty array is fine and usual.`
+    `- followUps: up to ${FOLLOW_UP_LIMITS.perAssessment} things worth doing that this PR does NOT need to merge: bugs nearby, missing tests, slow code, unclear docs. Not rule violations (those are verdicts) and not what reviewers already asked for. Priority 0 = a production bug, 1 = soon, 2 = normal, 3 = some day. An empty array is fine and usual.`,
+    ...(notes ? ['- notesUsed: ids of the notes that changed what you checked or wrote. An empty array is fine.'] : [])
   )
 
   out.push('', `# PR #${i.pr.id}: ${i.pr.title}`)
@@ -175,6 +181,7 @@ export function buildAssessPrompt(i: AssessPromptInput): string {
       ac.forEach((c, n) => out.push(`- id=ac${n + 1} · ${c}`))
     }
   }
+  if (notes) out.push('', notes)
   return out.join('\n')
 }
 
@@ -208,7 +215,8 @@ const Output = z.object({
     .array(z.object({ id: z.string(), met: z.boolean(), note: z.string().optional().nullable() }))
     .default([]),
   // validated loosely: a bad follow-up is dropped, it never fails the assessment
-  followUps: z.array(z.unknown()).optional().nullable()
+  followUps: z.array(z.unknown()).optional().nullable(),
+  notesUsed: z.array(z.unknown()).optional().nullable()
 })
 
 /** Pulls the JSON object out of a reply that may still wrap it in a ```json fence or a sentence. */
@@ -231,6 +239,8 @@ export interface ParsedAssessment {
   riskFactors: AgentRiskFactor[]
   acceptance: AcceptanceCriterion[]
   followUps: FollowUpDraft[]
+  /** note ids (n1, n2…) the agent says it used */
+  notesUsed: string[]
   missingVerdicts: number
 }
 
@@ -277,6 +287,7 @@ export function parseAssessment(text: string, rules: RepoRule[], language: UiLan
       return { text: c, met: v.met, ...(note && !v.met ? { note: note.slice(0, LIMITS.note) } : {}) }
     }),
     followUps: sanitizeDrafts(out.followUps ?? []),
+    notesUsed: (out.notesUsed ?? []).filter((n): n is string => typeof n === 'string' && /^n\d+$/.test(n)),
     missingVerdicts: missing
   }
 }

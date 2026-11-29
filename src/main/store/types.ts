@@ -1,4 +1,4 @@
-import type { Assessment, ChatMessage, FollowUp, Usage } from '@shared/types'
+import type { Assessment, ChatMessage, FollowUp, Memory, Usage } from '@shared/types'
 
 /** Persistence for settings, snapshots and encrypted secrets. */
 export interface Store {
@@ -11,6 +11,10 @@ export interface Store {
   /** every follow-up, any status; the Inbox filters in memory (hundreds, not millions) */
   listFollowUps(): FollowUp[]
   putFollowUp(f: FollowUp): void
+  /** every memory, any status (a few hundred at most) */
+  listMemories(): Memory[]
+  putMemory(m: Memory): void
+  deleteMemory(id: string): void
   addUsage(date: string, tokens: number, usd: number): Usage
   getUsage(date: string): Usage
   /** already-encrypted bytes; encryption happens in secrets.ts */

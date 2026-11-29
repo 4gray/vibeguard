@@ -29,6 +29,6 @@ Next phases, agreed in the same design: **memory** (what the app learns from rev
 5. Note: how noisy the assessment follow-ups are on real PRs, and which reviewer phrasings were missed.
 
 ## Not in phase 4
-- Memory and rule suggestions (next phases).
+- Memory ([phase 5](PHASE5.md)) and rule suggestions (next).
 - *Do now* on a merged PR (would need a branch from the destination).
 - Cursor prompt deeplinks: the handoff goes through the clipboard for now.

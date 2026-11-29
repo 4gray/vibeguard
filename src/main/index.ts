@@ -98,6 +98,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['4-connections', '/account'],
     ['7-appearance', '/appearance'],
     ['9-inbox', '/inbox/new'],
+    ['memory', '/memory/proposed'],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`]
   ]
   for (const [name, hash, script] of shots) {

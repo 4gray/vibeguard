@@ -242,6 +242,8 @@ export interface Assessment {
   skippedSources?: string[]
   /** things worth doing that this PR does not need; they land in the Inbox */
   followUps?: FollowUpDraft[]
+  /** memories the prompt carried, and the ones the agent says it used */
+  memory?: { sent: string[]; used: string[]; hash: string }
 }
 
 /** Token counts of an agent run. Cache reads are re-reads of context the model already saw and bill far cheaper. */
@@ -348,6 +350,8 @@ export interface RepoSettings {
   criticalPaths: CriticalPath[]
   migrationGlobs: string[]
   plansGlob: string
+  /** learn memories from this repo's reviews (personal setting; default on) */
+  learning?: boolean
 }
 
 export interface CursorConnection {
@@ -419,6 +423,7 @@ export type VibeEvent =
   | { type: 'assessed'; prKeys: string[] }
   | { type: 'auto-assess'; running: boolean; queued: number }
   | { type: 'login-url'; url: string }
+  | { type: 'learned'; repoId: string; proposed: number }
   | { type: 'assess-progress'; prKey: string; at: number; step: AssessStep }
   /** an assessment finished or failed: in-app notice, and a system notification when the app is in the background */
   | { type: 'assess-finished'; notice: AssessNotice }
@@ -472,6 +477,8 @@ export interface ChatMessage {
   changeId?: string
   /** lines of a diff the user's message is about */
   ref?: LineRef
+  /** "remember …" in the chat: the memory it saved (no agent call) */
+  remembered?: { id: string; text: string; scope: MemoryScope; repoSlug?: string }
 }
 
 /** A range of diff lines a question or a change request points at. */
@@ -653,4 +660,54 @@ export interface NextStep {
   text: string
   category?: FollowUpCategory
   priority?: FollowUpPriority
+}
+
+// ---------- memory ----------
+
+export const MEMORY_KINDS = ['convention', 'reviewer', 'requirement', 'preference'] as const
+export type MemoryKind = (typeof MEMORY_KINDS)[number]
+export type MemoryScope = 'user' | 'repo'
+export const MEMORY_STATUSES = ['proposed', 'active', 'archived'] as const
+export type MemoryStatus = (typeof MEMORY_STATUSES)[number]
+
+/** Why the app believes a memory: a quote it can link back to. */
+export interface MemoryEvidence {
+  kind: 'comment' | 'chat' | 'decision' | 'jira'
+  prKey?: string
+  prId?: number
+  author?: string
+  quote: string
+  path?: string
+  line?: number
+  url?: string
+  at: string
+}
+
+/**
+ * Something learned from review comments, tickets and the user's own decisions. Personal and
+ * local: it never changes a readiness gate, and is used (as a note, not a rule) only once accepted.
+ */
+export interface Memory {
+  id: string
+  scope: MemoryScope
+  /** set when scope is repo */
+  repoId?: string
+  /** narrows it to these files */
+  globs?: string[]
+  /** narrows it to PRs whose Jira key is in this project */
+  jiraProject?: string
+  kind: MemoryKind
+  /** one sentence */
+  text: string
+  status: MemoryStatus
+  source: 'learned' | 'user'
+  evidence: MemoryEvidence[]
+  uses: number
+  lastUsedOn?: string
+  /** rejected proposals stay archived so learning does not propose them again */
+  rejected?: boolean
+  /** normalised text: the same memory gets more evidence instead of a copy */
+  dedupeKey: string
+  createdOn: string
+  updatedOn: string
 }

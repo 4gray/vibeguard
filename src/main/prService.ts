@@ -41,7 +41,10 @@ import { buildRow, compareByReadiness, compareByUpdated, matchesQuery, type PrSn
 import type { FollowUpBox } from './followups'
 import { followUpsFromBugbot, followUpsFromComments, type HandoffContext } from '@shared/domain/followups'
 import { matchesAny } from '@shared/domain/glob'
-import type { FollowUp } from '@shared/types'
+import type { FollowUp, Memory, MemoryEvidence } from '@shared/types'
+import type { MemoryBox, MemoryDraft } from './memory'
+import type { LearnRun } from '@shared/ipc'
+import { MEMORY_LIMITS, memoryHash, parseRemember, type LearnComment, type LearnJira, type MemoryContext } from '@shared/domain/memory'
 
 export interface PrServiceDeps {
   bitbucket: BitbucketProvider
@@ -61,7 +64,14 @@ export interface PrServiceDeps {
   listTtlMs?: number
   /** the Inbox; absent in tests that do not need it */
   followUps?: FollowUpBox
+  /** memory; absent in tests that do not need it */
+  memory?: MemoryBox
+  /** learn after my PRs merge or decline (real mode; demo learns only on request) */
+  autoLearn?: boolean
 }
+
+const LEARN_FIRST_DAYS = 14
+const LEARN_PRS = 10
 
 export interface WorkspaceProvider {
   ensure(pr: PullRequest, localPath: string): Promise<Workspace>
@@ -116,6 +126,7 @@ export class PrService {
   private gitRepos = new Map<string, boolean>()
   /** assessments running now, by PR key, so the PR screen can stop one */
   private running = new Map<string, AbortController>()
+  private learning = false
 
   constructor(private readonly d: PrServiceDeps) {}
 
@@ -257,6 +268,7 @@ export class PrService {
     const mine = await this.rowsFor(mineOpen)
     const mineRows = mine.rows
     this.queueAutoAssess(mineOpen)
+    this.queueLearn(listing)
 
     const predicate = (row: PrRow): boolean => this.filterRow(row, args.filter)
 
@@ -490,19 +502,21 @@ export class PrService {
         const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
         const { rules, skipped } = await this.rulesFor(settings)
         const latest = this.assessment(key)
+        const memories = this.d.memory ? this.d.memory.forPrompt(await this.memoryContext(pr, settings)) : []
         if (
           !opts.force &&
           latest &&
           latest.commit === pr.headCommit &&
           latest.model === settings.reviewModel &&
-          (latest.rulesHash === undefined || latest.rulesHash === rulesHash(rules))
+          (latest.rulesHash === undefined || latest.rulesHash === rulesHash(rules)) &&
+          (latest.memory?.hash ?? '') === (memories.length ? memoryHash(memories) : '')
         ) {
           out.cached.push(key)
           continue
         }
         const usage = this.d.snapshots.getUsage(today(this.now()))
         if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
-        await this.runAssessment(pr, settings, rules, skipped)
+        await this.runAssessment(pr, settings, rules, skipped, memories)
         out.assessed.push(key)
       } catch (e) {
         out.errors.push(`${key}: ${message(e)}`)
@@ -548,7 +562,7 @@ export class PrService {
   }
 
   /** One assessment with live progress; the PR screen can stop it with `cancelAssess`. */
-  private async runAssessment(pr: PullRequest, settings: RepoSettings, rules: RepoRule[], skipped: string[]): Promise<void> {
+  private async runAssessment(pr: PullRequest, settings: RepoSettings, rules: RepoRule[], skipped: string[], memories: Memory[] = []): Promise<void> {
     const key = pr.key
     if (this.running.has(key)) throw new AgentError('cursor-busy')
     const ctrl = new AbortController()
@@ -574,6 +588,7 @@ export class PrService {
         cwd,
         patch,
         jira,
+        ...(memories.length ? { memories } : {}),
         signal: ctrl.signal,
         onProgress: step,
         onLateCost: (usd) => this.lateCost(key, created, day, usd)
@@ -581,6 +596,7 @@ export class PrService {
       step({ kind: 'phase', phase: 'saving' })
       const a = withContext(raw, jira, rules)
       created = a.createdOn
+      if (a.memory?.used.length) this.d.memory?.used(a.memory.used)
       if (skipped.length) a.skippedSources = skipped
       this.d.snapshots.putAssessment(a)
       this.d.snapshots.addUsage(day, a.tokens, a.costUsd)
@@ -703,7 +719,27 @@ export class PrService {
       createdOn: new Date(this.now()).toISOString(),
       ...(ref ? { ref } : {})
     }
+    const remember = !ref && this.d.memory ? parseRemember(text) : null
+    if (remember && this.d.memory) {
+      const m = this.d.memory.remember({
+        text: remember.text,
+        kind: 'convention',
+        scope: remember.scope,
+        repoId: settings.id,
+        evidence: [{ kind: 'chat', prKey: pr.key, prId: pr.id, quote: text.slice(0, 400), at: userMsg.createdOn }]
+      })
+      const saved: ChatMessage = {
+        id: `m-${this.now()}`,
+        role: 'agent',
+        text: '',
+        createdOn: userMsg.createdOn,
+        remembered: { id: m.id, text: m.text, scope: m.scope, ...(m.scope === 'repo' ? { repoSlug: settings.slug } : {}) }
+      }
+      this.d.snapshots.appendChat(key, [userMsg, saved])
+      return this.d.snapshots.getChat(key)
+    }
     const { cwd } = await this.workspace(pr, settings)
+    const memories = this.d.memory && !history.length ? this.d.memory.forPrompt(await this.memoryContext(pr, settings)) : []
     const reply = await this.d.agent.chat({
       pr,
       assessment: this.assessment(key),
@@ -711,6 +747,7 @@ export class PrService {
       message: withRef(text, ref, ref?.changeId ? this.change(ref.changeId) : undefined),
       model,
       cwd,
+      ...(memories.length ? { memories } : {}),
       onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
     })
     this.d.snapshots.appendChat(key, [userMsg, reply.message])
@@ -900,6 +937,156 @@ export class PrService {
       rules: applies.slice(0, 8).map((r) => `${r.title} (${r.source.path})`)
     }
     return { ctx, clone: settings.localPath }
+  }
+
+  // ---------- memory ----------
+
+  /** Files and Jira key that decide which memories apply to a PR; no network beyond the cached snapshot. */
+  private async memoryContext(pr: PullRequest, settings: RepoSettings): Promise<MemoryContext> {
+    const diff = pr.state === 'OPEN' ? (await this.snapshot(pr)).diff : null
+    return {
+      repoId: settings.id,
+      paths: diff?.files.map((f) => f.path) ?? [],
+      jiraKey: findJiraKey(settings.jiraKeyPattern, pr.sourceBranch, pr.title, pr.description)
+    }
+  }
+
+  lastLearnRun(repoId: string): LearnRun | undefined {
+    return this.d.snapshots.getJson<LearnRun>(`learn.run:${repoId}`) ?? undefined
+  }
+
+  get learningNow(): boolean {
+    return this.learning
+  }
+
+  /**
+   * After one of my PRs merged or was declined, learn from that repo's new comments. Only with
+   * the real agent; the first look at a repo just sets the starting point, so turning the app
+   * on does not spend tokens on old history ("Learn now" does that on request).
+   */
+  private queueLearn(listing: Listing): void {
+    if (!this.d.autoLearn || this.d.agent.kind !== 'cursor' || !this.d.memory || this.learning) return
+    for (const settings of this.d.repos()) {
+      if (settings.learning === false) continue
+      const last = this.lastLearnRun(settings.id)
+      if (!last) {
+        this.d.snapshots.setJson(`learn.run:${settings.id}`, { at: new Date(this.now()).toISOString(), repoId: settings.id, proposed: 0 } satisfies LearnRun)
+        continue
+      }
+      if (this.now() - Date.parse(last.at) < 3_600_000) continue
+      const closed = [...(listing.prs.get('author:MERGED') ?? []), ...(listing.prs.get('author:DECLINED') ?? [])]
+        .filter((p) => `${p.workspace}/${p.repo}` === settings.id && p.updatedOn > last.at)
+        .sort((a, b) => b.updatedOn.localeCompare(a.updatedOn))
+      const pr = closed[0]
+      if (!pr) continue
+      void this.learn({ repoId: settings.id, after: { id: pr.id, state: pr.state === 'DECLINED' ? 'DECLINED' : 'MERGED' } }).catch(() => undefined)
+      return // one repo per refresh; the next refresh picks up the rest
+    }
+  }
+
+  /**
+   * One learning run per repo: other people's review comments and the tickets' acceptance
+   * criteria since the last run go to the chat model, which proposes memories that cite them.
+   * Decisions (dismissed follow-ups) are learned locally first, for free.
+   */
+  async learn(opts: { repoId?: string; after?: LearnRun['after'] } = {}): Promise<{ proposed: number; errors: string[] }> {
+    const box = this.d.memory
+    if (!box) return { proposed: 0, errors: [] }
+    if (this.learning) return { proposed: 0, errors: ['learn-running'] }
+    this.learning = true
+    const out = { proposed: 0, errors: [] as string[] }
+    try {
+      if (this.d.followUps) out.proposed += box.learnFromDecisions(this.d.followUps.all(), this.d.language?.() ?? 'en').length
+      const listing = await this.load()
+      const mine = ['author:OPEN', 'author:MERGED', 'author:DECLINED'].flatMap((k) => listing.prs.get(k) ?? [])
+      for (const settings of this.d.repos()) {
+        if (opts.repoId ? settings.id !== opts.repoId : settings.learning === false) continue
+        try {
+          const added = await this.learnRepo(settings, mine, opts.after)
+          out.proposed += added
+        } catch (e) {
+          const err = message(e)
+          out.errors.push(`${settings.slug}: ${err}`)
+          if (err === 'budget-exceeded') break
+        }
+      }
+      this.d.emit?.({ type: 'learned', repoId: opts.repoId ?? '', proposed: out.proposed })
+      return out
+    } finally {
+      this.learning = false
+    }
+  }
+
+  private async learnRepo(settings: RepoSettings, mine: PullRequest[], after?: LearnRun['after']): Promise<number> {
+    const box = this.d.memory as MemoryBox
+    const last = this.lastLearnRun(settings.id)
+    const since = last?.at ?? new Date(this.now() - LEARN_FIRST_DAYS * 86_400_000).toISOString()
+    const prs = mine
+      .filter((p) => `${p.workspace}/${p.repo}` === settings.id && p.updatedOn > since)
+      .sort((a, b) => b.updatedOn.localeCompare(a.updatedOn))
+      .slice(0, LEARN_PRS)
+    const comments: LearnComment[] = []
+    const jira: LearnJira[] = []
+    for (const pr of prs) {
+      const list = await this.d.bitbucket.listComments({ workspace: pr.workspace, slug: pr.repo }, pr.id).catch(() => [])
+      for (const c of list) {
+        if (c.deleted || c.author.id === pr.author.id || isBugbotAuthor(c, settings.bugbotAuthor)) continue
+        if (c.createdOn <= since || c.body.trim().length < 12) continue
+        if (comments.length >= MEMORY_LIMITS.learnComments) break
+        comments.push({
+          ref: `c${comments.length + 1}`,
+          prKey: pr.key,
+          prId: pr.id,
+          prTitle: pr.title,
+          author: c.author.displayName,
+          body: c.body.trim(),
+          ...(c.inline ? { path: c.inline.path, ...(c.inline.line ? { line: c.inline.line } : {}) } : {}),
+          url: `${pr.url}#comment-${c.id}`,
+          at: c.createdOn
+        })
+      }
+      if (jira.length < MEMORY_LIMITS.learnJira) {
+        const issue = await this.jiraFor(pr, settings)
+        if (issue?.acceptance.length && !jira.some((j) => j.key === issue.key)) {
+          jira.push({ ref: `j${jira.length + 1}`, key: issue.key, prKey: pr.key, prId: pr.id, text: issue.acceptance.join(' · '), url: issue.url, at: pr.updatedOn })
+        }
+      }
+    }
+    const run: LearnRun = { at: new Date(this.now()).toISOString(), repoId: settings.id, ...(after ? { after } : {}), proposed: 0 }
+    if (!comments.length && !jira.length) {
+      this.d.snapshots.setJson(`learn.run:${settings.id}`, run)
+      return 0
+    }
+    if (this.d.snapshots.getUsage(today(this.now())).usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
+    const reply = await this.d.agent.learn({
+      repo: settings.slug,
+      comments,
+      jira,
+      known: box.all().map((m) => m.text),
+      model: settings.chatModel,
+      cwd: settings.localPath || null
+    })
+    this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    const byRef = new Map<string, LearnComment | LearnJira>([...comments, ...jira].map((x) => [x.ref, x]))
+    const drafts: MemoryDraft[] = reply.drafts.map((d) => ({
+      text: d.text,
+      kind: d.kind,
+      scope: d.scope,
+      ...(d.scope === 'repo' ? { repoId: settings.id } : {}),
+      ...(d.globs ? { globs: d.globs } : {}),
+      ...(d.jiraProject ? { jiraProject: d.jiraProject } : {}),
+      evidence: d.evidence.flatMap((r): MemoryEvidence[] => {
+        const x = byRef.get(r)
+        if (!x) return []
+        if ('body' in x) {
+          return [{ kind: 'comment' as const, prKey: x.prKey, prId: x.prId, author: x.author, quote: x.body.slice(0, 400), ...(x.path ? { path: x.path } : {}), ...(x.line ? { line: x.line } : {}), ...(x.url ? { url: x.url } : {}), at: x.at }]
+        }
+        return [{ kind: 'jira' as const, prKey: x.prKey, prId: x.prId, author: x.key, quote: x.text.slice(0, 400), ...(x.url ? { url: x.url } : {}), at: x.at }]
+      })
+    }))
+    const added = box.propose(drafts).length
+    this.d.snapshots.setJson(`learn.run:${settings.id}`, { ...run, proposed: added })
+    return added
   }
 
   async discardChange(key: string, id: string): Promise<ChangeProposal> {

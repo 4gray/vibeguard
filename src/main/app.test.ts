@@ -695,3 +695,118 @@ describe('follow-ups from the real agent path', () => {
     expect(prompt?.followUps?.[0]?.where).toEqual([{ path: 'src/refunds/refund.service.ts', line: 40 }])
   })
 })
+
+describe('memory (demo)', () => {
+  const key = 'acme/payments-api#413'
+
+  it('shows proposals to review, memories in use and rejected ones', async () => {
+    const { api } = controller()
+    const m = await api.listMemories()
+    expect(m.counts).toEqual({ proposed: 3, active: 2, archived: 1 })
+    expect(m.items.filter((x) => x.status === 'active').map((x) => [x.text, x.uses])).toEqual([
+      ['Money is always Money, never number', 9],
+      ['PAY tickets keep acceptance criteria in a "Definition of done" list', 4]
+    ])
+    expect(m.lastRun).toMatchObject({ repoId: 'acme/payments-api', after: { id: 369, state: 'MERGED' } })
+    expect(m.repos.every((r) => r.learning)).toBe(true)
+  })
+
+  it('accepts, edits, rejects and restores', async () => {
+    const { api } = controller()
+    const a = await api.updateMemory('mem-demo-contract', { action: 'accept' })
+    expect(a.status).toBe('active')
+    const e = await api.updateMemory('mem-demo-contract', { text: 'Every new endpoint gets a contract test', globs: [], jiraProject: 'pay' })
+    expect(e).toMatchObject({ text: 'Every new endpoint gets a contract test', jiraProject: 'PAY' })
+    expect(e.globs).toBeUndefined()
+    const r = await api.updateMemory('mem-demo-jira-key', { action: 'reject' })
+    expect(r).toMatchObject({ status: 'archived', rejected: true })
+    expect((await api.updateMemory('mem-demo-jira-key', { action: 'restore' })).rejected).toBeUndefined()
+    await expect(api.updateMemory('mem-demo-money', { scope: 'user' })).resolves.toMatchObject({ scope: 'user' })
+    await expect(api.updateMemory('mem-demo-money', { text: ' ' })).rejects.toThrow('memory-empty')
+    await expect(api.updateMemory('nope', {})).rejects.toThrow('memory-not-found')
+  })
+
+  it('remembers from the chat at once, without the agent, and undoes it', async () => {
+    const { api } = controller()
+    const before = (await api.getPr(key)).chat.length
+    const chat = await api.sendChat(key, 'запомни: refund amounts are Money in minor units', 'composer-2.5')
+    const last = chat[chat.length - 1]!
+    expect(chat).toHaveLength(before + 2)
+    expect(last.remembered).toMatchObject({ text: 'Refund amounts are Money in minor units', scope: 'repo', repoSlug: 'payments-api' })
+    const saved = (await api.listMemories()).items.find((m) => m.id === last.remembered?.id)
+    expect(saved).toMatchObject({ status: 'active', source: 'user', repoId: 'acme/payments-api', evidence: [{ kind: 'chat', prId: 413 }] })
+    await api.forgetMemory(saved!.id)
+    expect((await api.listMemories()).items.some((m) => m.id === saved!.id)).toBe(false)
+  })
+
+  it('learns on request: new notes cite comments, known ones only gain evidence, rejected ones stay away', async () => {
+    const { api } = controller()
+    const before = await api.listMemories()
+    const contract = before.items.find((m) => m.id === 'mem-demo-contract')!
+    const r = await api.learnMemories()
+    expect(r).toEqual({ proposed: 1, errors: [] })
+    const after = await api.listMemories()
+    const story = after.items.find((m) => m.text.startsWith('New components need a Storybook story'))
+    expect(story).toMatchObject({ status: 'proposed', repoId: 'acme/web-checkout', globs: ['src/**/*.tsx'] })
+    expect(story?.evidence.map((e) => [e.author, e.prId])).toEqual([
+      ['Lena S.', 801],
+      ['Lena S.', 804]
+    ])
+    expect(after.items.filter((m) => m.text.startsWith('New endpoints need a contract test'))).toHaveLength(1)
+    expect(after.items.find((m) => m.id === 'mem-demo-contract')?.evidence.length).toBe(contract.evidence.length)
+    expect(after.lastRun?.repoId).toBeDefined()
+    // a second run right away has nothing new to read
+    expect(await api.learnMemories()).toEqual({ proposed: 0, errors: [] })
+  })
+
+  it('learns locally from dismissed follow-ups', async () => {
+    const { api } = controller()
+    for (const title of ['Rename a', 'Rename b', 'Rename c']) {
+      const f = await api.addFollowUp({ repoId: 'acme/shared-ui', title, category: 'docs', priority: 3 })
+      await api.updateFollowUp(f.id, { status: 'dismissed' })
+    }
+    // manual items are the user's own choice: they teach nothing
+    expect((await api.learnMemories('acme/shared-ui')).proposed).toBe(0)
+  })
+
+  it('sends active memories as notes and counts the ones the agent used', async () => {
+    const { api } = controller()
+    await api.assess(['acme/payments-api#414'], { force: true })
+    const a = (await api.getPr('acme/payments-api#414')).assessment
+    expect(a?.memory?.sent).toEqual(['mem-demo-money', 'mem-demo-dod'])
+    expect(a?.memory?.used).toEqual(['mem-demo-money'])
+    const money = (await api.listMemories()).items.find((m) => m.id === 'mem-demo-money')
+    expect(money?.uses).toBe(10)
+  })
+})
+
+describe('memory with the real agent path', () => {
+  it('puts notes in the prompt, re-assesses when they change, and learns through the chat model', async () => {
+    const { api, sdk } = controller()
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    await api.assess(['acme/payments-api#414'], { force: true })
+    const prompt = sdk.calls.filter((x) => x.kind === 'send').pop()?.message ?? ''
+    expect(prompt).toContain('## Notes from earlier PRs (not rules)')
+    expect(prompt).toContain('- id=n1 · Money is always Money, never number')
+    expect(prompt).toContain('"notesUsed"')
+    const a = (await api.getPr('acme/payments-api#414')).assessment
+    expect(a?.memory?.used).toEqual(['mem-demo-money'])
+
+    // same commit and rules: cached, until the notes change
+    expect((await api.assess(['acme/payments-api#414'])).cached).toEqual(['acme/payments-api#414'])
+    await api.updateMemory('mem-demo-contract', { action: 'accept', globs: [] })
+    expect((await api.assess(['acme/payments-api#414'])).assessed).toEqual(['acme/payments-api#414'])
+
+    const sends = sdk.calls.filter((x) => x.kind === 'send').length
+    const r = await api.learnMemories('acme/payments-api')
+    expect(r.errors).toEqual([])
+    const learn = sdk.calls.filter((x) => x.kind === 'send').slice(sends)
+    expect(learn).toHaveLength(1)
+    expect(learn[0]?.message).toContain('## Learning response format')
+    expect(learn[0]?.message).toContain("Fine for now, but let's add a contract test")
+    // the agent never sees the author's own comments or Bugbot
+    expect(learn[0]?.message).not.toContain('Bugbot')
+    expect((await api.listMemories()).items.some((m) => m.text === 'Mock: reviewers here ask for a test with every fix')).toBe(true)
+  })
+})

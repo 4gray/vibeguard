@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ListArgs } from '@shared/ipc'
-import type { MetricsScope } from '@shared/types'
+import type { HealthLens, HealthScanMode, MetricsScope } from '@shared/types'
 import { t } from '../i18n'
 
 export const api = window.vibe
@@ -114,7 +114,13 @@ export function useHealthActions(repoId: string) {
   }
   return {
     recheck: useMutation({ mutationFn: () => api.getHealth(repoId, { refresh: true }), onSuccess: done }),
-    toInbox: useMutation({ mutationFn: (ids: string[]) => api.healthToInbox(repoId, ids), onSuccess: done })
+    toInbox: useMutation({ mutationFn: (ids: string[]) => api.healthToInbox(repoId, ids), onSuccess: done }),
+    scan: useMutation({
+      mutationFn: (o: { mode: HealthScanMode; suggestionId?: string; lenses?: HealthLens[] }) => api.scanHealth(repoId, o),
+      onSuccess: done
+    }),
+    cancel: useMutation({ mutationFn: () => api.cancelHealthScan(repoId) }),
+    dismiss: useMutation({ mutationFn: (id: string) => api.dismissHealthSuggestion(repoId, id), onSuccess: done })
   }
 }
 

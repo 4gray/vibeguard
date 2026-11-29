@@ -21,7 +21,7 @@ VibeGuard is a desktop app (Electron) for the PRs you author and review. It coll
 - **Changes you review first**: in **Change** mode the agent edits a scratch copy of the PR head; you read the diff, pick files, ask for another revision, and apply it to your checkout as uncommitted edits.
 - **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
 
-Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory) and [phase 6](docs/PHASE6.md) (rule suggestions). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory), [phase 6](docs/PHASE6.md) (rule suggestions) and [phase 7](docs/PHASE7.md) (metrics and repo health). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ## Install
 
@@ -116,6 +116,20 @@ For each item: **Do now** (a change in a scratch copy of the PR branch, reviewed
 VibeGuard learns from reviews: after one of your PRs merges or is declined, the chat model reads the new review comments and ticket criteria and proposes short notes ("New endpoints need a contract test in test/contract"), each with the quotes it came from. Categories of follow-ups you keep dismissing become proposals too, for free. Nothing is used until you **accept** it in **Memory**; then it goes into review and chat prompts as a note, never as a rule, and never changes readiness. Write "remember: …" in a PR chat to save one directly (with Undo). Memory stays on your computer; to share one with the team, turn it into a rule. Details: [docs/PHASE5.md](docs/PHASE5.md).
 
 ![Memory](docs/screenshots/memory.png)
+
+## Metrics and repo health
+
+A repo page has three tabs: **Pull requests · Health · Metrics**.
+
+**Metrics** are read from Bitbucket only (PRs, their activity and pipelines) plus local assessments, so they cost no tokens. The tab shows time to merge and to first review, merges per week, PR size, first-try pipeline rate, flaky steps, the rules flagged most, and the reviewers. Each PR also gets a **Path** tab: its stops, how it compares with the repo, and what the agent cost on it.
+
+**Health** has two layers:
+- **Free checks.** These look for secrets, tracked `.env` files, hot files without tests, folders no rule covers, old TODOs, flaky steps, recurring Bugbot notes and open Jira bugs.
+- **Agent scan.** Read-only, run on a click only, with a 250k-token ceiling. **Check changes** then rescans only what changed in main. The agent also suggests **where to dig next**.
+
+P0–P1 findings with medium or higher confidence go to the Inbox by themselves. Details: [docs/PHASE7.md](docs/PHASE7.md).
+
+![Health](docs/screenshots/health.png)
 
 ## How readiness and risk work
 

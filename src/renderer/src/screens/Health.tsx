@@ -5,7 +5,8 @@ import { autoInbox, isQuickWin } from '@shared/domain/health'
 import { t } from '../i18n'
 import { errorText, usePrList, useHealth, useHealthActions, useRepos } from '../lib/api'
 import { go } from '../lib/route'
-import { ago } from '../lib/format'
+import { ago, thousands, usd } from '../lib/format'
+import { useLive } from '../lib/events'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { Chart } from '../components/charts'
 import { RepoTabs } from '../components/RepoTabs'
@@ -26,6 +27,8 @@ export function HealthScreen({ repoId }: { repoId: string }) {
   const act = useHealthActions(repoId)
   const name = repo?.slug ?? repoId
   const r = q.data
+  const [improve, setImprove] = useState(false)
+  const err = q.error ?? act.recheck.error ?? act.toInbox.error ?? act.scan.error ?? act.dismiss.error
   return (
     <div className="screen">
       <TitleBar
@@ -38,19 +41,125 @@ export function HealthScreen({ repoId }: { repoId: string }) {
           <h1>{name}</h1>
           <RepoTabs repoId={repoId} on="health" {...(list.data ? { prs: list.data.counts.OPEN } : {})} />
           <span className="fill" />
-          <button type="button" className="btn" disabled={act.recheck.isPending || q.isFetching} onClick={() => act.recheck.mutate()}>
+          <button type="button" className="btn ghost" disabled={act.recheck.isPending || q.isFetching} onClick={() => act.recheck.mutate()} title={t.health.tokens0}>
             <Icon name="refresh" />
             {act.recheck.isPending ? t.health.checking : t.health.recheck}
           </button>
+          {r && <ScanButtons r={r} act={act} improve={improve} />}
         </div>
-        {(q.error || act.recheck.error || act.toInbox.error) && <div className="errline">{errorText(q.error ?? act.recheck.error ?? act.toInbox.error)}</div>}
-        {!r ? <p className="mloading">{t.health.checking}</p> : <Report r={r} busy={act.toInbox.isPending} send={(ids) => act.toInbox.mutate(ids)} />}
+        {err && <div className="errline">{errorText(err)}</div>}
+        {!r ? (
+          <p className="mloading">{t.health.checking}</p>
+        ) : (
+          <Report r={r} act={act} improve={improve} setImprove={setImprove} />
+        )}
       </main>
     </div>
   )
 }
 
-function Report({ r, busy, send }: { r: HealthReport; busy: boolean; send: (ids: string[]) => void }) {
+type Actions = ReturnType<typeof useHealthActions>
+const k = (n: number) => thousands(n)
+
+/** The primary scan action: the first quick scan, then "check changes" while main moved; stop while one runs. */
+function ScanButtons({ r, act, improve }: { r: HealthReport; act: Actions; improve: boolean }) {
+  const live = useLive((s) => s.health[r.repoId])
+  const running = r.scanning || act.scan.isPending || !!live
+  const lenses: HealthLens[] | undefined = improve ? ['bug', 'security', 'quick-win', 'improvement'] : undefined
+  const scan = (mode: 'quick' | 'changes') => act.scan.mutate({ mode, ...(lenses ? { lenses } : {}) })
+  if (running) {
+    return (
+      <button type="button" className="btn" disabled={act.cancel.isPending} onClick={() => act.cancel.mutate()}>
+        {t.health.scan.stop}
+      </button>
+    )
+  }
+  const changes = r.estimate.changes
+  const quick = (
+    <button type="button" className={r.scan && changes?.files ? 'btn' : 'btn primary'} disabled={!r.estimate.quick.files} onClick={() => scan('quick')}>
+      {r.scan ? t.health.scan.again(k(r.estimate.quick.tokens)) : t.health.scan.quick(k(r.estimate.quick.tokens))}
+    </button>
+  )
+  return (
+    <>
+      {r.scan && changes && changes.files > 0 && (
+        <button type="button" className="btn primary" onClick={() => scan('changes')}>
+          {t.health.scan.changes(k(changes.tokens))}
+        </button>
+      )}
+      {quick}
+    </>
+  )
+}
+
+function ScanLine({ r, improve, setImprove }: { r: HealthReport; improve: boolean; setImprove: (v: boolean) => void }) {
+  const live = useLive((s) => s.health[r.repoId])
+  const s = r.scan
+  if (live || r.scanning) {
+    return (
+      <div className="scanline live">
+        <b>{live ? t.health.scan.running(live.read, live.files, k(live.tokens)) : t.health.scan.starting}</b>
+        {live?.target && <span className="mono">{live.target}</span>}
+      </div>
+    )
+  }
+  return (
+    <div className="scanline">
+      {s ? (
+        <>
+          <span>
+            <b>{t.health.scan.line(s.focus ?? t.health.scan.mode[s.mode], s.head?.slice(0, 7) ?? null, ago(s.at))}</b>
+          </span>
+          <span>{t.health.scan.files(s.files)}</span>
+          <span>{t.health.scan.cost(s.model, k(s.tokens), usd(s.usd))}</span>
+          {s.capped && <span className="warn">{t.health.scan.capped(k(r.capTokens))}</span>}
+          {!!r.estimate.changes?.files && <span>{t.health.scan.changed(r.estimate.changes.files)}</span>}
+        </>
+      ) : (
+        <span>{t.health.scan.none(r.estimate.quick.files, k(r.estimate.quick.tokens), k(r.capTokens))}</span>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={improve} onChange={(e) => setImprove(e.target.checked)} />
+        {t.health.scan.improvements}
+      </label>
+    </div>
+  )
+}
+
+function Deeper({ r, act }: { r: HealthReport; act: Actions }) {
+  const busy = r.scanning || act.scan.isPending
+  if (!r.deeper.length) return null
+  return (
+    <section className="deeper">
+      <h3>
+        {t.health.deeper} <small>{t.health.deeperSub}</small>
+      </h3>
+      {r.deeper.map((d) => (
+        <div key={d.id} className="dig">
+          <div>
+            <div className="t">
+              {d.title} <span className="quiet">· {t.health.lensOne[d.lens]}</span>
+            </div>
+            <div className="w">{d.why}</div>
+            <div className="mono quiet">{d.files.join(', ')}</div>
+          </div>
+          <div className="acts">
+            <button type="button" className="btn" disabled={busy} onClick={() => act.scan.mutate({ mode: 'focus', suggestionId: d.id })}>
+              {t.health.dig(k(d.tokens))}
+            </button>
+            <button type="button" className="btn ghost" disabled={act.dismiss.isPending} onClick={() => act.dismiss.mutate(d.id)}>
+              {t.health.notNeeded}
+            </button>
+          </div>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions; improve: boolean; setImprove: (v: boolean) => void }) {
+  const busy = act.toInbox.isPending
+  const send = (ids: string[]) => act.toInbox.mutate(ids)
   const [lens, setLens] = useState<HealthLens | 'all'>('all')
   const [hideLow, setHideLow] = useState(true)
   const [cell, setCell] = useState<Cell | null>(null)
@@ -70,7 +179,8 @@ function Report({ r, busy, send }: { r: HealthReport; busy: boolean; send: (ids:
 
   return (
     <>
-      <div className="scanline">
+      <ScanLine r={r} improve={improve} setImprove={setImprove} />
+      <div className="scanline sub">
         <span>{t.health.freeLine(r.head?.slice(0, 7) ?? null, ago(r.checkedAt))}</span>
         {r.autoInboxed > 0 && <span>{t.health.autoNote(r.autoInboxed)}</span>}
       </div>
@@ -120,6 +230,7 @@ function Report({ r, busy, send }: { r: HealthReport; busy: boolean; send: (ids:
               </button>
             )}
           </div>
+          <Deeper r={r} act={act} />
           <table className="tt findings">
             <tbody>
               {[0, 1, 2, 3].map((p) => {

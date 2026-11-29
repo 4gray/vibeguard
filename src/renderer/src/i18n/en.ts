@@ -495,7 +495,22 @@ export const en: Strings = {
     toFull: 'Full screen',
     toPanel: 'Back to the side panel',
     emptyTitle: 'Ask the agent about this PR, or switch to Change and describe a fix.',
-    suggestions: ['What blocks this PR from merging?', 'Explain the Bugbot findings', 'Which rules does it break, and why?']
+    suggestions: ['What blocks this PR from merging?', 'Explain the Bugbot findings', 'Which rules does it break, and why?'],
+    filter: 'Show conversations from',
+    sources: { all: 'All', changes: 'Changes', pipeline: 'Pipeline', chat: 'Chat' } as Record<'all' | 'changes' | 'pipeline' | 'chat', string>,
+    sourceHint: {
+      changes: 'Questions about lines of the diff or of a proposed change',
+      pipeline: 'Questions about pipeline logs',
+      chat: 'Questions asked here in the chat'
+    } as Record<'changes' | 'pipeline' | 'chat', string>,
+    replies: (n: number) => `${n} ${pl(n, 'follow-up', 'follow-ups')}`,
+    hideReplies: 'Hide follow-ups',
+    reply: 'Reply in thread',
+    replyingTo: 'Follow-up on',
+    leaveThread: 'Ask in the main chat instead (Esc)',
+    replyPlaceholder: 'Ask a follow-up about these lines',
+    moreInChat: (n: number) => `${n} more in the PR chat`,
+    noneHere: 'Nothing from here yet.'
   },
 
 

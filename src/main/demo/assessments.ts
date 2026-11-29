@@ -184,6 +184,63 @@ export function demoChat(prRef: string, now = Date.now()): ChatMessage[] {
       createdOn: t(20),
       text: 'The test fails because of the same race Bugbot found on line 88: the lock is released before the transaction commits. Moving to a keys table per ADR-017 closes both findings.'
     },
+    // a question about diff lines opens a thread; its follow-up comes later and stays in it
+    {
+      id: 'demo-l1',
+      role: 'user',
+      createdOn: t(18),
+      text: 'Is the lock released before the transaction commits here?',
+      ref: {
+        path: 'src/refunds/refund.service.ts',
+        side: 'new',
+        from: 39,
+        to: 41,
+        snippet: '+    } finally {\n+      await lock.release()\n+    }'
+      }
+    },
+    {
+      id: 'demo-l2',
+      role: 'agent',
+      model: 'composer-2.5',
+      createdOn: t(17),
+      text: '`finally` runs once `db.transaction` resolves, so the release waits for the commit. The race is earlier: `findByIdempotencyKey` reads outside the transaction, and a retry that arrives after the lock times out (5 s) sees no row yet.'
+    },
+    {
+      id: 'demo-p1',
+      role: 'user',
+      createdOn: t(14),
+      text: 'Why does this test fail only in integration and not in test:unit?',
+      ref: {
+        path: 'test:integration',
+        side: 'new',
+        from: 31,
+        to: 32,
+        snippet: '  $ pnpm vitest run --project integration\n>   × RefundService › retries with same key 203ms\n>     → expected 1 refund, received 2',
+        log: { pipelineId: '{pipe-1873}', stepId: '{step-test-integration}', build: 1873, status: 'failed' }
+      }
+    },
+    {
+      id: 'demo-p2',
+      role: 'agent',
+      model: 'composer-2.5',
+      createdOn: t(13),
+      text: 'The unit test mocks Redis, so `lock()` never contends. Integration runs two requests against a real Redis and Postgres: the second one waits past the 5 s lock TTL and both insert a refund.'
+    },
+    {
+      id: 'demo-l3',
+      role: 'user',
+      createdOn: t(13),
+      text: 'Would moving the lookup into the transaction be enough?',
+      threadId: 'demo-l1'
+    },
+    {
+      id: 'demo-l4',
+      role: 'agent',
+      model: 'composer-2.5',
+      createdOn: t(12),
+      threadId: 'demo-l1',
+      text: 'Only with a unique index on `idempotency_key`; without it two transactions can still both miss the row. The keys table from ADR-017 gives you that index and lets you drop the Redis lock.'
+    },
     { id: 'demo-2', role: 'user', createdOn: t(12), text: 'What is the smallest fix that unblocks the merge?' },
     {
       id: 'demo-3',

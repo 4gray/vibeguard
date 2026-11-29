@@ -485,8 +485,9 @@ export class AppController {
       assessing: async () => this.service.assessing(),
       recentAssessments: async () => this.service.recentAssessments(),
       markAssessmentsSeen: async (key) => this.service.markAssessmentsSeen(key),
-      sendChat: (key, text, model, ref) => this.service.sendChat(key, text, model, ref),
-      proposeChange: (key, request, model, revises, ref) => this.service.proposeChange(key, request, model, revises, ref),
+      sendChat: (key, text, model, ref, threadId) => this.service.sendChat(key, text, model, ref, threadId),
+      proposeChange: (key, request, model, revises, ref, threadId) =>
+        this.service.proposeChange(key, request, model, revises, ref, threadId),
       getChange: (key, id) => this.service.getChange(key, id),
       getPrDiff: (key) => this.service.prDiff(key),
       getStepLog: (key, pipelineId, stepId) => this.service.stepLog(key, pipelineId, stepId),

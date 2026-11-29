@@ -243,6 +243,14 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
                 {usage && <span className="hint">{t.settings.spent(usd(usage.usd))}</span>}
               </div>
             </div>
+            <div className="field">
+              <span className="label">{t.settings.learning}</span>
+              <div className="switch-line">
+                <Switch on={s.learning !== false} label={t.settings.learning} onChange={(v) => set('learning', v)} />
+                <span>{s.learning !== false ? t.settings.learningOn : t.settings.learningOff}</span>
+              </div>
+              <div className="help">{t.settings.learningHelp}</div>
+            </div>
           </div>
         </div>
 

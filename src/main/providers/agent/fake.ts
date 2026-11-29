@@ -1,5 +1,7 @@
 import type { Assessment } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
+import { memoryUse } from '@shared/domain/memory'
+import { CANNED_LEARNING } from '../../demo/memories'
 import { CANNED_ASSESSMENTS } from '../../demo/assessments'
 import { DEMO_MODELS } from '../../demo/data'
 import { CANNED_CHANGES } from '../../demo/changes'
@@ -25,7 +27,9 @@ export class FakeAgentProvider implements AgentProvider {
       prKey: input.pr.key,
       commit: input.pr.headCommit,
       model: input.model,
-      createdOn: new Date().toISOString()
+      createdOn: new Date().toISOString(),
+      // the most used note "helped": enough to show the footnote in demo mode
+      ...(input.memories?.length ? { memory: memoryUse(input.memories, ['n1']) } : {})
     }
     if (canned) return { ...base, ...structuredClone(canned) }
     return {
@@ -110,6 +114,18 @@ export class FakeAgentProvider implements AgentProvider {
     step?.({ kind: 'answer', chars: 400 })
     await this.wait()
     stop()
+  }
+
+  /** Canned notes, each proposed only when a demo comment backs it up. */
+  async learn(input: LearnInput): Promise<LearnReply> {
+    await this.wait()
+    const drafts = CANNED_LEARNING.flatMap((c) => {
+      const evidence = input.comments.filter((x) => c.match.test(x.body)).map((x) => x.ref)
+      if (!evidence.length) return []
+      const { match: _, ...draft } = c
+      return [{ ...draft, evidence }]
+    })
+    return { drafts, tokens: 2_400, costUsd: 0.002 }
   }
 
   private wait(): Promise<void> {

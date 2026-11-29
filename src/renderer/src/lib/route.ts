@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { PrFilter } from '@shared/ipc'
-import type { FollowUpStatus } from '@shared/types'
-import { FOLLOW_UP_STATUSES } from '@shared/types'
+import type { FollowUpStatus, MemoryStatus } from '@shared/types'
+import { FOLLOW_UP_STATUSES, MEMORY_STATUSES } from '@shared/types'
 
 export type Route =
   | { screen: 'list'; filter: PrFilter }
@@ -15,6 +15,7 @@ export type Route =
   | { screen: 'company-rules' }
   | { screen: 'appearance' }
   | { screen: 'inbox'; status: FollowUpStatus; id?: string }
+  | { screen: 'memory'; status: MemoryStatus; id?: string }
 
 const list = (filter: PrFilter): Route => ({ screen: 'list', filter })
 
@@ -43,6 +44,10 @@ export function parseRoute(hash: string): Route {
     case 'inbox': {
       const status = (FOLLOW_UP_STATUSES as readonly string[]).includes(parts[1] ?? '') ? (parts[1] as FollowUpStatus) : 'new'
       return parts[2] ? { screen: 'inbox', status, id: parts[2] } : { screen: 'inbox', status }
+    }
+    case 'memory': {
+      const status = (MEMORY_STATUSES as readonly string[]).includes(parts[1] ?? '') ? (parts[1] as MemoryStatus) : 'proposed'
+      return parts[2] ? { screen: 'memory', status, id: parts[2] } : { screen: 'memory', status }
     }
     default:
       switch (parts[1]) {
@@ -83,6 +88,8 @@ export function href(r: Route): string {
       return '#/appearance'
     case 'inbox':
       return `#/inbox/${r.status}${r.id ? `/${e(r.id)}` : ''}`
+    case 'memory':
+      return `#/memory/${r.status}${r.id ? `/${e(r.id)}` : ''}`
     case 'list': {
       const f = r.filter
       if (f.kind === 'repo') return `#/list/repo/${e(f.repoId)}`

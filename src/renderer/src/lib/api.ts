@@ -14,7 +14,13 @@ export const keys = {
   usage: ['usage'] as const,
   company: ['company-rules'] as const,
   recent: ['recent'] as const,
-  followUps: ['followups'] as const
+  followUps: ['followups'] as const,
+  memories: ['memories'] as const
+}
+
+/** Memory; local and cheap, read by the rail for its "to review" count. */
+export function useMemories() {
+  return useQuery({ queryKey: keys.memories, queryFn: () => api.listMemories() })
 }
 
 /** The Inbox; cheap (local store), so every rail reads it for its count. */

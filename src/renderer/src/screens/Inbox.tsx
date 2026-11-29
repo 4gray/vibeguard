@@ -74,7 +74,7 @@ export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: strin
         center={<Crumb parts={[{ label: t.followUps.title, bold: true }]} />}
         {...(first ? { models: { review: first.reviewModel, chat: first.chatModel } } : {})}
       />
-      <ListRail filter={null} data={list.data} />
+      <ListRail filter={null} data={list.data} here="inbox" />
       <main className="main">
         <div className="head">
           <h1>{t.followUps.title}</h1>
@@ -134,7 +134,7 @@ export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: strin
 
 // ---------- filters ----------
 
-function FilterSelect<T extends string>({ label, value, display, options, onChange }: { label: string; value: T; display: string; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+export function FilterSelect<T extends string>({ label, value, display, options, onChange }: { label: string; value: T; display: string; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <label className="fsel">
       {label} <b>{display}</b>

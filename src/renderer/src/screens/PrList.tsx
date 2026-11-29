@@ -229,7 +229,18 @@ function OpenCells({ row }: { row: PrRow }) {
       <td>
         <span className="ready">
           <GateTicks readiness={row.readiness} />
-          <span className={r.cls}>{r.text}</span>
+          <span>
+            <span className={r.cls}>{r.text}</span>
+            {/* which gates block, so the ticks need no legend */}
+            {row.readiness.summary.kind === 'blockers' && (
+              <span className="ready-why">
+                {row.readiness.gates
+                  .filter((g) => g.state === 'fail')
+                  .map((g) => t.gates.names[g.id])
+                  .join(' · ')}
+              </span>
+            )}
+          </span>
         </span>
       </td>
       <td className={risk === 'low' ? 'quiet' : risk === 'medium' ? 'warn' : 'bad'}>{t.risk.level[risk]}</td>

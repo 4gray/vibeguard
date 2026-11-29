@@ -25,7 +25,13 @@ const PATHS = {
   shrink: <path d="M13 3 9.5 6.5M9.5 3.5v3h3M3 13l3.5-3.5M6.5 12.5v-3h-3" />,
   bell: <path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3" />,
   code: <path d="M6 4.5 2.5 8 6 11.5M10 4.5l3.5 3.5-3.5 3.5" />,
-  stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" />
+  stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" />,
+  gear: (
+    <>
+      <circle cx="8" cy="8" r="2" />
+      <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
+    </>
+  )
 }
 
 export function Icon({ name, className }: { name: keyof typeof PATHS; className?: string }) {

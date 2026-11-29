@@ -131,7 +131,8 @@ tr.sel .stackcell { --dot: var(--sheet); }
 .gates i.o { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rule-strong); }
 .gates i.x { background: var(--fail); }
 .gates i.w { background: var(--warn); }
-.ready { display: flex; align-items: center; white-space: nowrap; }
+.ready { display: flex; align-items: flex-start; white-space: nowrap; }
+.ready .gates { margin-top: 3px; }
 .sev { white-space: nowrap; }
 .sev .h { color: var(--fail); font-weight: 600; }
 .sev .m { color: var(--warn); font-weight: 600; }
@@ -160,15 +161,16 @@ tr.sel .stackcell { --dot: var(--sheet); }
 .verdict > div + div { border-left: 1px solid var(--rule); }
 .verdict h2 { margin: 0 0 4px; font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
 .verdict p { margin: 0; color: var(--ink-2); max-width: 62ch; }
-.gl { margin-top: 12px; display: grid; grid-template-columns: repeat(5, auto); gap: 10px; }
-.gl .gd { display: block; text-wrap: balance; }
-.gl div { padding-top: 8px; border-top: 3px solid var(--ink); font-size: 12px; color: var(--ink-2); }
-.gl div b { display: block; color: var(--ink); font-weight: 600; font-size: 12.5px; }
-.gl div.x { border-color: var(--fail); }
-.gl div.x b { color: var(--fail); }
-.gl div.w { border-color: var(--warn); }
-.gl div.w b { color: var(--warn); }
-.gl div.o { border-color: var(--rule-strong); }
+.gl { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: 10px max-content minmax(0, 1fr); column-gap: 10px; row-gap: 5px; align-items: baseline; font-size: 12.5px; }
+.gl li { display: contents; }
+.gl li i { width: 10px; height: 14px; border-radius: 2px; background: var(--ink); align-self: center; }
+.gl li b { font-weight: 600; color: var(--ink); }
+.gl li .gd { color: var(--ink-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl li.x i { background: var(--fail); }
+.gl li.x b { color: var(--fail); }
+.gl li.w i { background: var(--warn); }
+.gl li.w b { color: var(--warn); }
+.gl li.o i { background: none; box-shadow: inset 0 0 0 1.5px var(--rule-strong); }
 .riskline { display: flex; align-items: baseline; gap: 10px; }
 .riskline .lvl { font-size: 17px; font-weight: 600; }
 .riskline .lvl.medium { color: var(--warn); }
@@ -613,3 +615,10 @@ svg.i.up { transform: rotate(180deg); }
 .toast-x:hover { color: var(--ink); }
 .aprog-line .stop { display: inline-flex; align-items: center; gap: 4px; }
 .aprog-line .stop .i { width: 12px; height: 12px; }
+
+/* audit pass: failing gates named in the list, settings in the title bar, external rail links */
+.ready-why { display: block; margin-top: 2px; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.top-link { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 2px; color: var(--ink-3); font-size: 12.5px; }
+.top-link:hover { color: var(--ink); }
+.rail .item svg.hov { width: 12px; height: 12px; margin-left: 6px; vertical-align: -1px; opacity: 0; color: var(--ink-3); }
+.rail .item:hover svg.hov, .rail .item:focus-visible svg.hov { opacity: 1; }

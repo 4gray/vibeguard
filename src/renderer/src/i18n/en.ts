@@ -295,7 +295,7 @@ export const en: Strings = {
     agent: 'Agent',
     you: 'You',
     askPlaceholder: 'Ask about this PR',
-    readOnly: 'Read-only',
+    readOnly: 'The agent only reads the code and changes nothing',
     send: 'Send',
     thinking: 'thinking…',
     chatUnavailable: 'Chat works once you connect Cursor in Settings.',
@@ -307,6 +307,7 @@ export const en: Strings = {
   },
 
   settings: {
+    connectionsCount: (n: number) => `${n} of 3 connected: Bitbucket, Cursor, Jira and Confluence`,
     repoSub: (ws: string, slug: string, path: string) => `bitbucket.org/${ws}/${slug}${path ? ` · ${path}` : ''}`,
     agent: 'Agent',
     reviewModel: 'Model for PR assessment',

@@ -13,6 +13,7 @@ export const keys = {
   models: ['models'] as const,
   usage: ['usage'] as const,
   company: ['company-rules'] as const,
+  recent: ['recent'] as const,
   followUps: ['followups'] as const
 }
 
@@ -27,6 +28,19 @@ export function usePrList(args: ListArgs) {
 
 export function usePr(key: string) {
   return useQuery({ queryKey: keys.pr(key), queryFn: () => api.getPr(key) })
+}
+
+/** PRs opened lately; PrDetailScreen refreshes it on open. */
+export function useRecent() {
+  return useQuery({ queryKey: keys.recent, queryFn: () => api.recentPrs() })
+}
+
+export function useSummarize(key: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (force: boolean) => api.summarizeDescription(key, force ? { force } : undefined),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.pr(key) })
+  })
 }
 
 export function useChange(key: string, id: string) {

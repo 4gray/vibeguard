@@ -1,5 +1,5 @@
 import type { AssessStep, Assessment, ChatMessage, RuleResult, TokenBreakdown, UiLanguage } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkStreamMessage, SdkTokenUsage, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
 import {
@@ -13,6 +13,7 @@ import {
   scopeRules
 } from './assessPrompt'
 import { splitNextSteps } from '@shared/domain/followups'
+import { cleanSummary, summaryPrompt } from './summaryPrompt'
 
 /** Assessment and chat only read the worktree. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
@@ -294,6 +295,29 @@ export class CursorAgentProvider implements AgentProvider {
       this.edits.get(key)?.agent.close()
       this.edits.delete(key)
       throw classifyAgentError(e)
+    }
+  }
+
+  /** One short throwaway run: the description is in the prompt, the agent needs no files. */
+  async summarize(input: SummarizeInput): Promise<SummarizeReply> {
+    let agent: SdkAgent | null = null
+    try {
+      agent = await this.d.sdk.createAgent(
+        this.options(input.model, input.cwd, `VibeGuard · summary ${input.pr.repo}#${input.pr.id}`)
+      )
+      const result = await finished(await agent.send(summaryPrompt(input.pr, input.language)))
+      const usage = await agent.getUsage().catch(() => null)
+      const text = cleanSummary(result.result ?? '')
+      if (!text) throw new AgentError('cursor-bad-output')
+      return {
+        text,
+        tokens: usage?.usage.totalTokens || (result.usage?.totalTokens ?? 0),
+        costUsd: (usage?.cost?.rawCostCents ?? 0) / 100
+      }
+    } catch (e) {
+      throw classifyAgentError(e)
+    } finally {
+      agent?.close()
     }
   }
 

@@ -13,6 +13,8 @@ import type {
   ChatMessage,
   ChangeFile,
   ChangeProposal,
+  DescriptionSummary,
+  RecentPr,
   ApplyTarget,
   LineRef,
   DiffStat,
@@ -121,6 +123,8 @@ export interface PrDetail {
   stackRail: StackRailItem[]
   worktreePath: string
   chat: ChatMessage[]
+  /** the saved summary of the description; stale when the description (or language) changed since */
+  descriptionSummary: (DescriptionSummary & { stale: boolean }) | null
   /** changes proposed in this PR's chat, by id */
   changes: Record<string, ChangeProposal>
   models: string[]
@@ -204,6 +208,10 @@ export interface VibeApi {
     revises?: string,
     ref?: LineRef
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }>
+  /** the agent summarises the PR description; cached by description, so a repeat call is free */
+  summarizeDescription(key: string, opts?: { force?: boolean }): Promise<DescriptionSummary>
+  /** PRs opened in the app lately, newest first, from the configured repos */
+  recentPrs(): Promise<RecentPr[]>
   getChange(key: string, id: string): Promise<ChangeProposal>
   /** the PR's own diff by file; source 'none' when there is no local clone to diff */
   getPrDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }>
@@ -271,6 +279,8 @@ export const API_METHODS = [
   'markAssessmentsSeen',
   'sendChat',
   'proposeChange',
+  'summarizeDescription',
+  'recentPrs',
   'getChange',
   'getPrDiff',
   'applyTarget',

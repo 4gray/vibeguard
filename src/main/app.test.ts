@@ -110,6 +110,37 @@ describe('demo mode end to end', () => {
     expect(chat).toHaveLength(5)
     expect(chat[4]).toMatchObject({ role: 'agent', model: 'composer-2.5' })
   })
+
+  it('summarises the description once and keeps the summary until the description changes', async () => {
+    const { api } = controller()
+    const key = 'acme/payments-api#413'
+    expect((await api.getPr(key)).descriptionSummary).toBeNull()
+    const s = await api.summarizeDescription(key)
+    expect(s.text).toContain('Idempotency-Key')
+    expect(s.model).toBe((await api.getPr(key)).settings.chatModel)
+    const again = await api.summarizeDescription(key)
+    expect(again.createdOn).toBe(s.createdOn)
+    expect((await api.getPr(key)).descriptionSummary).toMatchObject({ text: s.text, stale: false })
+    // another language is another summary
+    await api.setLanguage('ru')
+    expect((await api.getPr(key)).descriptionSummary?.stale).toBe(true)
+    expect((await api.summarizeDescription(key)).text).toContain('Повторный запрос')
+    await expect(api.summarizeDescription('acme/payments-api#412')).resolves.toMatchObject({ text: expect.stringContaining('PAY-1201') })
+  })
+
+  it('remembers recently viewed PRs, newest first, without duplicates', async () => {
+    const { api } = controller()
+    expect(await api.recentPrs()).toEqual([])
+    await api.getPr('acme/payments-api#413')
+    await api.getPr('acme/web-checkout#866')
+    await api.getPr('acme/payments-api#413')
+    const recent = await api.recentPrs()
+    expect(recent.map((r) => r.id)).toEqual([413, 866])
+    expect(recent[0]).toMatchObject({ repo: 'payments-api', title: 'Refund service and idempotency', state: 'OPEN' })
+    // demo and real mode keep their own lists
+    await api.setDemoMode(false)
+    expect(await api.recentPrs()).toEqual([])
+  })
 })
 
 describe('changes proposed by the agent (demo)', () => {
@@ -391,6 +422,23 @@ describe('Cursor agent (mock SDK)', () => {
     await api.sendChat('acme/payments-api#413', 'Why?', 'grok-4.20', { path: 'a.ts', side: 'new', from: 3, to: 3, snippet: '+x' })
     const last = sdk.calls.filter((x) => x.kind === 'send').at(-1)
     expect(last?.message).toContain('About `a.ts` line 3 of the PR diff:\n```diff\n+x\n```\n\nWhy?')
+  })
+
+  it('summarises a description with the chat model in one throwaway run and bills it', async () => {
+    const { api, sdk } = controller()
+    await api.saveCursorKey('team-key')
+    await api.setDemoWithCursor(true)
+    const before = (await api.getUsageHistory(1))[0]!.tokens
+    const s = await api.summarizeDescription('acme/payments-api#413')
+    const send = sdk.calls.filter((x) => x.kind === 'send').at(-1)
+    expect(send?.message).toMatch(/^Summarise a pull request description/)
+    expect(send?.message).toContain('Idempotency-Key')
+    expect(sdk.calls.at(-1)?.kind).toBe('close')
+    expect(s.text.length).toBeGreaterThan(0)
+    expect((await api.getUsageHistory(1))[0]!.tokens).toBeGreaterThan(before)
+    const sends = sdk.calls.filter((x) => x.kind === 'send').length
+    await api.summarizeDescription('acme/payments-api#413')
+    expect(sdk.calls.filter((x) => x.kind === 'send').length).toBe(sends)
   })
 
   it('answers in the UI language, English by default', async () => {

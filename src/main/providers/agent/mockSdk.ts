@@ -14,6 +14,7 @@ import type {
 import { appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { RESPONSE_FORMAT_HEADING } from './assessPrompt'
+import { LEARN_HEADING, NOTES_HEADING } from '@shared/domain/memory'
 
 /**
  * Scripted stand-in for @cursor/sdk. Used by tests and by `VG_CURSOR_SDK=mock pnpm dev`,
@@ -216,6 +217,12 @@ async function mockEdit(cwd: string, message: string, turn: number): Promise<voi
 
 /** Valid JSON for every `### id=…` rule in an assessment prompt; a short echo for chat. */
 function defaultReply(message: string): string {
+  if (message.includes(LEARN_HEADING)) {
+    const first = /^- id=(c\d+) · /m.exec(message)?.[1]
+    return JSON.stringify({
+      memories: first ? [{ text: 'Mock: reviewers here ask for a test with every fix', kind: 'convention', scope: 'repo', evidence: [first] }] : []
+    })
+  }
   if (message.includes(RESPONSE_FORMAT_HEADING)) {
     const ids = [...message.matchAll(/^### id=(\S+) · /gm)].map((m) => m[1] as string)
     const ac = [...message.matchAll(/^- id=(ac\d+) · /gm)].map((m) => m[1] as string)
@@ -232,7 +239,8 @@ function defaultReply(message: string): string {
           priority: 2,
           where: ['src/refunds/refund.service.ts:40']
         }
-      ]
+      ],
+      ...(message.includes(NOTES_HEADING) ? { notesUsed: ['n1'] } : {})
     })
   }
   const asked = message.split('\n').filter(Boolean).pop() ?? ''

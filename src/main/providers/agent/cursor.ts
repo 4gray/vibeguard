@@ -1,5 +1,5 @@
 import type { AssessStep, Assessment, ChatMessage, RuleResult, TokenBreakdown, UiLanguage } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkStreamMessage, SdkTokenUsage, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
 import {
@@ -14,6 +14,7 @@ import {
 } from './assessPrompt'
 import { splitNextSteps } from '@shared/domain/followups'
 import { cleanSummary, summaryPrompt } from './summaryPrompt'
+import { buildLearnPrompt, learnInstructions, memoryPromptSection, memoryUse, parseLearned } from '@shared/domain/memory'
 
 /** Assessment and chat only read the worktree. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
@@ -138,10 +139,11 @@ export class CursorAgentProvider implements AgentProvider {
       agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · assess ${ref}`))
       const language = this.lang()
       const instructions = assessInstructions(language)
+      const memories = input.memories ?? []
       // rules scoped to files this PR does not touch cannot be broken by it: they are not sent
       const { send, skip } = scopeRules(input.rules, input.diff.files.map((f) => f.path))
       input.onProgress?.({ kind: 'start', model: input.model, rules: send.length, outOfScope: skip.length })
-      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: send, patch: input.patch, jira: input.jira ?? null })
+      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: send, patch: input.patch, jira: input.jira ?? null, memories })
       const criteria = input.jira?.acceptance ?? []
       const track = new RunTracker(input.cwd, input.onProgress, () => this.now())
       let result = await follow(await agent.send(`${instructions}\n\n${prompt}`), track, input.signal)
@@ -181,7 +183,8 @@ export class CursorAgentProvider implements AgentProvider {
         rulesOutOfScope: skip.length,
         rulesHash: rulesHash(input.rules),
         ...(parsed.missingVerdicts ? { missingVerdicts: parsed.missingVerdicts } : {}),
-        ...(parsed.followUps.length ? { followUps: parsed.followUps } : {})
+        ...(parsed.followUps.length ? { followUps: parsed.followUps } : {}),
+        ...(memories.length ? { memory: memoryUse(memories, parsed.notesUsed) } : {})
       }
     } catch (e) {
       if (input.signal?.aborted) throw new AgentError('assess-cancelled')
@@ -311,6 +314,26 @@ export class CursorAgentProvider implements AgentProvider {
       if (!text) throw new AgentError('cursor-bad-output')
       return {
         text,
+        tokens: usage?.usage.totalTokens || (result.usage?.totalTokens ?? 0),
+        costUsd: (usage?.cost?.rawCostCents ?? 0) / 100
+      }
+    } catch (e) {
+      throw classifyAgentError(e)
+    } finally {
+      agent?.close()
+    }
+  }
+
+  async learn(input: LearnInput): Promise<LearnReply> {
+    if (!input.cwd) throw new AgentError('no-local-clone')
+    let agent: SdkAgent | null = null
+    try {
+      agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · learn ${input.repo}`))
+      const result = await finished(await agent.send(`${learnInstructions(this.lang())}\n\n${buildLearnPrompt(input)}`))
+      const refs = new Set([...input.comments.map((c) => c.ref), ...input.jira.map((j) => j.ref)])
+      const usage = await agent.getUsage().catch(() => null)
+      return {
+        drafts: parseLearned(result.result ?? '', refs),
         tokens: usage?.usage.totalTokens || (result.usage?.totalTokens ?? 0),
         costUsd: (usage?.cost?.rawCostCents ?? 0) / 100
       }
@@ -506,7 +529,7 @@ function changePrompt(i: ProposeInput): string {
   return lines.join('\n')
 }
 
-function chatPreamble(i: Pick<ChatInput, 'pr' | 'assessment'>): string {
+function chatPreamble(i: Pick<ChatInput, 'pr' | 'assessment' | 'memories'>): string {
   const lines = [
     `Context: PR #${i.pr.id} "${i.pr.title}", branch ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit.slice(0, 7)}.`
   ]
@@ -516,5 +539,7 @@ function chatPreamble(i: Pick<ChatInput, 'pr' | 'assessment'>): string {
     const flagged = a.rules.filter((r) => r.verdict !== 'pass')
     for (const r of flagged) lines.push(`- ${r.verdict.toUpperCase()} ${r.title} (${r.source})${r.evidence ? `: ${r.evidence}` : ''}`)
   }
+  const notes = memoryPromptSection(i.memories ?? [])
+  if (notes) lines.push('', notes)
   return lines.join('\n')
 }

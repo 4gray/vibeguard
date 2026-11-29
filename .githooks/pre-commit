@@ -1,0 +1,7 @@
+#!/bin/sh
+# Design check on the staged renderer files (docs/DESIGN_SYSTEM.md). Installed by `pnpm install` (the prepare script).
+# Skip once with: git commit --no-verify
+files=$(git diff --cached --name-only --diff-filter=ACMR -- 'src/*.css' 'src/*.ts' 'src/*.tsx')
+[ -z "$files" ] && exit 0
+# shellcheck disable=SC2086
+exec node scripts/design-check.mjs $files

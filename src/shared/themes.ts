@@ -2,7 +2,7 @@
 // Every palette fills the same tokens, so styles.css never names a colour itself.
 // The contrast floors in themes.test.ts hold for every palette: add a theme there, not only here.
 
-export const THEME_IDS = ['paper', 'slate', 'daltonized', 'contrast'] as const
+export const THEME_IDS = ['midnight', 'cream', 'paper', 'slate', 'daltonized', 'contrast'] as const
 export type ThemeId = (typeof THEME_IDS)[number]
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type Scheme = 'light' | 'dark'
@@ -12,7 +12,8 @@ export interface Appearance {
   mode: ThemeMode
 }
 
-export const DEFAULT_APPEARANCE: Appearance = { theme: 'paper', mode: 'system' }
+/** Fresh installs open in Midnight, dark. A stored choice always wins. */
+export const DEFAULT_APPEARANCE: Appearance = { theme: 'midnight', mode: 'dark' }
 
 export interface Palette {
   /** content surface */
@@ -105,6 +106,110 @@ const PAPER: Record<Scheme, Palette> = {
     'add-mark': '#30482f',
     'del-wash': '#33201e',
     'del-mark': '#57302b'
+  }
+}
+
+/** Deep blue-black for long evenings, a cool morning grey by day. The default, dark side first. */
+const MIDNIGHT: Record<Scheme, Palette> = {
+  light: {
+    paper: '#f1f3f7',
+    rail: '#e5e8ee',
+    sheet: '#fafbfd',
+    ink: '#0f1420',
+    'ink-2': '#444b5a',
+    'ink-3': '#646d7f',
+    rule: '#d5d9e1',
+    'rule-strong': '#b5bbc7',
+    sel: '#1f4fbf',
+    'on-sel': '#ffffff',
+    'sel-wash': '#e1e8f8',
+    fail: '#b3261e',
+    'fail-wash': '#f8e3e1',
+    'fail-ink': '#7a1a14',
+    warn: '#865800',
+    'warn-wash': '#f4ebd5',
+    ok: '#2c6a3f',
+    hover: 'rgba(255, 255, 255, 0.5)',
+    'add-wash': '#e4f0e8',
+    'add-mark': '#c0dfca',
+    'del-wash': '#f8e6e4',
+    'del-mark': '#efc6c1'
+  },
+  dark: {
+    paper: '#10141d',
+    rail: '#0b0e15',
+    sheet: '#171c27',
+    ink: '#e4e8f0',
+    'ink-2': '#a9b1c1',
+    'ink-3': '#8590a3',
+    rule: '#232a38',
+    'rule-strong': '#364052',
+    sel: '#8fb0ff',
+    'on-sel': '#0b1633',
+    'sel-wash': '#1d2944',
+    fail: '#f4877f',
+    'fail-wash': '#3a1f25',
+    'fail-ink': '#f7c2bd',
+    warn: '#e0b562',
+    'warn-wash': '#2f2a1d',
+    ok: '#85c79a',
+    hover: 'rgba(255, 255, 255, 0.05)',
+    'add-wash': '#15271f',
+    'add-mark': '#22432f',
+    'del-wash': '#301c22',
+    'del-mark': '#542d35'
+  }
+}
+
+/** Cream by day, soft graphite at night, a clay selection. Failures lean crimson so they never read as the selection. */
+const CREAM: Record<Scheme, Palette> = {
+  light: {
+    paper: '#f5f1e8',
+    rail: '#ebe5d8',
+    sheet: '#faf8f2',
+    ink: '#1e1d1a',
+    'ink-2': '#4a4740',
+    'ink-3': '#69655c',
+    rule: '#ddd5c5',
+    'rule-strong': '#c2b9a6',
+    sel: '#9a5226',
+    'on-sel': '#ffffff',
+    'sel-wash': '#f3e3d8',
+    fail: '#a8173f',
+    'fail-wash': '#f6e0e2',
+    'fail-ink': '#6e1426',
+    warn: '#7a5c00',
+    'warn-wash': '#f2e9cf',
+    ok: '#3f6630',
+    hover: 'rgba(255, 255, 255, 0.45)',
+    'add-wash': '#e5edd6',
+    'add-mark': '#cbdab4',
+    'del-wash': '#f5dfdf',
+    'del-mark': '#ecc4c6'
+  },
+  dark: {
+    paper: '#252422',
+    rail: '#1e1d1b',
+    sheet: '#2c2b28',
+    ink: '#f2ede3',
+    'ink-2': '#bdb6a8',
+    'ink-3': '#a29b8e',
+    rule: '#3a3935',
+    'rule-strong': '#55524b',
+    sel: '#e0905a',
+    'on-sel': '#2a1408',
+    'sel-wash': '#3e2e25',
+    fail: '#f27f9a',
+    'fail-wash': '#3d2226',
+    'fail-ink': '#f7c3c9',
+    warn: '#d9b45a',
+    'warn-wash': '#37301d',
+    ok: '#9cc58a',
+    hover: 'rgba(255, 255, 255, 0.05)',
+    'add-wash': '#20311c',
+    'add-mark': '#364030',
+    'del-wash': '#3a2627',
+    'del-mark': '#5c3639'
   }
 }
 
@@ -249,6 +354,8 @@ const CONTRAST: Record<Scheme, Palette> = {
 }
 
 export const THEMES: Record<ThemeId, Record<Scheme, Palette>> = {
+  midnight: MIDNIGHT,
+  cream: CREAM,
   paper: PAPER,
   slate: SLATE,
   daltonized: DALTONIZED,

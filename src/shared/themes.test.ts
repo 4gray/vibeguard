@@ -95,6 +95,10 @@ describe('theme palettes', () => {
       for (const k of ['fail', 'del-mark'] as const) expect(hue(p[k]).r).toBeGreaterThan(hue(p[k]).b)
     }
   })
+
+  it('cream keeps failures apart from the clay selection', () => {
+    for (const p of [THEMES.cream.light, THEMES.cream.dark]) expect(distance(p.fail, p.sel)).toBeGreaterThanOrEqual(60)
+  })
 })
 
 describe('appearance', () => {
@@ -106,8 +110,8 @@ describe('appearance', () => {
   })
 
   it('cleans up stored values', () => {
-    expect(normalizeAppearance(null)).toEqual({ theme: 'paper', mode: 'system' })
+    expect(normalizeAppearance(null)).toEqual({ theme: 'midnight', mode: 'dark' })
     expect(normalizeAppearance({ theme: 'contrast', mode: 'dark' })).toEqual({ theme: 'contrast', mode: 'dark' })
-    expect(normalizeAppearance({ theme: 'neon', mode: 'sepia' })).toEqual({ theme: 'paper', mode: 'system' })
+    expect(normalizeAppearance({ theme: 'neon', mode: 'sepia' })).toEqual({ theme: 'midnight', mode: 'dark' })
   })
 })

@@ -463,6 +463,8 @@ export type VibeEvent =
   | { type: 'open-pr'; prKey: string }
   /** a health scan read another file; `done` when it ended (the report is re-read then) */
   | { type: 'health-progress'; repoId: string; read: number; files: number; tokens: number; target?: string; done?: boolean }
+  /** the self-check finished one row; `done` when the whole run ended */
+  | { type: 'self-check'; result?: SelfCheckResult; done?: boolean }
 
 /** One finished assessment, for the "recently assessed" list and notifications. */
 export interface AssessNotice {
@@ -1123,4 +1125,89 @@ export interface HealthSuggestion {
   status: 'open' | 'done' | 'dismissed'
   /** the scan that proposed it */
   scanId: string
+}
+
+// ---------- self-check ----------
+
+export type SelfCheckStatus = 'ok' | 'warn' | 'fail' | 'skip'
+export type SelfCheckGroup = 'app' | 'bitbucket' | 'git' | 'cursor' | 'atlassian'
+export const SELF_CHECK_GROUPS: readonly SelfCheckGroup[] = ['app', 'bitbucket', 'git', 'cursor', 'atlassian']
+
+/** What a row checks; the title comes from i18n, with `subject` (a repo slug) where it has one. */
+export type SelfCheckCode =
+  | 'app-version'
+  | 'app-mode'
+  | 'app-storage'
+  | 'app-cursor'
+  | 'bb-auth'
+  | 'bb-prs'
+  | 'bb-pr'
+  | 'bb-bugbot'
+  | 'bb-pipelines'
+  | 'bb-merge'
+  | 'bb-history'
+  | 'bb-shape'
+  | 'git-clone'
+  | 'git-remote'
+  | 'git-fetch'
+  | 'git-worktree'
+  | 'git-rules'
+  | 'cursor-key'
+  | 'cursor-account'
+  | 'cursor-models'
+  | 'cursor-run'
+  | 'atl-auth'
+  | 'atl-issue'
+  | 'atl-company'
+  | 'atl-team'
+
+/** One sentence of a result, worded by i18n from its key and params (the report always uses English). */
+export interface SelfCheckNote {
+  key: string
+  p?: Record<string, string | number>
+}
+
+export interface SelfCheckResult {
+  id: string
+  group: SelfCheckGroup
+  code: SelfCheckCode
+  subject?: string
+  status: SelfCheckStatus
+  /** what was found */
+  notes: SelfCheckNote[]
+  /** what to do about it */
+  hint?: SelfCheckNote
+  ms: number
+}
+
+/** A field the mapping reads that a live response did not have, or a value it does not know. */
+export interface ShapeIssue {
+  endpoint: string
+  field: string
+  kind: 'missing' | 'unknown-value'
+  /** responses or items that had the issue, out of `of` */
+  seen: number
+  of: number
+  /** unknown values, at most five */
+  values?: string[]
+}
+
+/** One Bitbucket endpoint the check called, with ids replaced by placeholders. */
+export interface SelfCheckCall {
+  endpoint: string
+  status: number
+  count: number
+}
+
+export interface SelfCheckReport {
+  startedAt: string
+  finishedAt?: string
+  demo: boolean
+  /** a real agent run was included */
+  agentRun: boolean
+  results: SelfCheckResult[]
+  shapes: ShapeIssue[]
+  calls: SelfCheckCall[]
+  /** app, electron, os and arch, for the report header */
+  env: Record<string, string>
 }

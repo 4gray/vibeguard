@@ -19,7 +19,13 @@ export const keys = {
   memories: ['memories'] as const,
   metrics: (repoId: string, scope: MetricsScope, weeks: number) => ['metrics', repoId, scope, weeks] as const,
   journey: (key: string) => ['journey', key] as const,
-  health: (repoId: string) => ['health', repoId] as const
+  health: (repoId: string) => ['health', repoId] as const,
+  selfCheck: ['self-check'] as const
+}
+
+/** The last self-check report, for the screen and the count in the settings rail. */
+export function useLastSelfCheck() {
+  return useQuery({ queryKey: keys.selfCheck, queryFn: () => api.lastSelfCheck() })
 }
 
 /** Memory; local and cheap, read by the rail for its "to review" count. */

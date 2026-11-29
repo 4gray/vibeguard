@@ -719,6 +719,56 @@ describe('follow-ups and the Inbox (demo)', () => {
   })
 })
 
+describe('Jira tickets from the Inbox (demo)', () => {
+  const pick = async (api: ReturnType<typeof controller>['api']) => (await api.listFollowUps()).items.find((x) => x.prId === 413 && x.priority === 1)!
+
+  it('drafts a ticket fitted to the project, with the sprint and the required team', async () => {
+    const { api } = controller()
+    const f = await pick(api)
+    const v = await api.jiraDraft(f.id)
+    expect(v.draft).toMatchObject({ project: 'PAY', issueType: 'Bug', priority: 'High', sprint: true, labels: ['vibeguard', 'bugfix'] })
+    expect(v.draft.summary).toBe(f.title)
+    expect(v.draft.description).toContain('Found in payments-api PR #413')
+    expect(v.sprint).toBe('PAY Sprint 48')
+    expect(v.acceptanceInField).toBe(true)
+    expect(v.extra.map((x) => x.name)).toEqual(['Team'])
+    // "PAY tickets keep acceptance criteria in a Definition of done list" is active in the demo memory
+    expect(v.notes).toBe(1)
+    // another project: its own types, no sprint of the PAY board, no team
+    const web = await api.jiraDraft(f.id, { ...v.draft, project: 'web', issueType: 'Story' })
+    expect(web.draft).toMatchObject({ project: 'WEB', issueType: 'Story', sprint: false })
+    expect(web.sprint).toBeUndefined()
+    expect(web.extra).toEqual([])
+    expect((await api.jiraDraft(f.id, { ...v.draft, project: 'NOPE' })).error).toBe('jira-project-unknown')
+  })
+
+  it('rewrites with the chat model, counting the notes as used', async () => {
+    const { api } = controller()
+    const f = await pick(api)
+    const v = await api.jiraDraft(f.id)
+    const r = await api.rewriteJiraDraft(f.id, v.draft)
+    expect(r.draft.description.startsWith('## Problem\n')).toBe(true)
+    expect(r.draft.project).toBe('PAY')
+    expect((await api.listMemories()).items.find((m) => m.id === 'mem-demo-dod')?.uses).toBe(5)
+  })
+
+  it('creates only after the required fields are filled, once, and marks the follow-up', async () => {
+    const { api, controller: c } = controller()
+    const f = await pick(api)
+    const { draft } = await api.jiraDraft(f.id)
+    await expect(api.createJiraIssue(f.id, draft)).rejects.toThrow('jira-missing: Team')
+    const r = await api.createJiraIssue(f.id, { ...draft, extra: { customfield_10050: 'Refunds' } })
+    expect(r).toMatchObject({ key: 'PAY-1310', url: 'https://acme.atlassian.net/browse/PAY-1310', sprint: 'PAY Sprint 48', warnings: [] })
+    expect(r.item).toMatchObject({ status: 'handed-off', jira: { key: 'PAY-1310' } })
+    await expect(api.createJiraIssue(f.id, draft)).rejects.toThrow('jira-exists')
+    const created = (c as unknown as { atlassian: { provider: { created: { key: string; fields: Record<string, unknown>; links: string[]; sprint?: number }[] } } }).atlassian.provider.created
+    expect(created).toHaveLength(1)
+    expect(created[0]).toMatchObject({ key: 'PAY-1310', sprint: 1248, links: [expect.stringContaining('/pull-requests/413')] })
+    expect(created[0]?.fields).toMatchObject({ issuetype: { name: 'Bug' }, customfield_10050: { value: 'Refunds' }, customfield_10040: { type: 'doc' } })
+    expect((await api.getPr('acme/payments-api#413')).followUps.find((x) => x.id === f.id)?.jira?.key).toBe('PAY-1310')
+  })
+})
+
 describe('follow-ups from the real agent path', () => {
   it('stores the follow-ups an assessment returns, once', async () => {
     const { api } = controller()

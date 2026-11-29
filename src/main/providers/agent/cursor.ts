@@ -1,5 +1,5 @@
 import type { AssessStep, Assessment, ChatMessage, RuleResult, TokenBreakdown, UiLanguage } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkStreamMessage, SdkTokenUsage, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
 import {
@@ -14,6 +14,7 @@ import {
 } from './assessPrompt'
 import { splitNextSteps } from '@shared/domain/followups'
 import { cleanSummary, summaryPrompt } from './summaryPrompt'
+import { parseTicket, ticketPrompt } from '@shared/domain/jiraDraft'
 import { buildLearnPrompt, learnInstructions, memoryPromptSection, memoryUse, parseLearned } from '@shared/domain/memory'
 
 /** Assessment and chat only read the worktree. */
@@ -334,6 +335,27 @@ export class CursorAgentProvider implements AgentProvider {
       const usage = await agent.getUsage().catch(() => null)
       return {
         drafts: parseLearned(result.result ?? '', refs),
+        tokens: usage?.usage.totalTokens || (result.usage?.totalTokens ?? 0),
+        costUsd: (usage?.cost?.rawCostCents ?? 0) / 100
+      }
+    } catch (e) {
+      throw classifyAgentError(e)
+    } finally {
+      agent?.close()
+    }
+  }
+
+  /** One short throwaway run, like the summary: the draft is in the prompt. */
+  async writeTicket(input: TicketInput): Promise<TicketReply> {
+    let agent: SdkAgent | null = null
+    try {
+      agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · Jira draft ${input.draft.project}`))
+      const result = await finished(await agent.send(ticketPrompt(input)))
+      const usage = await agent.getUsage().catch(() => null)
+      const t = parseTicket(result.result ?? '')
+      if (!t) throw new AgentError('cursor-bad-output')
+      return {
+        ...t,
         tokens: usage?.usage.totalTokens || (result.usage?.totalTokens ?? 0),
         costUsd: (usage?.cost?.rawCostCents ?? 0) / 100
       }

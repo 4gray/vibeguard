@@ -40,7 +40,10 @@ import type {
   FollowUpOrigin,
   FollowUpPriority,
   FollowUpStatus,
-  FollowUpWhere
+  FollowUpWhere,
+  JiraDraft,
+  JiraFieldInfo,
+  JiraProjectMeta
 } from './types'
 
 export type PrFilter =
@@ -203,6 +206,32 @@ export interface MemoryPatch {
   action?: 'accept' | 'reject' | 'archive' | 'restore'
 }
 
+export interface JiraDraftView {
+  draft: JiraDraft
+  /** null when Jira did not answer: the form still works, Create then fails with Jira's reason */
+  meta: JiraProjectMeta | null
+  /** the repo's acceptance field exists in this project, so the criteria go there */
+  acceptanceInField: boolean
+  /** required fields only the user can fill */
+  extra: JiraFieldInfo[]
+  /** the active sprint of the repo's board, when the draft is for the repo's project; null: no active sprint */
+  sprint?: string | null
+  /** accepted memories about this project's tickets, for "Rewrite" */
+  notes: number
+  /** why the project's fields could not be read */
+  error?: string
+}
+
+export interface JiraIssueCreated {
+  key: string
+  url: string
+  /** the sprint the issue went to */
+  sprint?: string
+  /** steps after the create that failed: jira-link-failed, jira-sprint-failed, jira-no-sprint */
+  warnings: string[]
+  item: FollowUp
+}
+
 export interface FollowUpHandoff {
   markdown: string
   /** where "Save to plans" writes in the local clone; null when there is no clone (a dialog asks) */
@@ -304,6 +333,12 @@ export interface VibeApi {
   startFollowUp(id: string, model?: string): Promise<{ prKey: string; changeId: string | null }>
   /** opens the PR worktree (or the clone) in Cursor and copies the handoff as the prompt */
   openFollowUpInCursor(id: string): Promise<{ path: string; copied: boolean }>
+  /** a Jira draft from the follow-up; with `draft`, the user's edits refitted to its project and type */
+  jiraDraft(id: string, draft?: JiraDraft): Promise<JiraDraftView>
+  /** the chat model rewrites summary, description and criteria; nothing goes to Jira */
+  rewriteJiraDraft(id: string, draft: JiraDraft): Promise<{ draft: JiraDraft; tokens: number; costUsd: number }>
+  /** creates the issue the user confirmed, links the PR, moves it to the sprint; refuses a second ticket */
+  createJiraIssue(id: string, draft: JiraDraft): Promise<JiraIssueCreated>
 
   listMemories(): Promise<MemoryList>
   updateMemory(id: string, patch: MemoryPatch): Promise<Memory>
@@ -370,6 +405,9 @@ export const API_METHODS = [
   'saveFollowUpHandoff',
   'startFollowUp',
   'openFollowUpInCursor',
+  'jiraDraft',
+  'rewriteJiraDraft',
+  'createJiraIssue',
   'listMemories',
   'updateMemory',
   'forgetMemory',

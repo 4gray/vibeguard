@@ -101,5 +101,8 @@ export function codeText(m: string): string {
   const codes = t.errors.codes as Record<string, string>
   const pre = /^(.+#\d+): (.+)$/.exec(m)
   if (pre) return `${pre[1]}: ${codes[pre[2] as string] ?? pre[2]}`
+  // "jira-missing: Team" → "Fill in: Team"
+  const withDetail = /^([a-z][a-z-]+): (.+)$/.exec(m)
+  if (withDetail && codes[withDetail[1] as string]) return `${codes[withDetail[1] as string]}: ${withDetail[2]}`
   return codes[m] ?? m
 }

@@ -827,7 +827,7 @@ function FollowUpsBlock({ d }: { d: PrDetail }) {
                     )}
                   </div>
                 </td>
-                <td className="st">{f.status === 'new' ? t.followUps.inInbox : t.followUps.statusOne[f.status]}</td>
+                <td className="st">{f.jira ? <span className="mono">{f.jira.key}</span> : f.status === 'new' ? t.followUps.inInbox : t.followUps.statusOne[f.status]}</td>
               </tr>
             ))}
           </tbody>

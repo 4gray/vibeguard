@@ -372,6 +372,16 @@ export interface RepoSettings {
   plansGlob: string
   /** learn memories from this repo's reviews (personal setting; default on) */
   learning?: boolean
+  /** where "Ticket in Jira" creates issues; the project defaults to the Jira key pattern's prefix */
+  jiraCreate?: JiraCreateSettings
+}
+
+export interface JiraCreateSettings {
+  project?: string
+  /** Jira Software board whose active sprint gets new tickets (when `sprint` is on) */
+  boardId?: number
+  sprint?: boolean
+  labels?: string[]
 }
 
 export interface CursorConnection {
@@ -677,6 +687,8 @@ export interface FollowUp extends FollowUpDraft {
   /** the change "Do now" produced; applying it marks the follow-up done */
   changeId?: string
   handoff?: { at: string; savedTo?: string }
+  /** the Jira ticket created from it */
+  jira?: { key: string; url: string; at: string }
   dismissReason?: string
   /** same repo + category + title + first file: a reassessment never brings back a dismissed item */
   dedupeKey: string
@@ -740,4 +752,50 @@ export interface Memory {
   dedupeKey: string
   createdOn: string
   updatedOn: string
+}
+
+// ---------- Jira tickets from follow-ups ----------
+
+/** What "Create in Jira" sends; the form shows exactly this. */
+export interface JiraDraft {
+  project: string
+  issueType: string
+  summary: string
+  /** light Markdown: paragraphs, "## " headings, "- " bullets, `code` */
+  description: string
+  /** the done-when checks; a configured acceptance field gets them, else a description section */
+  acceptance: string[]
+  /** Jira priority name, when the project has the field */
+  priority?: string
+  labels: string[]
+  /** epic (or other parent) key */
+  parent?: string
+  /** add to the board's active sprint */
+  sprint: boolean
+  /** values for other required fields, by field id */
+  extra: Record<string, string>
+}
+
+export interface JiraFieldInfo {
+  id: string
+  name: string
+  required: boolean
+  /** "string": free text; "option": one of `options` */
+  kind: 'string' | 'option' | 'number' | 'unsupported'
+  options?: string[]
+  hasDefault?: boolean
+}
+
+export interface JiraProjectMeta {
+  project: string
+  issueTypes: string[]
+  /** the issue type `fields` belong to */
+  issueType: string
+  fields: JiraFieldInfo[]
+  priorities: string[]
+}
+
+export interface JiraCreated {
+  key: string
+  url: string
 }

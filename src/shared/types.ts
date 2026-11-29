@@ -230,6 +230,8 @@ export interface Assessment {
   missingVerdicts?: number
   /** rule sources that could not be read for this assessment, e.g. "Confluence" */
   skippedSources?: string[]
+  /** things worth doing that this PR does not need; they land in the Inbox */
+  followUps?: FollowUpDraft[]
 }
 
 // ---------- readiness ----------
@@ -408,6 +410,8 @@ export interface ChatMessage {
   createdOn: string
   /** follow-up actions the agent offers */
   offers?: string[]
+  /** "Next" lines under an agent answer: a question to ask, or a task to do now or keep */
+  next?: NextStep[]
   /** the change this agent message proposes (see ChangeProposal) */
   changeId?: string
   /** lines of a diff the user's message is about */
@@ -498,4 +502,73 @@ export interface Usage {
   date: string
   tokens: number
   usd: number
+}
+
+// ---------- follow-ups (the Inbox) ----------
+
+export const FOLLOW_UP_CATEGORIES = ['bugfix', 'optimization', 'refactor', 'tests', 'security', 'style', 'docs'] as const
+export type FollowUpCategory = (typeof FOLLOW_UP_CATEGORIES)[number]
+/** 0 = drop everything, 3 = some day */
+export type FollowUpPriority = 0 | 1 | 2 | 3
+export const FOLLOW_UP_PRIORITIES: readonly FollowUpPriority[] = [0, 1, 2, 3]
+/** new: not triaged yet · queued: will do · later: snoozed · handed-off: given to Cursor or a plan */
+export type FollowUpStatus = 'new' | 'queued' | 'later' | 'handed-off' | 'done' | 'dismissed'
+export const FOLLOW_UP_STATUSES: readonly FollowUpStatus[] = ['new', 'queued', 'later', 'handed-off', 'done', 'dismissed']
+
+export interface FollowUpWhere {
+  path: string
+  line?: number
+  endLine?: number
+}
+
+/** What the agent (or a rule of thumb) proposes; becomes a FollowUp once stored. */
+export interface FollowUpDraft {
+  title: string
+  /** why it matters, Markdown */
+  body: string
+  category: FollowUpCategory
+  priority: FollowUpPriority
+  where?: FollowUpWhere[]
+  /** checks that say it is done, for the handoff */
+  done?: string[]
+}
+
+export interface FollowUpOrigin {
+  kind: 'assessment' | 'chat' | 'comment' | 'bugbot' | 'manual'
+  /** reviewer name for a comment, model for the agent */
+  author?: string
+  /** the reviewer's words, shortened */
+  quote?: string
+  /** PR head the agent looked at */
+  commit?: string
+  /** the chat answer a "Next" line came from */
+  messageId?: string
+}
+
+export interface FollowUp extends FollowUpDraft {
+  id: string
+  repoId: string
+  /** the PR it came from; absent for repo-wide items added by hand */
+  prKey?: string
+  prId?: number
+  status: FollowUpStatus
+  origin: FollowUpOrigin
+  /** "Later": back in New on this date, or once the PR is merged */
+  later?: { until?: string; untilMerged?: boolean }
+  /** the change "Do now" produced; applying it marks the follow-up done */
+  changeId?: string
+  handoff?: { at: string; savedTo?: string }
+  dismissReason?: string
+  /** same repo + category + title + first file: a reassessment never brings back a dismissed item */
+  dedupeKey: string
+  createdOn: string
+  updatedOn: string
+}
+
+/** A "Next" line under an agent answer. */
+export interface NextStep {
+  kind: 'question' | 'task'
+  text: string
+  category?: FollowUpCategory
+  priority?: FollowUpPriority
 }

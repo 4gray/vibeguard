@@ -453,10 +453,21 @@ export const en: Strings = {
   },
 
 
+  tree: {
+    filter: 'Filter files',
+    none: 'No file matches',
+    collapse: 'Collapse',
+    expand: 'Expand',
+    collapseAll: 'Collapse all folders',
+    expandAll: 'Expand all folders',
+    questions: (n: number) => `${n} ${pl(n, 'question', 'questions')} on lines`
+  },
   prDiff: {
     overview: 'Overview',
     files: 'Files changed',
     hint: 'Click a line number or + to ask about lines',
+    summary: 'summary',
+    toSummary: 'Back to summary',
     demo: 'Demo: a recorded diff of this PR.',
     none: 'No diff: the PR head is not in the local clone yet, or the clone is not a git repository.',
     noClone: 'Set the local clone folder in the repository settings to see the diff here.'
@@ -514,6 +525,9 @@ export const en: Strings = {
     revisePlaceholder: 'What should be different? The agent edits this change and makes a new revision.',
     revise: 'Revise',
     binary: 'Binary file, not shown',
+    foldedGenerated: 'Generated file (lockfile, bundle or snapshot), folded.',
+    foldedLarge: (n: number) => `Large diff, ${n} changed ${pl(n, 'line', 'lines')}, folded.`,
+    showDiff: 'Show diff',
     renamedFrom: (p: string) => `from ${p}`,
     hunkGap: 'unchanged lines',
     noLines: 'No line changes',

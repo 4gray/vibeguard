@@ -15,6 +15,9 @@ export interface BitbucketProvider {
   listComments(repo: RepoRef, id: number): Promise<PrComment[]>
   /** newest first, without steps */
   listPipelines(repo: RepoRef, branch: string): Promise<Pipeline[]>
-  listPipelineSteps(repo: RepoRef, pipelineId: string): Promise<PipelineStep[]>
+  /** excerpts: read the logs of failed steps for a short failure excerpt (default true) */
+  listPipelineSteps(repo: RepoRef, pipelineId: string, opts?: { excerpts?: boolean }): Promise<PipelineStep[]>
+  /** the step's full log, escapes included; null when Bitbucket has none yet */
+  getStepLog(repo: RepoRef, pipelineId: string, stepId: string): Promise<string | null>
   getMergeChecks(repo: RepoRef, pr: PullRequest): Promise<MergeChecks>
 }

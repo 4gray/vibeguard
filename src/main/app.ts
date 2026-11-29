@@ -477,6 +477,7 @@ export class AppController {
       proposeChange: (key, request, model, revises, ref) => this.service.proposeChange(key, request, model, revises, ref),
       getChange: (key, id) => this.service.getChange(key, id),
       getPrDiff: (key) => this.service.prDiff(key),
+      getStepLog: (key, pipelineId, stepId) => this.service.stepLog(key, pipelineId, stepId),
       applyTarget: (key) => this.service.applyTarget(key),
       applyChange: (key, id, files) => this.service.applyChange(key, id, files),
       discardChange: (key, id) => this.service.discardChange(key, id),
@@ -771,5 +772,6 @@ class NotConfiguredBitbucket implements BitbucketProvider {
   listComments = async () => this.fail()
   listPipelines = async () => this.fail()
   listPipelineSteps = async () => this.fail()
+  getStepLog = async () => this.fail()
   getMergeChecks = async () => this.fail()
 }

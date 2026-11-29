@@ -18,6 +18,7 @@ import type {
   RepoSettings,
   RulesLoadResult,
   Stack,
+  StepLog,
   UiLanguage,
   Usage,
   VibeEvent
@@ -761,6 +762,22 @@ export class PrService {
    * The PR diff by file, from the local clone (PR worktree against the destination branch).
    * Demo fixtures are plain folders: a recorded diff stands in where there is one.
    */
+  /** A step's log for the log screen, with the pipeline's steps read fresh so a running build moves on. */
+  async stepLog(key: string, pipelineId: string, stepId: string): Promise<StepLog> {
+    const { repoId } = parseKey(key)
+    const [workspace, slug] = repoId.split('/') as [string, string]
+    const repo = { workspace, slug }
+    const [steps, log] = await Promise.all([
+      this.d.bitbucket.listPipelineSteps(repo, pipelineId, { excerpts: false }),
+      this.d.bitbucket.getStepLog(repo, pipelineId, stepId)
+    ])
+    if (log == null) return { steps, text: '', truncated: false, missing: true }
+    if (log.length <= STEP_LOG_CAP) return { steps, text: log, truncated: false, missing: false }
+    // keep the tail, where failures are, starting on a whole line
+    const tail = log.slice(log.length - STEP_LOG_CAP)
+    return { steps, text: tail.slice(tail.indexOf('\n') + 1), truncated: true, missing: false }
+  }
+
   async prDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
@@ -1100,12 +1117,27 @@ export class PrService {
 export function withRef(text: string, ref: LineRef | undefined, change?: ChangeProposal): string {
   if (!ref) return text
   const where = ref.from === ref.to ? `line ${ref.from}` : `lines ${ref.from}-${ref.to}`
+  if (ref.log) {
+    const status = ref.log.status === 'failed' ? 'it failed' : ref.log.status === 'running' ? 'it is still running' : `it ${ref.log.status}`
+    return [
+      `About the CI log of the Bitbucket pipeline step \`${ref.path}\` (build #${ref.log.build}, ${status}), ${where}.`,
+      'The excerpt starts with the command that printed them; the lines asked about are marked with ">".',
+      '```text',
+      ref.snippet.slice(0, 8000),
+      '```',
+      '',
+      text
+    ].join('\n')
+  }
   const of = ref.changeId
     ? `of the change you proposed${change ? ` for "${change.request.slice(0, 120)}"` : ''} (not applied yet; the PR files do not contain it)`
     : 'of the PR diff'
   const side = ref.side === 'old' ? ' (old file, removed lines)' : ''
   return [`About \`${ref.path}\` ${where}${side} ${of}:`, '```diff', ref.snippet.slice(0, 6000), '```', '', text].join('\n')
 }
+
+/** characters of a step log sent to the renderer; longer logs keep their tail */
+export const STEP_LOG_CAP = 6_000_000
 
 export function parseKey(key: string): { repoId: string; id: number } {
   const m = /^(.+)#(\d+)$/.exec(key)

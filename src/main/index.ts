@@ -89,6 +89,7 @@ function loadRenderer(win: BrowserWindow, hash = ''): Promise<void> {
 /** Dev helper: VG_SCREENSHOTS=<dir> captures the main screens and quits; VG_APPEARANCE=slate:dark picks the theme. */
 async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true })
+  // VG_SHOTS=2,l1 captures only the shots whose names start with those prefixes
   const detail = '/pr/' + encodeURIComponent('acme/payments-api#413')
   // [file, route, script to run before the capture]
   const shots: [string, string, string?][] = [
@@ -99,14 +100,47 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['7-appearance', '/appearance'],
     ['9-inbox', '/inbox/new'],
     ['memory', '/memory/proposed'],
-    ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`]
+    ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
+    ['l1-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
+    [
+      'l2-step-log-search',
+      `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`,
+      `const i = document.querySelector('.logbar input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'refund'); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus()`
+    ],
+    [
+      'l4-step-log-ask',
+      `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`,
+      `document.querySelector('.la-start .btn')?.click();
+       setTimeout(() => {
+         const ta = document.querySelector('.logask textarea');
+         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, 'Why did this fail?');
+         ta.dispatchEvent(new Event('input', { bubbles: true }));
+         setTimeout(() => {
+           document.querySelector('.logask .btn.primary')?.click();
+           setTimeout(() => {
+             document.querySelector('.la-start .btn')?.click();
+             setTimeout(() => {
+               const t2 = document.querySelector('.logask textarea');
+               Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t2, 'Can it retry with the same key safely?');
+               t2.dispatchEvent(new Event('input', { bubbles: true }));
+             }, 150);
+           }, 1500);
+         }, 150);
+       }, 150)`
+    ],
+    [
+      'l3-step-log-running',
+      '/pr/' + encodeURIComponent('acme/payments-api#414') + `/log/${encodeURIComponent('{pipe-1876}')}/${encodeURIComponent('{step-lint-and-typecheck}')}`
+    ],
   ]
+  const only = process.env.VG_SHOTS?.split(',').map((x) => x.trim() + '-')
   for (const [name, hash, script] of shots) {
+    if (only && !only.some((o) => name.startsWith(o))) continue
     await loadRenderer(win, hash)
     await new Promise((r) => setTimeout(r, 1500))
     if (script) {
       await win.webContents.executeJavaScript(script)
-      await new Promise((r) => setTimeout(r, 800))
+      await new Promise((r) => setTimeout(r, name.startsWith('l4-') ? 3000 : 800))
     }
     const img = await win.webContents.capturePage()
     await writeFile(join(dir, `${name}.png`), img.toPNG())

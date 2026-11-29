@@ -7,7 +7,7 @@ import { t } from '../i18n'
 import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
-import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
+import { ago, dur, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, Priority, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
@@ -18,6 +18,7 @@ import { RecentSection } from '../components/RecentSection'
 import { InboxItem, MemoryItem } from '../components/InboxItem'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
+import { buildTimeNote, openStep, PipelineSteps } from '../components/Pipeline'
 import { AssessProgress } from '../components/AssessProgress'
 import { useAssessFeed } from '../lib/assessLive'
 
@@ -45,7 +46,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const files = diff.data?.files
   const paths = useMemo(() => files?.map((f) => f.path) ?? [], [files])
   const inView = useFileInView(paths, prFileAnchor, '.prbody.scrolling')
-  const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId) : []), [d])
+  const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId && !r.log) : []), [d])
   const tree = tab === 'files' && !!files?.length
   const recent = useRecent().data
   const qc = useQueryClient()
@@ -349,7 +350,7 @@ function PrFiles({ d, model, q }: { d: PrDetail; model: string; q: DiffQuery }) 
   const [sel, setSel] = useState<Selection | null>(null)
   const ask = useLineAsk(d.row.key, model)
   const notes = useMemo(() => {
-    const list = notesFrom(d.chat, (r) => !r.changeId)
+    const list = notesFrom(d.chat, (r) => !r.changeId && !r.log)
     return ask.pending ? [...list, ask.pending] : list
   }, [d.chat, ask.pending])
   const files = q.data?.files ?? []
@@ -566,34 +567,32 @@ function FactsColumn({ d }: { d: PrDetail }) {
   const bugbotGate = d.row.readiness.gates[2]?.detail
   return (
     <div className="col">
-      <div className="block">
+      <div className="block pipe">
         <h3>
           {t.detail.pipeline}
           {p && (
             <small>
-              #{p.buildNumber}
-              {p.durationSec ? ` · ${duration(p.durationSec)}` : ''}
+              {p.url ? (
+                <button type="button" className="linkish build" title={t.detail.openBuild} onClick={() => void api.openExternal(p.url as string)}>
+                  #{p.buildNumber}
+                </button>
+              ) : (
+                `#${p.buildNumber}`
+              )}
+              {p.durationSec ? (
+                <>
+                  {' · '}
+                  <span title={t.detail.wallClock}>{dur(p.durationSec)}</span>
+                </>
+              ) : (
+                ''
+              )}
             </small>
           )}
         </h3>
         {!p && <p className="placeholder">{t.detail.pipelineNone}</p>}
-        {p?.steps.map((s) => (
-          <div key={s.name}>
-            <div className="line">
-              <span className={s.status === 'failed' ? 'bad' : 'k'}>{s.name}</span>
-              {s.status === 'failed' ? (
-                <span className="bad">{t.detail.stepFailed}</span>
-              ) : s.status === 'passed' ? (
-                <span className="quiet">{duration(s.durationSec)}</span>
-              ) : (
-                <span className="quiet">
-                  {s.status === 'running' ? t.detail.stepRunning : s.status === 'pending' ? t.detail.stepPending : t.detail.stepStopped}
-                </span>
-              )}
-            </div>
-            {s.failureExcerpt && <div className="log mono">{s.failureExcerpt}</div>}
-          </div>
-        ))}
+        {p && <PipelineSteps pipeline={p} excerpts onOpen={(s) => openStep(d.row.key, p.id, s.id)} />}
+        {p && buildTimeNote(p) && <p className="buildtime">{buildTimeNote(p)}</p>}
       </div>
       <div className="block">
         <h3>
@@ -1018,10 +1017,14 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
                     type="button"
                     className="refchip mono"
                     title={m.ref.snippet}
-                    disabled={!m.ref.changeId || !d.changes[m.ref.changeId]}
-                    onClick={() => m.ref?.changeId && go({ screen: 'change', key: d.row.key, id: m.ref.changeId })}
+                    disabled={!m.ref.log && (!m.ref.changeId || !d.changes[m.ref.changeId])}
+                    onClick={() => {
+                      const r = m.ref
+                      if (r?.log) go({ screen: 'log', key: d.row.key, pipelineId: r.log.pipelineId, stepId: r.log.stepId, line: r.from })
+                      else if (r?.changeId) go({ screen: 'change', key: d.row.key, id: r.changeId })
+                    }}
                   >
-                    {m.ref.path.split('/').pop()} {linesLabel(m.ref)}
+                    {m.ref.log ? t.log.refChip(m.ref.path) : m.ref.path.split('/').pop()} {linesLabel(m.ref)}
                   </button>
                 )}
                 <p>{m.text}</p>

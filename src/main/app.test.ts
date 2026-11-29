@@ -66,6 +66,23 @@ describe('demo mode end to end', () => {
     expect(by(409).readiness.summary).toEqual({ kind: 'gate', gate: 'merge', state: 'fail' })
   })
 
+  it('serves a step log for the log screen, with fresh steps and a Bitbucket link', async () => {
+    const { api } = controller()
+    const d = await api.getPr('acme/payments-api#413')
+    const p = d.pipeline!
+    expect(p.url).toBe('https://bitbucket.org/acme/payments-api/pipelines/results/1873')
+    // wall-clock, not the sum: the four middle steps ran side by side
+    const sum = p.steps.reduce((s, x) => s + (x.durationSec ?? 0), 0)
+    expect(p.durationSec).toBeLessThan(sum)
+    const failed = p.steps.find((s) => s.status === 'failed')!
+    const log = await api.getStepLog(d.row.key, p.id, failed.id)
+    expect(log.missing).toBe(false)
+    expect(log.text).toContain('AssertionError')
+    expect(log.steps.map((s) => s.id)).toEqual(p.steps.map((s) => s.id))
+    const notRun = p.steps.find((s) => s.status === 'stopped')!
+    expect(await api.getStepLog(d.row.key, p.id, notRun.id)).toMatchObject({ missing: true, text: '' })
+  })
+
   it('opens #413 with stack rail, notes and chat', async () => {
     const { api } = controller()
     const d = await api.getPr('acme/payments-api#413')
@@ -79,7 +96,7 @@ describe('demo mode end to end', () => {
     expect(d.bugbotNotes.map((n) => n.severity)).toEqual(['high', 'low'])
     expect(d.assessment?.rules).toHaveLength(9)
     expect(d.chat).toHaveLength(3)
-    expect(d.pipeline?.steps[2]?.failureExcerpt).toContain('expected 1 refund')
+    expect(d.pipeline?.steps.find((s) => s.status === 'failed')?.failureExcerpt).toContain('expected 1 refund')
   })
 
   it('assesses changed PRs with the fake agent and records usage', async () => {
@@ -191,6 +208,27 @@ describe('changes proposed by the agent (demo)', () => {
     const rev = await api.proposeChange(key, 'Use a relative alias', 'composer-2.5', change!.id, ref)
     expect(rev.chat.at(-2)).toMatchObject({ text: 'Use a relative alias', ref })
     expect(rev.change?.request).toBe('Use a relative alias')
+  })
+
+  it('asks about picked log lines and turns "fix this" into a change', async () => {
+    const { api } = controller()
+    const d = await api.getPr(key)
+    const p = d.pipeline!
+    const failed = p.steps.find((s) => s.status === 'failed')!
+    const ref = {
+      path: failed.name,
+      side: 'new' as const,
+      from: 31,
+      to: 32,
+      snippet: '  24 | + pnpm vitest run\n> 31 | × retries with same key',
+      log: { pipelineId: p.id, stepId: failed.id, build: p.buildNumber, status: failed.status }
+    }
+    const chat = await api.sendChat(key, 'Why did this fail?', 'composer-2.5', ref)
+    expect(chat.at(-2)).toMatchObject({ role: 'user', ref })
+    expect(chat.at(-1)?.text).toContain('lines 31-32 of the `test:integration` log from build #1873')
+    const fix = await api.proposeChange(key, 'Fix this', 'composer-2.5', undefined, ref)
+    expect(fix.chat.at(-2)).toMatchObject({ text: 'Fix this', ref })
+    expect(fix.change).not.toBeNull()
   })
 
   it('shows the recorded PR diff in demo mode', async () => {

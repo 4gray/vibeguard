@@ -569,6 +569,107 @@ svg.i.up { transform: rotate(180deg); }
 .sample .del mark { background: var(--del-mark); }
 .sample .add mark { background: var(--add-mark); }
 
+/* ---------- pipeline steps: a small timetable, every row opens its log ---------- */
+.steps { list-style: none; margin: 0 -8px; padding: 0; }
+.steps li + li { margin-top: 1px; }
+.steps .step { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 4px; align-items: baseline; padding: 4px 8px 5px; border: 0; border-radius: 5px; background: none; text-align: left; color: var(--ink-2); }
+.steps .step:hover { background: var(--hover); color: var(--ink); }
+.steps .nm { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.steps .v { white-space: nowrap; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 12px; }
+/* the build's clock: one hairline per step, placed where the step ran */
+.steps .track { grid-column: 1 / -1; position: relative; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--rule) 55%, transparent); }
+.steps .track i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--ink-3); }
+.steps li.failed .nm, .steps li.failed .v { color: var(--fail); font-weight: 600; }
+.steps li.failed .track i { background: var(--fail); }
+.steps li.running .track i { background: linear-gradient(90deg, var(--ink-3) 0 60%, var(--ink) 60% 100%); background-size: 250% 100%; animation: vg-run 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+.steps li.stopped .nm, .steps li.pending .nm { color: var(--ink-3); }
+.steps li.on .step { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.steps li.on .track i { background: var(--ink); }
+.steps li.on.failed .track i { background: var(--fail); }
+.steps .excerpt { display: block; width: calc(100% - 16px); margin: 2px 8px 6px; border: 0; text-align: left; cursor: pointer; }
+.steps .excerpt:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fail) 35%, transparent); }
+@keyframes vg-run { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .steps li.running .track i { animation: none; } }
+.pipe h3 .build { color: inherit; text-decoration-color: var(--rule-strong); }
+.pipe h3 .build:hover { color: var(--ink); }
+.pipe h3 small { white-space: nowrap; }
+.pipe .buildtime { margin: 6px 0 0; color: var(--ink-3); font-size: 12px; text-wrap: pretty; }
+
+/* ---------- step log screen ---------- */
+.logscreen .rail .steps { margin: 0; }
+.logscreen .rail .steps-h { display: flex; justify-content: space-between; margin: 8px 8px 6px; }
+.logscreen .rail .steps-h span:last-child { font-weight: 400; font-variant-numeric: tabular-nums; }
+.logscreen .rail .meter .linkish { color: var(--ink-2); font-size: 12px; text-decoration-color: var(--rule-strong); }
+.logview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.loghead { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 18px 28px 12px; }
+.loghead .t { min-width: 0; }
+.loghead h1 { margin: 0; font-size: 21px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; text-wrap: balance; }
+.loghead h1.failed { color: var(--fail); }
+.loghead p { margin: 4px 0 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.loghead .acts { display: flex; gap: 6px; flex: none; }
+.logbar { display: flex; align-items: center; gap: 18px; padding: 0 28px 10px; border-bottom: 1px solid var(--rule); }
+.logbar .find { display: flex; align-items: center; gap: 6px; width: min(420px, 46%); height: 30px; padding: 0 4px 0 10px; border: 1px solid var(--rule-strong); border-radius: var(--radius); background: var(--sheet); color: var(--ink-3); }
+.logbar .find:focus-within { border-color: var(--sel); box-shadow: 0 0 0 3px var(--sel-wash); }
+.logbar .find input { flex: 1; min-width: 0; border: 0; outline: none; background: none; padding: 0; color: var(--ink); user-select: text; }
+.logbar .find input::placeholder { color: var(--ink-3); }
+.logbar .count { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.logbar kbd { font: 500 11px var(--mono); color: var(--ink-3); padding: 0 5px; border: 1px solid var(--rule-strong); border-radius: 4px; line-height: 15px; }
+.logbar .nav { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 4px; background: none; color: var(--ink-2); padding: 0; }
+.logbar .nav:hover:not(:disabled) { background: var(--paper); color: var(--ink); }
+.logbar .nav:disabled { color: var(--rule-strong); }
+.logbar .errs { display: flex; align-items: center; gap: 2px; font-size: 12px; }
+.logbar .errs .jump { display: inline-flex; gap: 8px; align-items: baseline; border: 0; background: none; padding: 3px 6px; border-radius: 4px; color: var(--fail); font-weight: 600; }
+.logbar .errs .jump:hover { background: var(--fail-wash); }
+.logbar .errs .pos { color: var(--fail-ink); font-weight: 400; font-variant-numeric: tabular-nums; }
+.logbar .fill { flex: 1; }
+.logbar .follow { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.logbar .follow input { margin: 0; accent-color: var(--sel); }
+.lognote { padding: 7px 28px; font-size: 12px; color: var(--warn); background: var(--warn-wash); }
+.logview .errline { margin: 10px 28px 0; }
+.logscroll { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--sheet); outline: none; }
+.logscroll .sizer { position: relative; }
+.logscroll .rows { position: absolute; top: 0; left: 0; right: 0; will-change: transform; }
+.logscroll .ln { display: flex; height: 19px; font: 12px/19px var(--mono); letter-spacing: -0.01em; color: var(--ink); white-space: pre; font-variant-ligatures: none; }
+.logscroll .ln .no { position: sticky; left: 0; flex: none; width: 64px; padding-right: 14px; text-align: right; color: var(--ink-3); background: var(--sheet); user-select: none; font-variant-numeric: tabular-nums; opacity: 0.75; }
+.logscroll .ln .tx { padding-right: 28px; }
+.logscroll .ln.k-cmd { font-weight: 600; background: color-mix(in srgb, var(--paper) 70%, var(--sheet)); }
+.logscroll .ln.k-cmd .no { background: color-mix(in srgb, var(--paper) 70%, var(--sheet)); }
+.logscroll .ln.k-error { background: var(--fail-wash); color: var(--fail-ink); }
+.logscroll .ln.k-error .no { background: var(--fail-wash); color: var(--fail); opacity: 1; }
+.logscroll .ln.k-warn .no { color: var(--warn); opacity: 1; }
+.logscroll .ln.focus, .logscroll .ln.focus .no { background: var(--sel-wash); }
+.logscroll .ln.focus .no { color: var(--sel); opacity: 1; font-weight: 600; }
+/* ANSI colours read from the theme: red/yellow/green are the signal tokens, the rest stay ink */
+.logscroll .a-red { color: var(--fail); }
+.logscroll .a-green { color: var(--ok); }
+.logscroll .a-yellow { color: var(--warn); }
+.logscroll .a-blue, .logscroll .a-cyan, .logscroll .a-magenta { color: var(--ink-2); }
+.logscroll .a-gray, .logscroll .a-d { color: var(--ink-3); }
+.logscroll .a-b { font-weight: 600; }
+.logscroll .hit { background: var(--warn-wash); box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 2px; }
+.logscroll .hit.cur { background: var(--sel); color: var(--on-sel); box-shadow: none; }
+.logscroll ::selection { background: var(--sel); color: var(--on-sel); }
+.logempty { margin: 0; padding: 48px 28px; color: var(--ink-3); max-width: 60ch; }
+/* picking lines to ask about */
+.logscroll .ln .no { cursor: pointer; }
+.logscroll .ln .no:hover { color: var(--sel); opacity: 1; }
+.logscroll .ln.picked, .logscroll .ln.picked .no { background: var(--sel-wash); }
+.logscroll .ln.picked .no { color: var(--sel); opacity: 1; font-weight: 600; box-shadow: inset -2px 0 0 var(--sel); }
+.logsplit { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
+.logsplit > .logview { min-width: 0; }
+.logask { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--rule); background: var(--paper); }
+.logask h3 { margin: 0; padding: 22px 18px 10px; font-size: 13px; font-weight: 600; }
+.logask .la-list { flex: 1; min-height: 0; overflow: auto; padding: 0 18px 12px; }
+.logask .la-hint { margin: 0; font-size: 12px; line-height: 1.55; max-width: 34ch; text-wrap: pretty; }
+.logask .note { max-width: none; }
+.logask .note .q .ref.linkish { text-decoration: none; color: var(--ink-3); }
+.logask .note .q .ref.linkish:hover { color: var(--sel); }
+.logask .la-compose { padding: 12px 18px 16px; border-top: 1px solid var(--rule); display: grid; gap: 8px; }
+.logask .la-compose p { margin: 0; font-size: 12px; }
+.logask .la-start { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.logask .lineask { max-width: none; }
+@media (max-width: 1180px) { .logsplit { grid-template-columns: minmax(0, 1fr) 280px; } }
+
 /* PR description on the overview: the agent's summary in ink, the author's text quieter below */
 .block.desc { margin-bottom: 4px; }
 .desc + .block { margin-top: 24px; }

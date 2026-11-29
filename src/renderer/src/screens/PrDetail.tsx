@@ -35,8 +35,19 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId) : []), [d])
   const tree = tab === 'files' && !!files?.length
 
+  // ⌘↑ back to the summary from anywhere in the diff
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key !== 'ArrowUp' || isTyping(e.target)) return
+      e.preventDefault()
+      toSummary()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   return (
-    <div className={`screen${tree ? ' tree-rail' : ''}`}>
+    <div className="screen tree-rail">
       <TitleBar
         center={
           <Crumb
@@ -51,6 +62,14 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
       {tree && files ? (
         <nav className="rail">
           <div className="scroll">
+            {d && (
+              <button type="button" className="item to-top" onClick={toSummary} title={`${t.prDiff.toSummary} (⌘↑)`}>
+                <span>
+                  <b>#{d.pr.id}</b> · {t.prDiff.summary}
+                </span>
+                <Icon name="chev" className="up" />
+              </button>
+            )}
             <FileTree files={files} title={t.prDiff.files} current={inView.current} onPick={inView.jump} notes={noteCounts} />
           </div>
           {d && <RailMeter d={d} />}
@@ -192,8 +211,31 @@ type DiffQuery = UseQueryResult<Awaited<ReturnType<typeof api.getPrDiff>>>
 
 const prFileAnchor = (path: string) => `pr-file-${path}`
 
+const isTyping = (el: EventTarget | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+
+/** Scrolls the PR column back to its head: title, verdict and risk. */
+function toSummary() {
+  document.querySelector('.prbody')?.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+/** True once the column has scrolled the tabs up to the top, i.e. the summary is out of sight. */
+function useStuck(on: boolean) {
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>('.prbody')
+    const tabs = root?.querySelector<HTMLElement>('.tabs')
+    if (!on || !root || !tabs) return
+    const check = () => setStuck(root.scrollTop > 0 && tabs.getBoundingClientRect().top <= root.getBoundingClientRect().top + 1)
+    root.addEventListener('scroll', check, { passive: true })
+    return () => root.removeEventListener('scroll', check)
+  }, [on])
+  return on && stuck
+}
+
 function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; tab: Tab; setTab: (t: Tab) => void; diff: DiffQuery }) {
   const demo = useAccount().data?.demoMode ?? true
+  const stuck = useStuck(tab === 'files')
   return (
     // on the files tab the whole column scrolls, so the diff gets the height once you scroll past the verdict
     <div className={`prbody${tab === 'files' ? ' scrolling' : ''}`}>
@@ -258,7 +300,15 @@ function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; t
           {t.prDiff.files}
           <em>{d.diff.files.length}</em>
         </button>
-        {tab === 'files' && <span className="tabhint">{t.prDiff.hint}</span>}
+        {tab === 'files' &&
+          (stuck ? (
+            <button type="button" className="tabhint to-top" onClick={toSummary} title="⌘↑">
+              <Icon name="chev" className="up" />
+              {t.prDiff.toSummary}
+            </button>
+          ) : (
+            <span className="tabhint">{t.prDiff.hint}</span>
+          ))}
       </div>
       {tab === 'overview' ? (
         <div className="cols">

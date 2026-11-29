@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { PrFilter } from '@shared/ipc'
+import type { FollowUpStatus } from '@shared/types'
+import { FOLLOW_UP_STATUSES } from '@shared/types'
 
 export type Route =
   | { screen: 'list'; filter: PrFilter }
@@ -11,6 +13,7 @@ export type Route =
   | { screen: 'models' }
   | { screen: 'company-rules' }
   | { screen: 'appearance' }
+  | { screen: 'inbox'; status: FollowUpStatus; id?: string }
 
 const list = (filter: PrFilter): Route => ({ screen: 'list', filter })
 
@@ -32,6 +35,10 @@ export function parseRoute(hash: string): Route {
       return { screen: 'company-rules' }
     case 'appearance':
       return { screen: 'appearance' }
+    case 'inbox': {
+      const status = (FOLLOW_UP_STATUSES as readonly string[]).includes(parts[1] ?? '') ? (parts[1] as FollowUpStatus) : 'new'
+      return parts[2] ? { screen: 'inbox', status, id: parts[2] } : { screen: 'inbox', status }
+    }
     default:
       switch (parts[1]) {
         case 'review':
@@ -67,6 +74,8 @@ export function href(r: Route): string {
       return '#/company-rules'
     case 'appearance':
       return '#/appearance'
+    case 'inbox':
+      return `#/inbox/${r.status}${r.id ? `/${e(r.id)}` : ''}`
     case 'list': {
       const f = r.filter
       if (f.kind === 'repo') return `#/list/repo/${e(f.repoId)}`

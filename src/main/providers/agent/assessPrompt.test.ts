@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PullRequest, RepoRule } from '@shared/types'
 import { classifyAgentError } from './errors'
-import { buildAssessPrompt, extractJson, parseAssessment, rulesHash } from './assessPrompt'
+import { buildAssessPrompt, compactPatch, extractJson, LIMITS, parseAssessment, rulesHash, scopeRules } from './assessPrompt'
 
 const rule = (id: string, title: string, path = '.cursor/rules/db.mdc'): RepoRule => ({
   id,
@@ -47,6 +47,34 @@ describe('assessment prompt', () => {
     expect(p).toContain('- modified src/refund.ts (+10 −2)')
     expect(p).toContain('```diff\n+const x = 1')
     expect(p).toContain('## Response format')
+  })
+
+  it('puts the rules and answer format before the PR, so the prefix is the same across PRs', () => {
+    const p = buildAssessPrompt({ pr: PR, diff: { files: [], linesAdded: 0, linesRemoved: 0 }, comments: [], rules: RULES, patch: '+x' })
+    expect(p.indexOf('## Rules')).toBe(0)
+    expect(p.indexOf('## Response format')).toBeLessThan(p.indexOf('# PR #413'))
+  })
+
+  it('leaves lock-file hunks out of the diff and cuts a huge file', () => {
+    const lock = 'diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n--- a/pnpm-lock.yaml\n+++ b/pnpm-lock.yaml\n@@ -1 +1,2 @@\n-a\n+b\n+c\n'
+    const big = `diff --git a/src/big.ts b/src/big.ts\n${'+line\n'.repeat(LIMITS.patchFile / 4)}`
+    const small = 'diff --git a/src/a.ts b/src/a.ts\n+ok\n'
+    const out = compactPatch(lock + big + small)
+    expect(out).toContain('[generated or lock file: +2 −1 lines left out]')
+    expect(out).not.toContain('+c')
+    expect(out).toContain('more characters of src/big.ts cut')
+    expect(out).toContain('+ok')
+  })
+
+  it('scopes rules by their globs, unless alwaysApply', () => {
+    const sql: RepoRule = { ...rule('sql', 'SQL style'), globs: ['**/*.sql'] }
+    const always: RepoRule = { ...rule('al', 'Always'), globs: ['**/*.sql'], alwaysApply: true }
+    const { send, skip } = scopeRules([sql, always, ...RULES], ['src/refund.ts'])
+    expect(skip.map((r) => r.id)).toEqual(['sql'])
+    expect(send.map((r) => r.id)).toEqual(['al', 'r1', 'r2'])
+    expect(scopeRules([sql], ['db/001.sql']).send).toHaveLength(1)
+    // no file list (no diff stat): nothing is skipped
+    expect(scopeRules([sql], []).send).toHaveLength(1)
   })
 
   it('says so when there is no patch', () => {

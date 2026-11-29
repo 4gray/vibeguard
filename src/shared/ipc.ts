@@ -1,5 +1,6 @@
 import type { Appearance } from './themes'
 import type {
+  AssessNotice,
   UiLanguage,
   AccountState,
   AgentKind,
@@ -28,7 +29,13 @@ import type {
   RulesLoadResult,
   Severity,
   Stack,
-  Usage
+  Usage,
+  FollowUp,
+  FollowUpCategory,
+  FollowUpOrigin,
+  FollowUpPriority,
+  FollowUpStatus,
+  FollowUpWhere
 } from './types'
 
 export type PrFilter =
@@ -124,6 +131,45 @@ export interface PrDetail {
   settings: RepoSettings
   agentAvailable: boolean
   agentKind: AgentKind
+  /** follow-ups that came from this PR, any status */
+  followUps: FollowUp[]
+}
+
+export interface FollowUpList {
+  items: FollowUp[]
+  counts: Record<FollowUpStatus, number>
+  /** P0 items still open: the rail shows them in the fail colour */
+  urgent: number
+  repos: { id: string; slug: string }[]
+  /** PRs of these items that are still open: "Do now" works only on them */
+  openPrs: string[]
+}
+
+export interface NewFollowUp {
+  repoId: string
+  prKey?: string
+  title: string
+  body?: string
+  category: FollowUpCategory
+  priority: FollowUpPriority
+  where?: FollowUpWhere[]
+  origin?: FollowUpOrigin
+}
+
+export interface FollowUpPatch {
+  title?: string
+  body?: string
+  category?: FollowUpCategory
+  priority?: FollowUpPriority
+  status?: FollowUpStatus
+  later?: { until?: string; untilMerged?: boolean }
+  dismissReason?: string
+}
+
+export interface FollowUpHandoff {
+  markdown: string
+  /** where "Save to plans" writes in the local clone; null when there is no clone (a dialog asks) */
+  target: string | null
 }
 
 export interface RulesOverview {
@@ -144,6 +190,14 @@ export interface VibeApi {
   getPr(key: string): Promise<PrDetail>
   /** force: re-run even when the head commit, rules and model are unchanged */
   assess(keys: string[], opts?: { force?: boolean }): Promise<{ assessed: string[]; cached: string[]; errors: string[] }>
+  /** stops a running assessment; false when none was running */
+  cancelAssess(key: string): Promise<boolean>
+  /** PR keys with an assessment running now (the live steps come as assess-progress events) */
+  assessing(): Promise<string[]>
+  /** finished assessments, newest first */
+  recentAssessments(): Promise<AssessNotice[]>
+  /** marks notices read: one PR's, or all */
+  markAssessmentsSeen(prKey?: string): Promise<AssessNotice[]>
   /** ref: the question is about these diff lines */
   sendChat(key: string, text: string, model: string, ref?: LineRef): Promise<ChatMessage[]>
   /** the agent edits a scratch copy of the PR head; `revises`: build on top of that change */
@@ -200,6 +254,18 @@ export interface VibeApi {
   /** creates/updates the PR worktree and opens it in the Cursor app */
   openInCursor(key: string): Promise<{ path: string }>
 
+  // follow-ups (the Inbox)
+  listFollowUps(): Promise<FollowUpList>
+  addFollowUp(input: NewFollowUp): Promise<FollowUp>
+  updateFollowUp(id: string, patch: FollowUpPatch): Promise<FollowUp>
+  followUpHandoff(id: string): Promise<FollowUpHandoff>
+  /** writes the handoff to plans/<slug>.md in the clone; marks the item handed off */
+  saveFollowUpHandoff(id: string): Promise<{ path: string } | null>
+  /** "Do now": the agent makes the change in a scratch copy of the PR branch */
+  startFollowUp(id: string, model?: string): Promise<{ prKey: string; changeId: string | null }>
+  /** opens the PR worktree (or the clone) in Cursor and copies the handoff as the prompt */
+  openFollowUpInCursor(id: string): Promise<{ path: string; copied: boolean }>
+
   openExternal(url: string): Promise<void>
 }
 
@@ -207,6 +273,10 @@ export const API_METHODS = [
   'listPrs',
   'getPr',
   'assess',
+  'cancelAssess',
+  'assessing',
+  'recentAssessments',
+  'markAssessmentsSeen',
   'sendChat',
   'proposeChange',
   'summarizeDescription',
@@ -243,6 +313,13 @@ export const API_METHODS = [
   'setLanguage',
   'setAppearance',
   'getUsageHistory',
+  'listFollowUps',
+  'addFollowUp',
+  'updateFollowUp',
+  'followUpHandoff',
+  'saveFollowUpHandoff',
+  'startFollowUp',
+  'openFollowUpInCursor',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

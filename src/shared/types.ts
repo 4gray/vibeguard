@@ -461,6 +461,8 @@ export type VibeEvent =
   | { type: 'assess-finished'; notice: AssessNotice }
   /** main asks the window to show a PR, e.g. after a click on a system notification */
   | { type: 'open-pr'; prKey: string }
+  /** a health scan read another file; `done` when it ended (the report is re-read then) */
+  | { type: 'health-progress'; repoId: string; read: number; files: number; tokens: number; target?: string; done?: boolean }
 
 /** One finished assessment, for the "recently assessed" list and notifications. */
 export interface AssessNotice {
@@ -1076,4 +1078,49 @@ export interface HealthReport {
   trend: { at: string; open: number }[]
   /** follow-ups this check put into the Inbox by itself (P0–P1, medium confidence or more) */
   autoInboxed: number
+  /** the last agent scan; null before the first */
+  scan: HealthScan | null
+  /** "Where to dig next": open suggestions from the agent */
+  deeper: HealthSuggestion[]
+  /** forecast before a run: the quick scan, and the files changed in main since the last scan */
+  estimate: { quick: { files: number; tokens: number }; changes: { files: number; tokens: number } | null }
+  /** the token ceiling of one scan */
+  capTokens: number
+  /** a scan runs now */
+  scanning: boolean
+}
+
+export type HealthScanMode = 'quick' | 'changes' | 'focus'
+
+export interface HealthScan {
+  id: string
+  at: string
+  mode: HealthScanMode
+  /** main's commit it read; null without git (demo) */
+  head: string | null
+  files: number
+  model: string
+  tokens: number
+  usd: number
+  /** stopped at the token ceiling and returned what it had */
+  capped: boolean
+  /** findings it reported (before dedupe) */
+  found: number
+  /** a suggested scan: its title */
+  focus?: string
+}
+
+export interface HealthSuggestion {
+  id: string
+  title: string
+  why: string
+  files: string[]
+  lens: HealthLens
+  /** 1: from a quick scan; 2: from a suggested scan (which suggests nothing more) */
+  depth: number
+  /** forecast tokens */
+  tokens: number
+  status: 'open' | 'done' | 'dismissed'
+  /** the scan that proposed it */
+  scanId: string
 }

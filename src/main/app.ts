@@ -34,8 +34,8 @@ import { FollowUpBox } from './followups'
 import { RuleAdvisor } from './ruleAdvisor'
 import { MetricsBox } from './metrics'
 import { HealthBox } from './health'
-import { readRepoFacts } from './healthGit'
-import { demoRepoFacts } from './demo/health'
+import { changedSince, readRepoFacts } from './healthGit'
+import { DEMO_CHANGED_FILES, demoRepoFacts } from './demo/health'
 import { doNowRequest, handoffMarkdown, slugify } from '@shared/domain/followups'
 import type { FollowUp, MemoryStatus } from '@shared/types'
 import { MEMORY_STATUSES } from '@shared/types'
@@ -231,8 +231,14 @@ export class AppController {
       if (this.demoMode) return demoRepoFacts(s.id)
       return s.localPath && (await this.worktrees.isGitRepo(s.localPath)) ? readRepoFacts(s.localPath) : null
     },
+    changedSince: async (s, commit) => {
+      if (this.demoMode) return s.slug === 'payments-api' ? [...DEMO_CHANGED_FILES] : []
+      return s.localPath && (await this.worktrees.isGitRepo(s.localPath)) ? changedSince(s.localPath, commit) : null
+    },
     rules: async (s) => (s.localPath ? (await loadRepoRules(s.localPath)).rules : []),
-    countIssues: (jql) => this.atlassian.countIssues(jql)
+    countIssues: (jql) => this.atlassian.countIssues(jql),
+    agent: () => this.agent,
+    emit: (e) => this.d.emit?.(e)
   })
 
   constructor(private readonly d: AppDeps) {
@@ -797,6 +803,9 @@ export class AppController {
       getPrJourney: async (key) => this.metrics.journey(await this.service.pullRequest(key)),
       getHealth: async (repoId, opts) => this.health.report(repoId, opts ?? {}),
       healthToInbox: async (repoId, ids) => this.health.toInbox(repoId, ids),
+      scanHealth: async (repoId, opts) => this.health.scan(repoId, opts),
+      cancelHealthScan: async (repoId) => this.health.cancelScan(repoId),
+      dismissHealthSuggestion: async (repoId, id) => this.health.dismissSuggestion(repoId, id),
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)
         const ownSite = !!site && url.startsWith(`https://${site}/`)

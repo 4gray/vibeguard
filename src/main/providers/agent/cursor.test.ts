@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AssessStep, PullRequest, RepoRule } from '@shared/types'
 import { CursorAgentProvider, READ_ONLY_TOOLS, toolTarget, type ChatAgentIds } from './cursor'
 import { MockCursorSdk } from './mockSdk'
-import type { AssessInput } from './types'
+import type { AssessInput, HealthScanInput } from './types'
 
 const PR: PullRequest = {
   key: 'acme/payments-api#413',
@@ -215,5 +215,46 @@ describe('CursorAgentProvider.writeTicket', () => {
   it('fails on a reply without JSON', async () => {
     const sdk = new MockCursorSdk({ script: { reply: () => 'I cannot.' } })
     await expect(new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() }).writeTicket({ draft, notes: [], model: 'composer-2.5', cwd: '/tmp' })).rejects.toThrow('cursor-bad-output')
+  })
+})
+
+describe('CursorAgentProvider.scanHealth', () => {
+  const scan = (capTokens: number, over: Partial<HealthScanInput> = {}): HealthScanInput => ({
+    repo: 'payments-api', files: ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'], lenses: ['bug'], rules: [], known: [], suggest: true,
+    model: 'grok-4.20', language: 'en', cwd: '/tmp/repo', capTokens, ...over
+  })
+
+  it('reads with read-only tools, instructions inline, and returns findings and suggestions', async () => {
+    const sdk = new MockCursorSdk()
+    const p = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() })
+    const r = await p.scanHealth(scan(1_000_000))
+    expect(r.capped).toBe(false)
+    expect(r.findings.map((f) => f.title)).toEqual(['Mock: missing null check'])
+    expect(r.deeper.map((d) => d.title)).toEqual(['Mock: look at the callers'])
+    const create = sdk.calls.find((c) => c.kind === 'create')
+    expect(create?.options).toMatchObject({ tools: READ_ONLY_TOOLS, local: { cwd: '/tmp/repo', settingSources: [] } })
+    expect(create?.options).not.toHaveProperty('systemPrompt')
+    expect(sdk.calls.find((c) => c.kind === 'send')?.message).toMatch(/^You review the health of a code repository/)
+    expect(sdk.calls.at(-1)).toMatchObject({ kind: 'close' })
+  })
+
+  it('stops at the token ceiling and asks the same agent for what it found so far', async () => {
+    const sdk = new MockCursorSdk()
+    const p = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() })
+    const r = await p.scanHealth(scan(50_000, { suggest: false }))
+    expect(r.capped).toBe(true)
+    expect(r.findings.map((f) => f.title)).toEqual(['Mock: found before the ceiling'])
+    expect(r.deeper).toEqual([])
+    const sends = sdk.calls.filter((c) => c.kind === 'send')
+    expect(sends).toHaveLength(2)
+    expect(sends[1]?.message).toContain('token budget for this scan is used up')
+  })
+
+  it('cancels when the user stops it', async () => {
+    const sdk = new MockCursorSdk()
+    const p = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() })
+    const ctrl = new AbortController()
+    ctrl.abort()
+    await expect(p.scanHealth(scan(1_000_000, { signal: ctrl.signal }))).rejects.toMatchObject({ code: 'assess-cancelled' })
   })
 })

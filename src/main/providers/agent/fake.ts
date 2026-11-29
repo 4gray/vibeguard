@@ -1,6 +1,8 @@
 import type { Assessment } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, RuleInput, RuleReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
 import { memoryUse } from '@shared/domain/memory'
+import { rulePath } from '@shared/domain/ruleSuggestions'
+import { CANNED_RULE_WORDING } from '../../demo/rules'
 import { CANNED_LEARNING } from '../../demo/memories'
 import { CANNED_ASSESSMENTS } from '../../demo/assessments'
 import { DEMO_MODELS } from '../../demo/data'
@@ -133,6 +135,30 @@ export class FakeAgentProvider implements AgentProvider {
     const description = [`## Problem\n${(problem ?? '').trim() || d.summary}`, ...rest.map((x) => x.trim())].join('\n\n')
     const acceptance = d.acceptance.length ? d.acceptance : [`${d.summary.replace(/\.$/, '')}: done and covered by a test`, 'The PR checks stay green']
     return { summary: d.summary.replace(/^./, (c) => c.toUpperCase()), description, acceptance, tokens: 1_100, costUsd: 0.001 }
+  }
+
+  /** Canned wording for the demo rules; otherwise a mechanical edit that is still a valid file. */
+  async writeRule(input: RuleInput): Promise<RuleReply> {
+    await this.wait()
+    const cost = { tokens: 1_800, costUsd: 0.0015 }
+    const first = input.rules[0]
+    const canned = input.rules.map((r) => CANNED_RULE_WORDING[`${input.kind}|${r.ref.title}`]).find(Boolean)
+    if (canned) return { ...canned, ...cost }
+    if (input.kind === 'new' && input.memory) {
+      const text = input.memory.text.replace(/\.$/, '')
+      const front = input.memory.globs?.length ? [`globs: ${input.memory.globs.join(', ')}`, 'alwaysApply: false'] : ['alwaysApply: true']
+      const content = ['---', `description: ${text}`, ...front, '---', `${text}.`, ''].join('\n')
+      return { changes: [{ path: rulePath(text, input.taken ?? []), content }], summary: `A new rule: ${text}.`, ...cost }
+    }
+    // merge and unused: the rule that has a file of its own goes; sharpen: the cases are spelled out
+    const own = input.rules.find((r) => r.file !== undefined && !/AGENTS\.md$/.test(r.ref.path))
+    if ((input.kind === 'merge' || input.kind === 'unused') && own) return { changes: [{ path: own.ref.path, content: null }], summary: `Removes ${own.ref.path}.`, ...cost }
+    if (first?.file !== undefined) {
+      const cases = (input.notRelevant ?? []).flatMap((n) => (n.evidence ? [`- ${n.evidence}`] : []))
+      const content = `${first.file.trimEnd()}\n\nDoes not apply to:\n${cases.length ? cases.join('\n') : '- generated code'}\n`
+      return { changes: [{ path: first.ref.path, content }], summary: 'Says where the rule does not apply.', ...cost }
+    }
+    throw new AgentError('cursor-bad-output')
   }
 
   private wait(): Promise<void> {

@@ -26,6 +26,11 @@ export class MemoryStore implements Store {
     const list = this.assessments.get(prKey)
     return list?.length ? structuredClone(list[list.length - 1]) : undefined
   }
+  latestAssessments(repoId: string): Assessment[] {
+    const out: Assessment[] = []
+    for (const [k, list] of this.assessments) if (k.startsWith(`${repoId}#`) && list.length) out.push(structuredClone(list[list.length - 1] as Assessment))
+    return out.sort((a, b) => b.createdOn.localeCompare(a.createdOn))
+  }
   getChat(prKey: string): ChatMessage[] {
     return structuredClone(this.chats.get(prKey) ?? [])
   }

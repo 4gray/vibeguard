@@ -763,12 +763,13 @@ function RulesColumn({ d }: { d: PrDetail }) {
                   {r.outOfScope && <div className="src">{t.detail.outOfScope}</div>}
                   {r.evidence && <div className="ev mono">{r.evidence}</div>}
                 </td>
+                <td className="nr">{r.verdict !== 'pass' && !r.outOfScope && <NotRelevant prKey={d.row.key} title={r.title} marked={d.notRelevant.includes(r.title)} />}</td>
               </tr>
             ))}
             {(hidden > 0 || expanded) && (
               <tr className="more">
                 <td />
-                <td>
+                <td colSpan={2}>
                   <button type="button" onClick={() => setExpanded(!expanded)}>
                     {expanded ? t.detail.collapse : t.detail.morePassed(hidden)}
                   </button>
@@ -786,6 +787,30 @@ function RulesColumn({ d }: { d: PrDetail }) {
       <Acceptance d={d} />
       <FollowUpsBlock d={d} />
     </div>
+  )
+}
+
+/** Feedback for rule suggestions; it never changes the verdict or readiness. */
+function NotRelevant({ prKey, title, marked }: { prKey: string; title: string; marked: boolean }) {
+  const qc = useQueryClient()
+  const mark = useMutation({
+    mutationFn: (on: boolean) => api.markRuleNotRelevant(prKey, title, on),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.pr(prKey) })
+  })
+  if (marked) {
+    return (
+      <span className="marked">
+        {t.detail.notRelevantMarked}{' '}
+        <button type="button" className="linkish" disabled={mark.isPending} onClick={() => mark.mutate(false)}>
+          {t.detail.undo}
+        </button>
+      </span>
+    )
+  }
+  return (
+    <button type="button" className="linkish nr-btn" title={t.detail.notRelevantHelp} disabled={mark.isPending} onClick={() => mark.mutate(true)}>
+      {t.detail.notRelevant}
+    </button>
   )
 }
 

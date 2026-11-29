@@ -325,8 +325,8 @@ describe('Cursor agent (mock SDK)', () => {
     const d = await api.getPr('acme/payments-api#414')
     expect(d.agentKind).toBe('cursor')
     expect(d.assessment?.summary).toContain('Mock Cursor')
-    // 9 repo rules plus Confluence: 5 company pages (ENG adr + guideline) and 1 team page (PAY guidelines)
-    expect(d.assessment?.rules.length).toBe(15)
+    // 11 repo rules plus Confluence: 5 company pages (ENG adr + guideline) and 1 team page (PAY guidelines)
+    expect(d.assessment?.rules.length).toBe(17)
     expect(d.assessment?.rules.filter((r) => r.level === 'company')).toHaveLength(5)
     expect(d.assessment?.rules.find((r) => r.level === 'team')).toMatchObject({ title: 'Payments guidelines', url: expect.stringContaining('/wiki/') })
     // the Jira issue's criteria went to the agent and came back with verdicts
@@ -790,9 +790,10 @@ describe('memory (demo)', () => {
   it('shows proposals to review, memories in use and rejected ones', async () => {
     const { api } = controller()
     const m = await api.listMemories()
-    expect(m.counts).toEqual({ proposed: 3, active: 2, archived: 1 })
+    expect(m.counts).toEqual({ proposed: 3, active: 3, archived: 1 })
     expect(m.items.filter((x) => x.status === 'active').map((x) => [x.text, x.uses])).toEqual([
       ['Money is always Money, never number', 9],
+      ['Outbox events have a versioned schema in events/', 5],
       ['PAY tickets keep acceptance criteria in a "Definition of done" list', 4]
     ])
     expect(m.lastRun).toMatchObject({ repoId: 'acme/payments-api', after: { id: 369, state: 'MERGED' } })
@@ -896,5 +897,69 @@ describe('memory with the real agent path', () => {
     // the agent never sees the author's own comments or Bugbot
     expect(learn[0]?.message).not.toContain('Bugbot')
     expect((await api.listMemories()).items.some((m) => m.text === 'Mock: reviewers here ask for a test with every fix')).toBe(true)
+  })
+})
+
+describe('rule suggestions (demo)', () => {
+  const repo = 'acme/payments-api'
+
+  it('counts suggestions locally from assessments, not-relevant marks and memory', async () => {
+    const { api } = controller()
+    const l = await api.listRuleSuggestions(repo)
+    expect(l.items.map((s) => [s.kind, s.title, s.status])).toEqual([
+      ['new', 'Outbox events have a versioned schema in events/', 'open'],
+      ['sharpen', 'Domain errors extend DomainError', 'open'],
+      ['merge', 'Service functions are covered by unit tests', 'open'],
+      ['unused', 'Feature flags via LaunchDarkly', 'open']
+    ])
+    expect(l.basis).toMatchObject({ assessments: 15, decisions: 4 })
+    expect(l.open).toBe(4)
+    const [fresh, sharpen, merge, unused] = l.items
+    // a new rule and an unused own-file rule need no model
+    expect(fresh?.patches?.[0]).toMatchObject({ path: '.cursor/rules/outbox-events-have-a-versioned.mdc', before: null })
+    expect(fresh?.patches?.[0]?.after).toContain('globs: src/**/*.events.ts, events/**')
+    expect(fresh?.facts.prIds).toEqual([401, 405, 410])
+    expect(sharpen?.facts).toMatchObject({ flagged: 6, notRelevant: 4 })
+    expect(sharpen?.patches).toBeUndefined()
+    expect(merge?.rules.map((r) => r.path)).toEqual(['.agents/rules/tests.md', 'AGENTS.md'])
+    expect(unused?.patches?.[0]).toMatchObject({ path: '.cursor/rules/flags.mdc', after: null })
+    expect(unused?.facts.seen).toBe(12)
+  })
+
+  it('writes the wording with the chat model, applies without touching the demo fixtures, and dismisses', async () => {
+    const { api } = controller()
+    const id = 'sharpen|domain errors extend domainerror'
+    const w = await api.writeRuleSuggestion(repo, id)
+    expect(w.patches?.[0]).toMatchObject({ path: '.agents/rules/errors.md', before: expect.stringContaining('# Domain errors extend DomainError') })
+    expect(w.patches?.[0]?.after).toContain('wrapped once, in the client')
+    expect(w.writtenBy).toMatchObject({ model: 'composer-2.5' })
+    const a = await api.applyRuleSuggestion(repo, id)
+    expect(a).toMatchObject({ status: 'applied', applied: { demo: true, paths: ['.agents/rules/errors.md'] } })
+    await expect(api.applyRuleSuggestion(repo, id)).rejects.toThrow('suggestion-applied')
+    const d = await api.dismissRuleSuggestion(repo, 'unused|feature flags via launchdarkly', true)
+    expect(d.status).toBe('dismissed')
+    const l = await api.listRuleSuggestions(repo)
+    expect(l.open).toBe(2)
+    expect(l.items.slice(-2).map((x) => x.status).sort()).toEqual(['applied', 'dismissed'])
+    // an edit keeps the file and its old text
+    const merge = l.items.find((x) => x.kind === 'merge')!
+    await expect(api.applyRuleSuggestion(repo, merge.id, [{ path: 'AGENTS.md', before: null, after: 'x' }])).rejects.toThrow('suggestion-bad-edit')
+  })
+
+  it('marks a verdict not relevant on the PR, and turns a memory into a rule', async () => {
+    const { api } = controller()
+    const key = 'acme/payments-api#413'
+    await api.getPr(key)
+    expect(await api.markRuleNotRelevant(key, 'Domain errors extend DomainError', true)).toEqual(['Domain errors extend DomainError'])
+    expect((await api.getPr(key)).notRelevant).toEqual(['Domain errors extend DomainError'])
+    expect((await api.listRuleSuggestions(repo)).items.find((s) => s.kind === 'sharpen')?.facts.notRelevant).toBe(5)
+    expect(await api.markRuleNotRelevant(key, 'Domain errors extend DomainError', false)).toEqual([])
+    await expect(api.markRuleNotRelevant(key, 'No such rule', true)).rejects.toThrow('rule-not-found')
+
+    // Money is covered by money.mdc, so it is no suggestion until asked for
+    expect((await api.listRuleSuggestions(repo)).items.some((s) => s.memory?.id === 'mem-demo-money')).toBe(false)
+    expect(await api.ruleFromMemory('mem-demo-money')).toEqual({ repoId: repo, id: 'new|mem:mem-demo-money' })
+    expect((await api.listRuleSuggestions(repo)).items.find((s) => s.memory?.id === 'mem-demo-money')?.patches?.[0]?.path).toBe('.cursor/rules/money-is-always-money-never.mdc')
+    await expect(api.ruleFromMemory('mem-demo-contract')).rejects.toThrow('memory-not-active')
   })
 })

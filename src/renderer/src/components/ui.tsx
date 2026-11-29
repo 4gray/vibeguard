@@ -1,9 +1,39 @@
-import type { ReactNode } from 'react'
 import type { FollowUpPriority, Gate, Readiness } from '@shared/types'
 import { PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
 
 const PATHS = {
+  sidebar: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></></g>,
+  panelR: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></></g>,
+  chevL: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M15 18l-6-6 6-6"/></g>,
+  chevR: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M9 18l6-6-6-6"/></g>,
+  chevUD: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M7 15l5 5 5-5M7 9l5-5 5 5"/></g>,
+  inbox: <g transform="scale(0.666667)" strokeWidth="1.65"><><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13l2.5 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"/></></g>,
+  memory: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M6 3h12v18l-6-4-6 4z"/></g>,
+  pr: <g transform="scale(0.666667)" strokeWidth="1.65"><><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 3.5L10.5 6 13 8.5"/></></g>,
+  eye: <g transform="scale(0.666667)" strokeWidth="1.65"><><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></></g>,
+  block: <g transform="scale(0.666667)" strokeWidth="1.65"><><path d="M7.9 2h8.2L22 7.9v8.2L16.1 22H7.9L2 16.1V7.9z"/><path d="M12 8v4M12 16h.01"/></></g>,
+  repo: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></g>,
+  layers: <g transform="scale(0.666667)" strokeWidth="1.65"><><path d="M12 3L2 8l10 5 10-5z"/><path d="M2 16l10 5 10-5M2 12l10 5 10-5"/></></g>,
+  branch: <g transform="scale(0.666667)" strokeWidth="1.65"><><circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="7.5" r="2.5"/><path d="M6 8v8M18 10a6 6 0 0 1-6 6H8.5"/></></g>,
+  cpu: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></></g>,
+  plug: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M12 22v-5M9 8V2M15 8V2M18 8v4a6 6 0 0 1-12 0V8z"/></g>,
+  wallet: <g transform="scale(0.666667)" strokeWidth="1.65"><><path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v3h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2"/><path d="M3 6v13a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></></g>,
+  building: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M12 6h.01M16 6h.01M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01"/></></g>,
+  contrast: <g transform="scale(0.666667)" strokeWidth="1.65"><><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></></g>,
+  key: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></></g>,
+  flask: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3M7 15h10"/></g>,
+  columns: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></></g>,
+  flow: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="15" width="6" height="6" rx="1"/><path d="M6 9v3a3 3 0 0 0 3 3h6"/></></g>,
+  bug: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M12 20v-9M2 13h6M16 13h6M4 7l4 2M20 7l-4 2M4 19l4-2M20 19l-4-2M9.5 3l1.5 3M14.5 3L13 6"/></></g>,
+  users: <g transform="scale(0.666667)" strokeWidth="1.65"><><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 3.1a4 4 0 0 1 0 7.8M22 21a7 7 0 0 0-5-6.7"/></></g>,
+  link: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></g>,
+  doc: <g transform="scale(0.666667)" strokeWidth="1.65"><><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></></g>,
+  copy: <g transform="scale(0.666667)" strokeWidth="1.65"><><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 9V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h4"/></></g>,
+  info: <g transform="scale(0.666667)" strokeWidth="1.65"><><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></></g>,
+  clock: <g transform="scale(0.666667)" strokeWidth="1.65"><><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></></g>,
+  dots: <g transform="scale(0.666667)" strokeWidth="1.65"><><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/></></g>,
+  rules: <g transform="scale(0.666667)" strokeWidth="1.65"><path d="M3 6l1.5 1.5L7 5M3 13l1.5 1.5L7 12M11 6h10M11 13h10M11 20h10"/></g>,
   search: (
     <>
       <circle cx="7" cy="7" r="4.5" />
@@ -38,7 +68,9 @@ const PATHS = {
   plus: <path d="M8 3.5v9M3.5 8h9" />
 }
 
-export function Icon({ name, className }: { name: keyof typeof PATHS; className?: string }) {
+export type IconName = keyof typeof PATHS
+
+export function Icon({ name, className }: { name: IconName; className?: string }) {
   return (
     <svg className={`i${className ? ` ${className}` : ''}`} viewBox="0 0 16 16" aria-hidden="true">
       {PATHS[name]}
@@ -50,7 +82,7 @@ const GATE_CLASS: Record<Gate['state'], string> = { pass: '', fail: 'x', warn: '
 
 /** Five ticks, filled = passed, in the fixed gate order. */
 export function GateTicks({ readiness }: { readiness: Readiness }) {
-  const title = readiness.gates.map((g) => `${t.gates.names[g.id]}: ${g.state}`).join(' · ')
+  const title = readiness.gates.map((g) => `${t.gates.names[g.id]}: ${t.shell.gateStates[g.state]}`).join(' · ')
   return (
     <span className="gates" title={title} aria-label={title}>
       {readiness.gates.map((g) => (
@@ -119,40 +151,6 @@ export function SelectField<T extends string>({
         ))}
       </select>
     </div>
-  )
-}
-
-export function RailItem({
-  on,
-  onClick,
-  children,
-  count,
-  countFail,
-  className,
-  disabled,
-  title
-}: {
-  on?: boolean
-  onClick?: () => void
-  children: ReactNode
-  count?: ReactNode
-  countFail?: boolean
-  className?: string
-  disabled?: boolean
-  title?: string
-}) {
-  return (
-    <button
-      type="button"
-      className={`item${on ? ' on' : ''}${className ? ` ${className}` : ''}`}
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      aria-current={on ? 'page' : undefined}
-    >
-      <span>{on ? <b>{children}</b> : children}</span>
-      {count !== undefined && <span className={`c${countFail ? ' f' : ''}`}>{count}</span>}
-    </button>
   )
 }
 

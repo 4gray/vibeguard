@@ -6,9 +6,8 @@ import { api, errorText, useAccount } from '../lib/api'
 import { ago } from '../lib/format'
 import { go } from '../lib/route'
 import { toneClass, watchTitle } from '../lib/watchText'
-import { Crumb, TitleBar } from '../components/TitleBar'
+import { Crumb, Shell } from '../components/Shell'
 import { Switch } from '../components/ui'
-import { SettingsRail } from './Settings'
 
 const prefsKey = ['watch-prefs'] as const
 const eventsKey = ['watch-events'] as const
@@ -16,9 +15,7 @@ const eventsKey = ['watch-events'] as const
 /** Settings → Notifications: the background watcher, what it tells about, and what it noticed lately. */
 export function NotificationsScreen() {
   return (
-    <div className="screen">
-      <TitleBar center={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.watch.title, bold: true }]} />} />
-      <SettingsRail current="notifications" />
+    <Shell crumb={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.watch.title, bold: true }]} />}>
       <main className="main">
         <div className="form watchpage">
           <h1>{t.watch.title}</h1>
@@ -27,7 +24,7 @@ export function NotificationsScreen() {
           <Recent />
         </div>
       </main>
-    </div>
+    </Shell>
   )
 }
 

@@ -7,8 +7,7 @@ import { t } from '../i18n'
 import { api, errorText, ruleKeys, useRepos, useRuleSuggestions } from '../lib/api'
 import { go } from '../lib/route'
 import { ago, shortDate } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
-import { SettingsRail } from './Settings'
+import { Crumb, Shell } from '../components/Shell'
 
 export function RuleSuggestionsScreen({ repoId, id }: { repoId: string; id?: string }) {
   const repos = useRepos()
@@ -21,20 +20,18 @@ export function RuleSuggestionsScreen({ repoId, id }: { repoId: string; id?: str
   const shown = expanded ?? open[0]?.id ?? null
 
   return (
-    <div className="screen">
-      <TitleBar
-        center={
-          <Crumb
-            parts={[
-              { label: t.settingsTitle, onClick: () => go({ screen: 'account' }) },
-              { label: repo?.slug ?? '', onClick: () => repo && go({ screen: 'settings', repoId: repo.id }) },
-              { label: t.rules.title, bold: true }
-            ]}
-          />
-        }
-        {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
-      />
-      <SettingsRail current={repo ? `rules:${repo.id}` : ''} />
+    <Shell
+      crumb={
+        <Crumb
+          parts={[
+            { label: t.settingsTitle, onClick: () => go({ screen: 'account' }) },
+            { label: repo?.slug ?? '', onClick: () => repo && go({ screen: 'settings', repoId: repo.id }) },
+            { label: t.rules.title, bold: true }
+          ]}
+        />
+      }
+      {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
+    >
       <main className="main">
         <div className="form rsug">
           <h1>{t.rules.title}</h1>
@@ -59,7 +56,7 @@ export function RuleSuggestionsScreen({ repoId, id }: { repoId: string; id?: str
           <p className="help rs-foot">{t.rules.foot}</p>
         </div>
       </main>
-    </div>
+    </Shell>
   )
 }
 

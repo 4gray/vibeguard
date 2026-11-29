@@ -1,24 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import type { PrDetail, PrListResult } from '@shared/ipc'
-import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readiness, RecentPr, RiskFactor, RuleResult } from '@shared/types'
+import type { PrDetail } from '@shared/ipc'
+import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readiness, RiskFactor, RuleResult } from '@shared/types'
 import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
 import { CHAT_SOURCES, countBySource, groupChat, replyCount, type ChatSource } from '@shared/domain/chatThreads'
 import { t } from '../i18n'
 import { JourneyTab } from '../components/Journey'
-import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
+import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
 import { takeChatThread, useChatThreadTarget } from '../lib/chatFocus'
-import { ago, dur, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
-import { gateClass, Icon, Priority, RailItem, readinessShort, readinessText } from '../components/ui'
+import { ago, dur, points, sha7, shortPath, thousands, usd } from '../lib/format'
+import { Crumb, Shell, Utility } from '../components/Shell'
+import { Popover } from '../components/Popover'
+import { errorBlock, errorStops, parseLog } from '@shared/domain/log'
+import { gateClass, Icon, Priority, readinessText, type IconName } from '../components/ui'
 import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
 import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
-import { RecentSection } from '../components/RecentSection'
-import { InboxItem, MemoryItem } from '../components/InboxItem'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 import { buildTimeNote, openStep, PipelineSteps } from '../components/Pipeline'
@@ -27,7 +27,6 @@ import { useAssessFeed } from '../lib/assessLive'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
-  const list = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
   const qcSeen = useQueryClient()
   // opening a PR reads its "assessment finished" notice
   useEffect(() => {
@@ -51,7 +50,6 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const inView = useFileInView(paths, prFileAnchor, '.prbody.scrolling')
   const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId && !r.log) : []), [d])
   const tree = tab === 'files' && !!files?.length
-  const recent = useRecent().data
   const qc = useQueryClient()
   const opened = d?.pr.key
   // main records the view when it serves the PR; the rail list follows
@@ -71,46 +69,27 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   }, [])
 
   return (
-    <div className="screen tree-rail">
-      <TitleBar
-        center={
-          <Crumb
-            parts={[
-              { label: d?.pr.repo ?? '', onClick: () => d && go({ screen: 'list', filter: { kind: 'repo', repoId: d.row.repoId } }) },
-              { label: `#${d?.pr.id ?? ''}`, bold: true }
-            ]}
-          />
-        }
-        {...(d ? { models: { review: d.settings.reviewModel, chat: model } } : {})}
-      />
-      {tree && files ? (
-        <nav className="rail">
-          <div className="scroll">
-            {d && (
-              <button type="button" className="item to-top" onClick={toSummary} title={`${t.prDiff.toSummary} (⌘↑)`}>
-                <span>
-                  <b>#{d.pr.id}</b> · {t.prDiff.summary}
-                </span>
-                <Icon name="chev" className="up" />
-              </button>
-            )}
-            <FileTree files={files} title={t.prDiff.files} current={inView.current} onPick={inView.jump} notes={noteCounts} />
-          </div>
-          {d && <RailMeter d={d} />}
-        </nav>
-      ) : (
-        <DetailRail current={prKey} list={list.data} detail={d} recent={recent} />
-      )}
+    <Shell
+      crumb={<Crumb parts={[
+      { label: d?.pr.repo ?? '', onClick: () => d && go({ screen: 'list', filter: { kind: 'repo', repoId: d.row.repoId } }) },
+      { label: d ? '#' + d.pr.id : '', bold: true }
+      ]} />}
+      detail={d}
+      chat={{ open: layout.mode !== 'hidden', toggle: () => layout.setMode(layout.mode === 'hidden' ? 'panel' : 'hidden') }}
+      {...(d ? { models: { review: d.settings.reviewModel, chat: model } } : {})}
+    >
       <main className={`main prmain chat-${layout.mode}`} style={{ '--chat-w': `${layout.width}px` } as CSSProperties}>
         {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
         {d && (
           <>
-            <Detail d={d} model={model} tab={tab} setTab={setTab} diff={diff} />
+            <Detail d={d} model={model} tab={tab} setTab={setTab} diff={diff} fileTree={tree && files ? (
+              <aside className="rail content-rail"><FileTree files={files} title={t.prDiff.files} current={inView.current} onPick={inView.jump} notes={noteCounts} /></aside>
+            ) : undefined} />
             <ChatPanel d={d} model={model} setModel={setChatModel} layout={layout} />
           </>
         )}
       </main>
-    </div>
+    </Shell>
   )
 }
 
@@ -171,7 +150,7 @@ function useChatLayout(): ChatLayout {
   const [mode, setModeState] = useState<ChatMode>(() =>
     readLocal<ChatMode>(LAYOUT_KEY, 'panel', (v) => v === 'panel' || v === 'full' || v === 'hidden')
   )
-  const [width, setWidthState] = useState(() => readLocal(WIDTH_KEY, 420, (v) => typeof v === 'number' && v >= MIN_W && v <= MAX_W))
+  const [width, setWidthState] = useState(() => readLocal(WIDTH_KEY, 384, (v) => typeof v === 'number' && v >= MIN_W && v <= MAX_W))
   const setMode = useCallback((m: ChatMode) => {
     setModeState(m)
     writeLocal(LAYOUT_KEY, m)
@@ -184,6 +163,7 @@ function useChatLayout(): ChatLayout {
   // ⌘J / Ctrl+J shows or hides the chat, Esc leaves full screen
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('dialog[open], :popover-open')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault()
         setMode(mode === 'hidden' ? 'panel' : 'hidden')
@@ -213,7 +193,7 @@ function Resizer({ layout }: { layout: ChatLayout }) {
         if (e.key === 'ArrowLeft') layout.setWidth(layout.width + 24)
         if (e.key === 'ArrowRight') layout.setWidth(layout.width - 24)
       }}
-      onDoubleClick={() => layout.setWidth(420)}
+      onDoubleClick={() => layout.setWidth(384)}
       onPointerDown={(e) => {
         start.current = { x: e.clientX, w: layout.width }
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -258,7 +238,28 @@ function useStuck(on: boolean) {
   return on && stuck
 }
 
-function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; tab: Tab; setTab: (t: Tab) => void; diff: DiffQuery }) {
+type FoldId = Gate['id'] | 'description' | 'context' | 'follow-ups'
+type Folds = Partial<Record<FoldId, boolean>>
+const sessionFolds = new Map<string, Folds>()
+
+function Detail({ d, model, tab, setTab, diff, fileTree }: {
+  d: PrDetail; model: string; tab: Tab; setTab: (t: Tab) => void; diff: DiffQuery; fileTree: ReactNode
+}) {
+  const [folds, setFolds] = useState<Folds>(() => sessionFolds.get(d.row.key) ?? {})
+  const setFold = (id: FoldId, open: boolean) => {
+    const next = { ...folds, [id]: open }
+    setFolds(next)
+    sessionFolds.set(d.row.key, next)
+  }
+  const jumpToGate = (id: Gate['id']) => {
+    setTab('overview')
+    setFold(id, true)
+    requestAnimationFrame(() => {
+      const target = document.getElementById('pr-fold-' + id)
+      target?.scrollIntoView({ block: 'nearest' })
+      target?.querySelector('button')?.focus({ preventScroll: true })
+    })
+  }
   const demo = useAccount().data?.demoMode ?? true
   const stuck = useStuck(tab === 'files')
   return (
@@ -271,16 +272,8 @@ function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; t
         </h1>
         <div className="acts">
           <OpenInCursor d={d} />
-          <button
-            type="button"
-            className="btn"
-            disabled={demo}
-            title={demo ? t.detail.demoLink : d.pr.url}
-            onClick={() => void api.openExternal(d.pr.url)}
-          >
-            {t.detail.bitbucket}
-            <Icon name="ext" />
-          </button>
+          <Utility icon="ext" label={demo ? t.detail.demoLink : t.detail.bitbucket} disabled={demo} onClick={() => void api.openExternal(d.pr.url)} />
+          <PrActions d={d} />
         </div>
         <div className="prmeta">
           <span className="mono">
@@ -293,7 +286,9 @@ function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; t
             {t.detail.diffSummary(d.diff.files.length)}
           </span>
           <span>{t.detail.opened(ago(d.pr.createdOn))}</span>
-          {d.row.jiraKey && <span className="mono">{d.row.jiraKey}</span>}
+          {d.row.jiraKey && (d.jira
+            ? <button type="button" className="linkish mono" onClick={() => void api.openExternal(d.jira!.url)}>{d.row.jiraKey}</button>
+            : <span className="mono">{d.row.jiraKey}</span>)}
         </div>
       </div>
       {d.stackRail.length > 0 && (
@@ -316,7 +311,7 @@ function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; t
           ))}
         </div>
       )}
-      <Verdict d={d} />
+      <Verdict d={d} onGate={jumpToGate} />
       <div className="tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>
           {t.prDiff.overview}
@@ -339,16 +334,13 @@ function Detail({ d, model, tab, setTab, diff }: { d: PrDetail; model: string; t
           ))}
       </div>
       {tab === 'overview' ? (
-        <div className="cols">
-          <FactsColumn d={d} />
-          <RulesColumn d={d} />
-        </div>
+        <Overview d={d} folds={folds} setFold={setFold} />
       ) : tab === 'path' ? (
         <div className="prpath">
           <JourneyTab prKey={d.row.key} />
         </div>
       ) : (
-        <PrFiles d={d} model={model} q={diff} />
+        <div className="pr-files-grid">{fileTree}<PrFiles d={d} model={model} q={diff} /></div>
       )}
     </div>
   )
@@ -437,40 +429,37 @@ function headline(r: Readiness): string {
   return t.detail.verdictWaiting(readinessText(r).text)
 }
 
-function Verdict({ d }: { d: PrDetail }) {
+function Verdict({ d, onGate }: { d: PrDetail; onGate: (id: Gate['id']) => void }) {
   const r = d.row.readiness
   const risk = d.row.risk
   const a = d.assessment
   const assess = useAssess()
   const running = useAssessFeed(d.row.key)?.running ?? false
   const busy = assess.isPending || running
+  const [showFactors, setShowFactors] = useState(false)
   return (
-    <div className="verdict">
-      <div>
-        <h2>{headline(r)}</h2>
-        <p>{a?.summary ?? t.detail.noSummary}</p>
-        {/* one gate per line: name and state never wrap, and the ticks match the PR list */}
-        <ul className="gl">
-          {r.gates.map((g) => (
-            <li key={g.id} className={gateClass(g.state)}>
-              <i aria-hidden />
-              <b>{t.gates.names[g.id]}</b>
-              <span className="gd">{gateDetail(g)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div>
+    <div className={'verdict pr-verdict' + (r.blockers ? ' blocking' : '')}>
+      <div className="verdict-top">
+        <div><h2>{headline(r)}</h2><p>{a?.summary ?? t.detail.noSummary}</p></div>
         <div className="riskline">
-          <span className={`lvl ${risk.level}`}>{t.risk.title(t.risk.levelLower[risk.level])}</span>
+          <span className={'lvl ' + risk.level}>{t.risk.title(t.risk.levelLower[risk.level])}</span>
           <span className="quiet">{t.risk.of100(risk.score)}</span>
+          <button type="button" className="verdict-factors" aria-expanded={showFactors} onClick={() => setShowFactors(!showFactors)}>
+            <Icon name={showFactors ? 'chev' : 'chevR'} />{t.shell.riskFactors(risk.factors.length)}
+          </button>
         </div>
-        <div className="factors">
-          {risk.factors.map((f, i) => (
-            <Factor key={i} f={f} />
-          ))}
-        </div>
-        <div className="by">
+      </div>
+      {showFactors && <div className="factors">{risk.factors.map((f, i) => <Factor key={i} f={f} />)}</div>}
+      <ul className="gl">
+        {r.gates.map((g) => (
+          <li key={g.id} className={gateClass(g.state)}>
+            <button type="button" onClick={() => onGate(g.id)}>
+              <i aria-hidden /><b>{t.gates.names[g.id]}</b><span className="gd">{gateDetail(g)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="by"><Icon name="cpu" />{' '}
           {a ? (
             <>
               {t.detail.by} <b>{a.model}</b>
@@ -504,7 +493,6 @@ function Verdict({ d }: { d: PrDetail }) {
           </button>
           {assess.data?.errors.length ? <span className="bad"> · {codeText(assess.data.errors[0]?.replace(/^.+#\d+: /, '') ?? '')}</span> : null}
           {assess.error ? <span className="bad"> · {errorText(assess.error)}</span> : null}
-        </div>
       </div>
       <AssessProgress prKey={d.row.key} />
     </div>
@@ -569,85 +557,175 @@ function Factor({ f }: { f: RiskFactor }) {
   )
 }
 
-// ---------- columns ----------
-
-function FactsColumn({ d }: { d: PrDetail }) {
-  const p = d.pipeline
-  const open = d.bugbotNotes.filter((n) => n.open)
-  const bugbotGate = d.row.readiness.gates[2]?.detail
+function PrActions({ d }: { d: PrDetail }) {
+  const assess = useAssess()
+  const running = useAssessFeed(d.row.key)?.running
+  const copy = useMutation({ mutationFn: (text: string) => api.copyText(text) })
   return (
-    <div className="col">
-      <div className="block pipe">
-        <h3>
-          {t.detail.pipeline}
-          {p && (
-            <small>
-              {p.url ? (
-                <button type="button" className="linkish build" title={t.detail.openBuild} onClick={() => void api.openExternal(p.url as string)}>
-                  #{p.buildNumber}
-                </button>
-              ) : (
-                `#${p.buildNumber}`
-              )}
-              {p.durationSec ? (
-                <>
-                  {' · '}
-                  <span title={t.detail.wallClock}>{dur(p.durationSec)}</span>
-                </>
-              ) : (
-                ''
-              )}
-            </small>
-          )}
-        </h3>
-        {!p && <p className="placeholder">{t.detail.pipelineNone}</p>}
-        {p && <PipelineSteps pipeline={p} excerpts onOpen={(s) => openStep(d.row.key, p.id, s.id)} />}
-        {p && buildTimeNote(p) && <p className="buildtime">{buildTimeNote(p)}</p>}
-      </div>
-      <div className="block">
-        <h3>
-          {t.detail.review}
-          <small>{t.detail.needApprovals(d.mergeChecks.requiredApprovals)}</small>
-        </h3>
-        {!d.pr.reviewers.length && <p className="placeholder">{t.detail.noReviewers}</p>}
-        {d.pr.reviewers.map((r) => (
-          <div className="line" key={r.user.id}>
-            <span className="k">{r.user.displayName}</span>
-            {r.state === 'approved' ? (
-              <span className="okc">{t.detail.approved}</span>
-            ) : r.state === 'changes_requested' ? (
-              <span className="bad">{t.detail.changesRequested}</span>
-            ) : (
-              <span className="quiet">{t.detail.notLooked}</span>
-            )}
-          </div>
-        ))}
-        <div className="line">
-          <span className="k">{t.detail.openDiscussions}</span>
-          <span>{d.openDiscussions}</span>
-        </div>
-      </div>
-      <div className="block">
-        <h3>
-          {t.detail.bugbot}
-          {open.length > 0 && <small>{t.detail.notes(open.length)}</small>}
-        </h3>
-        {bugbotGate?.gate === 'bugbot' && !bugbotGate.reviewed && <p className="placeholder">{t.detail.bugbotWaiting}</p>}
-        {bugbotGate?.gate === 'bugbot' && bugbotGate.reviewed && !open.length && <p className="placeholder">{t.detail.bugbotClean}</p>}
-        {open.map((n) => {
-          const blocking = n.severity && d.settings.bugbotBlocking.includes(n.severity)
-          return (
-            <div className="note" key={n.commentId}>
-              <div className="where">
-                <span className="mono">{n.path ? `${shortPath(n.path)}${n.line ? `:${n.line}` : ''}` : '—'}</span>
-                <span className={blocking ? (n.severity === 'medium' ? 'warn' : 'bad') : 'quiet'}>{n.severity}</span>
-              </div>
-              <p>{n.title}</p>
-            </div>
-          )
-        })}
-      </div>
+    <Popover label={t.shell.prActions} className="utility" trigger={<Icon name="dots" />}>
+      <button type="button" className="pop-link" onClick={() => copy.mutate(d.pr.sourceBranch)}><Icon name="branch" />{t.shell.copyBranch}</button>
+      <button type="button" className="pop-link" onClick={() => copy.mutate(d.pr.url)}><Icon name="copy" />{t.shell.copyLink}</button>
+      <button type="button" className="pop-link" disabled={!d.agentAvailable || !!running || assess.isPending}
+        onClick={() => assess.mutate({ keys: [d.row.key], force: true })}><Icon name="refresh" />{t.detail.reassess}</button>
+      {copy.data && <p className="quiet" role="status">{t.shell.copied}</p>}
+      {(assess.error || copy.error) && <p className="bad" role="alert">{errorText(assess.error ?? copy.error)}</p>}
+      {!!assess.data?.errors.length && <p className="bad" role="alert">{codeText(assess.data.errors[0] ?? '')}</p>}
+    </Popover>
+  )
+}
+
+function Overview({ d, folds, setFold }: { d: PrDetail; folds: Folds; setFold: (id: FoldId, open: boolean) => void }) {
+  const pipeline = d.pipeline
+  const open = d.bugbotNotes.filter((n) => n.open)
+  const followUps = d.followUps.filter((f) => OPEN_FU.includes(f.status))
+  const gates = d.row.readiness.gates
+  const merge = gates.find((g) => g.id === 'merge')?.detail
+  const summary = (id: Gate['id']) => {
+    const gate = gates.find((item) => item.id === id)
+    return gate && <span className={gate.state === 'fail' ? 'bad' : gate.state === 'warn' ? 'warn' : undefined}>{gateDetail(gate)}</span>
+  }
+  const fold = (id: FoldId, title: string, icon: IconName, note: ReactNode, meta: ReactNode, children: ReactNode) => {
+    const expanded = folds[id] ?? gates.some((g) => g.id === id && g.state === 'fail')
+    return (
+      <section className="overview-fold" id={'pr-fold-' + id}>
+        <button type="button" className="fold-head" aria-expanded={expanded} aria-controls={'pr-fold-body-' + id} onClick={() => setFold(id, !expanded)}>
+          <Icon name={expanded ? 'chev' : 'chevR'} /><Icon name={icon} /><b>{title}</b><span className="fold-summary">{note}</span><small>{meta}</small>
+        </button>
+        <div className="fold-body" id={'pr-fold-body-' + id} hidden={!expanded}>{expanded && children}</div>
+      </section>
+    )
+  }
+  const desc = d.pr.description.trim().split('\n').find((line) => line.trim() && !line.startsWith('#')) ?? ''
+  return (
+    <div className="overview-folds">
+      {fold('pipeline', t.detail.pipeline, 'flow', pipeline?.steps.find((step) => step.status === 'failed')?.name ?? summary('pipeline'), pipeline && ['#' + pipeline.buildNumber, pipeline.durationSec ? dur(pipeline.durationSec) : ''].filter(Boolean).join(' · '), <PipelineFold d={d} />)}
+      {fold('bugbot', t.detail.bugbot, 'bug', summary('bugbot'), open.length ? t.detail.notes(open.length) : '', <BugbotFold d={d} />)}
+      {fold('rules', t.detail.rules, 'rules', summary('rules'), d.assessment ? t.detail.byRules(d.assessment.rules.length) : '', <RulesFold d={d} />)}
+      {fold('description', t.detail.description, 'doc', desc, d.pr.author.displayName, <Description d={d} />)}
+      {fold('review', t.detail.review, 'users', summary('review'), t.detail.needApprovals(d.mergeChecks.requiredApprovals), <ReviewsFold d={d} />)}
+      {fold('context', t.shell.context, 'link', d.jira?.summary, d.row.jiraKey, <ContextFold d={d} />)}
+      {fold('follow-ups', t.followUps.prSection, 'next', followUps[0]?.title, followUps.length ? t.followUps.prSectionNote(followUps.length) : '', <FollowUpsBlock d={d} />)}
+      {fold('merge', t.gates.names.merge, 'check', summary('merge'), null,
+        merge?.gate === 'merge' && merge.files.length > 0
+          ? <ul className="merge-files mono">{merge.files.map((file, i) => <li key={i}>{file}</li>)}</ul>
+          : <p className="quiet">{t.gates.mergeOk}</p>)}
     </div>
+  )
+}
+
+function PipelineFold({ d }: { d: PrDetail }) {
+  const p = d.pipeline
+  const ask = useMutation({
+    mutationFn: async (step: NonNullable<PrDetail['pipeline']>['steps'][number]) => {
+      if (!p) return
+      const data = await api.getStepLog(d.row.key, p.id, step.id)
+      const lines = parseLog(data.text)
+      const excerpt = step.failureExcerpt?.trim().split('\n').map((line) => line.trim()) ?? []
+      const first = excerpt.length ? lines.findIndex((line, i) => line.plain.includes(excerpt[0]!) &&
+        excerpt.every((part, j) => lines[i + j]?.plain.includes(part))) : -1
+      const stop = errorStops(lines)[0]
+      const [a, b] = first >= 0 ? [first, first + excerpt.length - 1] : stop === undefined ? [undefined, undefined] : errorBlock(lines, stop)
+      go({ screen: 'log', key: d.row.key, pipelineId: p.id, stepId: step.id,
+        ...(a !== undefined && b !== undefined ? { line: a + 1, lineEnd: b + 1 } : {}) })
+    }
+  })
+  if (!p) return <p className="placeholder">{t.detail.pipelineNone}</p>
+  const failed = p.steps.filter((s) => s.status === 'failed')
+  const rest = p.steps.filter((s) => s.status !== 'failed')
+  return (
+    <div className="pipeline-fold">
+      {failed.map((step) => <div key={step.id} className="failure-step">
+        <div className="pop-line bad"><span>{step.name}</span><span>{t.detail.stepFailed}{step.durationSec ? ' · ' + dur(step.durationSec) : ''}</span></div>
+        {step.failureExcerpt && <pre className="log mono">{step.failureExcerpt}</pre>}
+        <div className="failure-actions">
+          <button type="button" className="linkish" onClick={() => openStep(d.row.key, p.id, step.id)}>{t.shell.openLog}</button>
+          <button type="button" className="linkish" disabled={ask.isPending} onClick={() => ask.mutate(step)}>{t.shell.askLines}</button>
+        </div>
+      </div>)}
+      {failed.length ? (
+        <details className="inner-fold">
+          <summary>{t.shell.otherSteps} · {rest.length}</summary>
+          {!!rest.length && <PipelineSteps pipeline={p} steps={rest} onOpen={(s) => openStep(d.row.key, p.id, s.id)} />}
+          <BuildDetails pipeline={p} />
+        </details>
+      ) : (
+        <>
+          <PipelineSteps pipeline={p} onOpen={(s) => openStep(d.row.key, p.id, s.id)} />
+          <BuildDetails pipeline={p} />
+        </>
+      )}
+      {ask.error && <p className="bad" role="alert">{errorText(ask.error)}</p>}
+    </div>
+  )
+}
+
+function BuildDetails({ pipeline }: { pipeline: NonNullable<PrDetail['pipeline']> }) {
+  const note = buildTimeNote(pipeline)
+  const url = pipeline.url
+  return <>
+    {url && <button type="button" className="linkish quiet" onClick={() => void api.openExternal(url)}>{t.detail.openBuild}</button>}
+    {note && <p className="buildtime">{note}</p>}
+  </>
+}
+
+function ReviewsFold({ d }: { d: PrDetail }) {
+  return (
+    <div>
+      {!d.pr.reviewers.length && <p className="placeholder">{t.detail.noReviewers}</p>}
+      {d.pr.reviewers.map((r) => {
+        const [label, tone] = r.state === 'approved' ? [t.detail.approved, '']
+          : r.state === 'changes_requested' ? [t.detail.changesRequested, 'bad'] : [t.detail.notLooked, 'quiet']
+        return <div className="line" key={r.user.id}>
+          <span className="k">{r.user.displayName}</span><span className={tone}>{label}</span>
+        </div>
+      })}
+      <div className="line"><span className="k">{t.detail.openDiscussions}</span><span>{d.openDiscussions}</span></div>
+    </div>
+  )
+}
+
+function BugbotFold({ d }: { d: PrDetail }) {
+  const open = d.bugbotNotes.filter((n) => n.open)
+  const gate = d.row.readiness.gates.find((g) => g.id === 'bugbot')?.detail
+  return (
+    <div>
+      {gate?.gate === 'bugbot' && !gate.reviewed && <p className="placeholder">{t.detail.bugbotWaiting}</p>}
+      {gate?.gate === 'bugbot' && gate.reviewed && !open.length && <p className="placeholder">{t.detail.bugbotClean}</p>}
+      {open.map((n) => (
+        <div className="bugbot-finding" key={n.commentId}>
+          <span>{n.title}</span>
+          <span className="mono quiet">{n.path ? shortPath(n.path) + (n.line ? ':' + n.line : '') : ''}</span>
+          <span className={n.severity && d.settings.bugbotBlocking.includes(n.severity) ? (n.severity === 'medium' ? 'warn' : 'bad') : 'quiet'}>{n.severity && t.shell.severity[n.severity]}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ContextFold({ d }: { d: PrDetail }) {
+  const jira = d.jira
+  const epicKey = d.assessment?.epic?.key ?? jira?.epic?.key
+  const context: ContextLink[] = d.assessment?.context.length ? [...d.assessment.context] : jira
+    ? [{ label: jira.key, meta: jira.status, kind: 'jira', url: jira.url }]
+    : []
+  if (epicKey && !context.some((link) => link.kind === 'epic')) {
+    context.push({ label: epicKey, kind: 'epic' })
+  }
+  return (
+    <>
+      {context.map((link, i) => {
+        const url = link.url
+        const action = link.kind === 'epic' && epicKey
+          ? () => go({ screen: 'list', filter: { kind: 'epic', key: epicKey } })
+          : url && (() => void api.openExternal(url))
+        return <div className="pop-line" key={i}>
+          {action ? <button type="button" className="linkish" onClick={action}>{link.label}</button> : null}
+          {!action && <span>{link.label}</span>}
+          {link.meta && <span className="quiet">{link.meta}</span>}
+        </div>
+      })}
+      <Acceptance d={d} />
+    </>
   )
 }
 
@@ -725,35 +803,16 @@ function Description({ d }: { d: PrDetail }) {
 
 const VERDICT_ORDER: Record<RuleResult['verdict'], number> = { fail: 0, warn: 1, pass: 2 }
 
-function RulesColumn({ d }: { d: PrDetail }) {
+function RulesFold({ d }: { d: PrDetail }) {
   const a = d.assessment
   const [expanded, setExpanded] = useState(false)
-  if (!a) {
-    return (
-      <div className="col">
-        <Description d={d} />
-        <div className="block">
-          <h3>{t.detail.rules}</h3>
-          <p className="placeholder">{t.detail.noAssessmentRules}</p>
-        </div>
-        <Acceptance d={d} />
-        <FollowUpsBlock d={d} />
-      </div>
-    )
-  }
+  if (!a) return <p className="placeholder">{t.detail.noAssessmentRules}</p>
   const rules = [...a.rules].sort((x, y) => VERDICT_ORDER[x.verdict] - VERDICT_ORDER[y.verdict])
-  const count = (v: RuleResult['verdict']) => a.rules.filter((r) => r.verdict === v).length
   const flagged = rules.filter((r) => r.verdict !== 'pass').length
-  const visible = expanded ? rules : rules.slice(0, flagged + 2)
+  const visible = expanded ? rules : rules.slice(0, flagged)
   const hidden = rules.length - visible.length
   return (
-    <div className="col">
-      <Description d={d} />
-      <div className="block">
-        <h3>
-          {t.detail.rules}
-          <small>{t.detail.rulesSummary(count('pass'), count('warn'), count('fail'))}</small>
-        </h3>
+    <div className="fold-rules">
         <table className="rules">
           <tbody>
             {visible.map((r, i) => (
@@ -793,9 +852,6 @@ function RulesColumn({ d }: { d: PrDetail }) {
             {t.detail.skipped(s)}
           </div>
         ))}
-      </div>
-      <Acceptance d={d} />
-      <FollowUpsBlock d={d} />
     </div>
   )
 }
@@ -1019,6 +1075,8 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
   const lastAgentThread = lastAgent
     ? entries.find((e) => e.kind === 'thread' && (e.answer?.id === lastAgent.id || e.replies.some((r) => r.id === lastAgent.id)))?.id
     : undefined
+  const showNext = lastAgent?.next?.length && shown.some((entry) =>
+    entry.kind === 'message' ? entry.message.id === lastAgent.id : entry.id === lastAgentThread)
   const input = useRef<HTMLTextAreaElement>(null)
   // the composer grows with the text, up to about ten lines
   useEffect(() => {
@@ -1028,17 +1086,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`
   }, [text, layout.mode])
 
-  if (layout.mode === 'hidden') {
-    return (
-      <aside className="chatpanel tucked">
-        <button type="button" className="tab" onClick={() => layout.setMode('panel')} title={`${t.chat.show} (⌘J)`}>
-          <Icon name="chat" />
-          <span>{t.detail.chatTitle(d.pr.id)}</span>
-          {d.chat.length > 0 && <em>{d.chat.length}</em>}
-        </button>
-      </aside>
-    )
-  }
+  if (layout.mode === 'hidden') return null
 
   const userMsg = (m: ChatMessage) => (
     <div className="msg me" key={m.id}>
@@ -1086,15 +1134,6 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
               </button>
             ))}
           </div>
-        )}
-        {isLast && !!m.next?.length && (
-          <NextLines
-            d={d}
-            m={m}
-            busy={busy || !d.agentAvailable}
-            onAsk={(q) => submit(q, 'ask', threadId)}
-            onDo={(q) => submit(q, 'change', threadId)}
-          />
         )}
       </div>
     )
@@ -1240,6 +1279,9 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
         <div ref={end} />
         </div>
       </div>
+      {!!showNext && lastAgent && <NextLines d={d} m={lastAgent} busy={busy || !d.agentAvailable}
+        onAsk={(question) => submit(question, 'ask', lastAgentThread)}
+        onDo={(request) => submit(request, 'change', lastAgentThread)} />}
       <div className={`compose${mode === 'change' ? ' changing' : ''}${replyThread ? ' in-thread' : ''}`}>
         {replyThread?.kind === 'thread' && (
           <div className="replyto">
@@ -1406,81 +1448,6 @@ function NextLines({ d, m, busy, onAsk, onDo }: { d: PrDetail; m: ChatMessage; b
         )
       })}
       {save.error && <p className="bad">{errorText(save.error)}</p>}
-    </div>
-  )
-}
-
-// ---------- rail ----------
-
-function DetailRail({
-  current,
-  list,
-  detail,
-  recent
-}: {
-  current: string
-  list: PrListResult | undefined
-  detail: PrDetail | undefined
-  recent: RecentPr[] | undefined
-}) {
-  const jira = detail?.jira
-  const epicKey = detail?.assessment?.epic?.key ?? jira?.epic?.key
-  // before an assessment the ticket alone still gives the PR its context
-  const context: ContextLink[] = detail?.assessment?.context.length
-    ? detail.assessment.context
-    : jira
-      ? [
-          { label: jira.key, meta: jira.status, kind: 'jira', url: jira.url },
-          ...(jira.epic
-            ? [{ label: `Epic ${jira.epic.key}`, kind: 'epic' as const, ...(jira.epic.total ? { meta: `${jira.epic.done}/${jira.epic.total}` } : {}) }]
-            : [])
-        ]
-      : []
-  return (
-    <nav className="rail">
-      <div className="scroll">
-        <InboxItem />
-        <MemoryItem />
-        <h6>{t.rail.myPrs}</h6>
-        {list?.mineOpen.map((p) => {
-          const s = readinessShort(p.readiness)
-          return (
-            <RailItem key={p.key} on={p.key === current} onClick={() => go({ screen: 'pr', key: p.key })} count={s.text} countFail={s.fail}>
-              {p.id} · {p.shortLabel}
-            </RailItem>
-          )
-        })}
-        <RecentSection recent={recent} current={current} skip={list?.mineOpen.map((p) => p.key) ?? []} />
-        {!!context.length && <h6>{t.rail.prContext}</h6>}
-        {context.map((c) => (
-          <RailItem
-            key={c.label}
-            {...(c.kind === 'epic' && epicKey
-              ? { onClick: () => go({ screen: 'list', filter: { kind: 'epic', key: epicKey } }) }
-              : c.url
-                ? { onClick: () => void api.openExternal(c.url as string) }
-                : {})}
-            {...(c.meta ? { count: c.meta } : {})}
-            {...(c.url && c.kind !== 'epic' ? { title: c.url } : {})}
-          >
-            <span>
-              {c.label}
-              {c.url && c.kind !== 'epic' && <Icon name="ext" className="hov" />}
-            </span>
-          </RailItem>
-        ))}
-      </div>
-      {detail && <RailMeter d={detail} />}
-    </nav>
-  )
-}
-
-function RailMeter({ d }: { d: PrDetail }) {
-  return (
-    <div className="meter">
-      {t.rail.worktree} <span className="mono path">{homeShort(d.worktreePath) || '—'}</span>
-      <br />
-      {t.rail.head} <span className="mono">{sha7(d.pr.headCommit)}</span>
     </div>
   )
 }

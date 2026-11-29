@@ -85,10 +85,10 @@ Body text has `font-feature-settings: 'tnum' 1, 'ss01' 1`, so numbers line up li
 
 ## 4. Layout, spacing, shape
 
-- Shell: 48px title bar, 232px rail, content on `--paper`. Minimum window 1180 × 760.
+- Shell: 44px top bar, 236px expanded rail or 56px collapsed rail, content on `--paper`. Minimum window 1180 × 760.
 - Content pages: 28px side padding. Tables: 11px × 10px cells, a `--rule-strong` line under the header, `--rule` between rows, group rows for stacks.
-- PR page: header, stack rail, verdict band, then columns separated by rules (facts · rules · chat panel).
-- Settings: a form with a 380px aside on `--rail`.
+- PR page: header, stack rail, verdict band, and a single column of fold rows. The chat panel is 384px wide by default.
+- Settings: dedicated sidebar navigation and a form, with an optional contextual aside on `--rail`.
 - Radii: 2px readiness ticks, 4–5px rail items, tabs and small buttons, 6px buttons and inputs, 8px the verdict band, compose box, previews, popovers and toasts. Avatars and stack-line dots are the only circles.
 - Depth is tonal (paper → sheet), not shadows (see the shadow list above).
 
@@ -98,24 +98,25 @@ Body text has `font-feature-settings: 'tnum' 1, 'ss01' 1`, so numbers line up li
 |---|---|---|
 | A list of things | a full-width table (`table.tt`) or plain rows divided by `--rule` | `PrList.tsx`, `Inbox.tsx` |
 | Readiness | five ticks in fixed order (pipeline · review · Bugbot · rules · merge): filled ink = pass, outline = waiting, `--fail` / `--warn` = needs action | `GateTicks` in `ui.tsx` |
-| The answer on a PR | the verdict band with the gate strip (3px top border in the state colour) | `.verdict`, `.gl` |
+| The answer on a PR | the verdict band with five gates in a row and a 3px top rule for a blocked PR | `.verdict`, `.gl` |
 | Status of one thing | a word, coloured only if it needs action (`.bad`, `.warn`, `.quiet`) | `styles.css` |
 | A priority | `Priority` (P0–P3 as text) | `ui.tsx` |
 | Switch between views | segmented text tabs (`.seg`): the active one is an ink pill with paper text, count at 65% opacity | `PrList.tsx` |
 | On / off | `Switch` (30 × 18px, ink when on) | `ui.tsx` |
 | Pick one of a few | `SelectField` or `.seg` with `role="radio"` | `ui.tsx`, `Appearance.tsx` |
 | Actions | `.btn` outline on sheet; `.btn.primary` once per view; `.btn.ghost` for secondary toggles; `.linkish` for inline actions | `styles.css` |
+| Progressive disclosure | a fold row with a label, one-line summary and metadata. Open by default only when it needs action | `PrDetail.tsx` |
 | What to do next (chat, follow-ups) | **quiet "Next" rows** (`.next .it`): faint text with a small icon, actions appear on hover and focus. Never a row of chips | `PrDetail.tsx` |
 | Help or explanation | one `.help` line in `--ink-3` under the control | everywhere |
 | Nothing to show | one plain sentence in `.empty`, saying what will appear and when | `Inbox.tsx` |
 | Something finished in the background | a toast (`.toast`) or the title-bar list, never a modal | `AssessNotices.tsx` |
 | Charts | the small SVG helpers in `charts.tsx` with the `--viz` ramp. No chart library | `charts.tsx` |
-| Icons | only the stroke icons in `Icon` (`ui.tsx`), 14px, `currentColor`, next to a word. Add a path there rather than importing an icon set | `ui.tsx` |
+| Icons | only the stroke icons in `Icon` (`ui.tsx`), 16px in the rail and 14px elsewhere, `currentColor`. Add a path there rather than importing an icon set | `ui.tsx` |
 
 ## 6. What not to build
 
 - No cards, chips, badges, pills, tags or status dots. A count is a number in a cell; a state is a word.
-- No icons instead of words, no coloured icons, no emoji.
+- Pair icons with words. The collapsed rail and utility controls in the top bar or screen headers and table actions may use an icon alone with a tooltip and a localized accessible label. No coloured icons or emoji.
 - No new colours, gradients or decorative backgrounds. No glass, glow or blur.
 - No borders around groups of rows: rules and whitespace separate them.
 - No second primary button, and no `--sel` on anything that is not the selection or the primary action.
@@ -166,4 +167,4 @@ The rest (one primary action per view, quiet states, the right component) is for
 ## 11. Known debt
 
 - The chart ramp (`--viz-*` in `styles.css`) follows light and dark but not the theme, and the text on the impact grid uses fixed colours. Move it into `Palette` when charts get more use.
-- `.refchip` (thread references in chat) and `.demo-tag` (the title-bar "demo" marker) are small bordered or tinted labels that predate this file. Don't copy them; replace them with plain text links when those screens change.
+- `.refchip` (thread references in chat) is a tinted label that predates this file. Replace it with a plain text link when changing thread references.

@@ -5,22 +5,19 @@ import { t } from '../i18n'
 import { api, codeText, errorText, keys, useAccount } from '../lib/api'
 import { clearLoginUrl, useLive } from '../lib/events'
 import { longDate } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
+import { Crumb, Shell } from '../components/Shell'
 import { Switch } from '../components/ui'
-import { SettingsRail } from './Settings'
 
 const TOKEN_URL = 'https://id.atlassian.com/manage-profile/security/api-tokens'
 
 export function AccountScreen() {
   const acc = useAccount().data
   return (
-    <div className="screen">
-      <TitleBar center={<Crumb parts={[{ label: t.settingsTitle }, { label: t.account.title, bold: true }]} />} />
-      <SettingsRail current="account" />
+    <Shell crumb={<Crumb parts={[{ label: t.settingsTitle }, { label: t.account.title, bold: true }]} />}>
       <main className="main">
         {acc && <AccountForm key={`${acc.connections.bitbucket.email ?? ''}|${acc.connections.bitbucket.workspace ?? ''}`} acc={acc} />}
       </main>
-    </div>
+    </Shell>
   )
 }
 

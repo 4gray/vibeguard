@@ -5,13 +5,12 @@ import type { FollowUp, FollowUpCategory, FollowUpPriority, FollowUpStatus } fro
 import { FOLLOW_UP_CATEGORIES, FOLLOW_UP_PRIORITIES } from '@shared/types'
 import { PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
-import { api, codeText, errorText, useFollowUps, usePrList, useRepos } from '../lib/api'
+import { api, codeText, errorText, useFollowUps, useRepos } from '../lib/api'
 import { go } from '../lib/route'
 import { relative, shortDate } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
+import { Crumb, Shell } from '../components/Shell'
 import { Icon, Priority } from '../components/ui'
 import { Markdown } from '../components/Markdown'
-import { ListRail } from './PrList'
 import { JiraDraftPanel } from '../components/JiraDraft'
 
 const TABS: FollowUpStatus[] = ['new', 'queued', 'later', 'handed-off', 'done', 'dismissed']
@@ -39,7 +38,6 @@ function readFilters(): Filters {
 
 export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: string }) {
   const q = useFollowUps()
-  const list = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
   const repos = useRepos().data ?? []
   const [filters, setFilters] = useState<Filters>(readFilters)
   const [adding, setAdding] = useState(false)
@@ -70,12 +68,10 @@ export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: strin
   const first = repos[0]
 
   return (
-    <div className="screen">
-      <TitleBar
-        center={<Crumb parts={[{ label: t.followUps.title, bold: true }]} />}
-        {...(first ? { models: { review: first.reviewModel, chat: first.chatModel } } : {})}
-      />
-      <ListRail filter={null} data={list.data} here="inbox" />
+    <Shell
+      crumb={<Crumb parts={[{ label: t.followUps.title, bold: true }]} />}
+      {...(first ? { models: { review: first.reviewModel, chat: first.chatModel } } : {})}
+    >
       <main className="main">
         <div className="head">
           <h1>{t.followUps.title}</h1>
@@ -129,7 +125,7 @@ export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: strin
           )}
         </div>
       </main>
-    </div>
+    </Shell>
   )
 }
 

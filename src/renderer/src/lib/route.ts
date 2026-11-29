@@ -7,7 +7,7 @@ export type Route =
   | { screen: 'list'; filter: PrFilter }
   | { screen: 'pr'; key: string }
   | { screen: 'change'; key: string; id: string }
-  | { screen: 'log'; key: string; pipelineId: string; stepId: string; line?: number }
+  | { screen: 'log'; key: string; pipelineId: string; stepId: string; line?: number; lineEnd?: number }
   | { screen: 'settings'; repoId: string }
   | { screen: 'metrics'; repoId: string }
   | { screen: 'health'; repoId: string }
@@ -19,6 +19,7 @@ export type Route =
   | { screen: 'appearance' }
   | { screen: 'self-check' }
   | { screen: 'notifications' }
+  | { screen: 'shortcuts' }
   | { screen: 'inbox'; status: FollowUpStatus; id?: string }
   | { screen: 'memory'; status: MemoryStatus; id?: string }
 
@@ -31,7 +32,8 @@ export function parseRoute(hash: string): Route {
       if (parts[1] && parts[2] === 'change' && parts[3]) return { screen: 'change', key: parts[1], id: parts[3] }
       if (parts[1] && parts[2] === 'log' && parts[3] && parts[4]) {
         const line = Number(parts[5])
-        return { screen: 'log', key: parts[1], pipelineId: parts[3], stepId: parts[4], ...(line > 0 ? { line } : {}) }
+        const lineEnd = Number(parts[6])
+        return { screen: 'log', key: parts[1], pipelineId: parts[3], stepId: parts[4], ...(Number.isInteger(line) && line > 0 ? { line, ...(Number.isInteger(lineEnd) && lineEnd >= line ? { lineEnd } : {}) } : {}) }
       }
       return parts[1] ? { screen: 'pr', key: parts[1] } : list({ kind: 'mine' })
     case 'settings':
@@ -54,8 +56,9 @@ export function parseRoute(hash: string): Route {
       return { screen: 'appearance' }
     case 'self-check':
       return { screen: 'self-check' }
+    case 'shortcuts':
     case 'notifications':
-      return { screen: 'notifications' }
+      return { screen: parts[0] }
     case 'inbox': {
       const status = (FOLLOW_UP_STATUSES as readonly string[]).includes(parts[1] ?? '') ? (parts[1] as FollowUpStatus) : 'new'
       return parts[2] ? { screen: 'inbox', status, id: parts[2] } : { screen: 'inbox', status }
@@ -88,7 +91,7 @@ export function href(r: Route): string {
     case 'change':
       return `#/pr/${e(r.key)}/change/${e(r.id)}`
     case 'log':
-      return `#/pr/${e(r.key)}/log/${e(r.pipelineId)}/${e(r.stepId)}${r.line ? `/${r.line}` : ''}`
+      return `#/pr/${e(r.key)}/log/${e(r.pipelineId)}/${e(r.stepId)}${r.line ? '/' + r.line + (r.lineEnd ? '/' + r.lineEnd : '') : ''}`
     case 'settings':
       return `#/settings/${e(r.repoId)}`
     case 'metrics':
@@ -109,8 +112,9 @@ export function href(r: Route): string {
       return '#/appearance'
     case 'self-check':
       return '#/self-check'
+    case 'shortcuts':
     case 'notifications':
-      return '#/notifications'
+      return '#/' + r.screen
     case 'inbox':
       return `#/inbox/${r.status}${r.id ? `/${e(r.id)}` : ''}`
     case 'memory':

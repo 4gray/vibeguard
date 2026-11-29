@@ -76,8 +76,8 @@ export function useAccount() {
   return useQuery({ queryKey: keys.account, queryFn: () => api.getAccount() })
 }
 
-export function useModels() {
-  return useQuery({ queryKey: keys.models, queryFn: () => api.listModels() })
+export function useModels(enabled = true) {
+  return useQuery({ queryKey: keys.models, queryFn: () => api.listModels(), enabled })
 }
 
 export function useUsageHistory(days = 14) {

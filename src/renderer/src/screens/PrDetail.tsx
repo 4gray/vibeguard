@@ -6,7 +6,7 @@ import { t } from '../i18n'
 import { api, codeText, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
-import { ago, duration, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
+import { ago, dur, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
 import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
@@ -15,6 +15,7 @@ import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Sel
 import { FileTree } from '../components/FileTree'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
+import { buildTimeNote, openStep, PipelineSteps } from '../components/Pipeline'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
@@ -528,34 +529,32 @@ function FactsColumn({ d }: { d: PrDetail }) {
   const bugbotGate = d.row.readiness.gates[2]?.detail
   return (
     <div className="col">
-      <div className="block">
+      <div className="block pipe">
         <h3>
           {t.detail.pipeline}
           {p && (
             <small>
-              #{p.buildNumber}
-              {p.durationSec ? ` · ${duration(p.durationSec)}` : ''}
+              {p.url ? (
+                <button type="button" className="linkish build" title={t.detail.openBuild} onClick={() => void api.openExternal(p.url as string)}>
+                  #{p.buildNumber}
+                </button>
+              ) : (
+                `#${p.buildNumber}`
+              )}
+              {p.durationSec ? (
+                <>
+                  {' · '}
+                  <span title={t.detail.wallClock}>{dur(p.durationSec)}</span>
+                </>
+              ) : (
+                ''
+              )}
             </small>
           )}
         </h3>
         {!p && <p className="placeholder">{t.detail.pipelineNone}</p>}
-        {p?.steps.map((s) => (
-          <div key={s.name}>
-            <div className="line">
-              <span className={s.status === 'failed' ? 'bad' : 'k'}>{s.name}</span>
-              {s.status === 'failed' ? (
-                <span className="bad">{t.detail.stepFailed}</span>
-              ) : s.status === 'passed' ? (
-                <span className="quiet">{duration(s.durationSec)}</span>
-              ) : (
-                <span className="quiet">
-                  {s.status === 'running' ? t.detail.stepRunning : s.status === 'pending' ? t.detail.stepPending : t.detail.stepStopped}
-                </span>
-              )}
-            </div>
-            {s.failureExcerpt && <div className="log mono">{s.failureExcerpt}</div>}
-          </div>
-        ))}
+        {p && <PipelineSteps pipeline={p} excerpts onOpen={(s) => openStep(d.row.key, p.id, s.id)} />}
+        {p && buildTimeNote(p) && <p className="buildtime">{buildTimeNote(p)}</p>}
       </div>
       <div className="block">
         <h3>

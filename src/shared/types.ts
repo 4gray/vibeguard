@@ -63,9 +63,14 @@ export interface PrComment {
 export type PipelineStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped'
 
 export interface PipelineStep {
+  /** Bitbucket step uuid, with braces */
+  id: string
   name: string
   status: PipelineStatus
   durationSec?: number
+  /** wall-clock start and end, ISO; steps that overlap ran in parallel */
+  startedOn?: string
+  completedOn?: string
   /** short failure excerpt for failed steps */
   failureExcerpt?: string
 }
@@ -75,9 +80,24 @@ export interface Pipeline {
   buildNumber: number
   status: PipelineStatus
   commit: string
+  /** wall-clock, start to finish (Bitbucket's duration_in_seconds), not the sum of the steps */
   durationSec?: number
   createdOn: string
+  completedOn?: string
+  /** the build on bitbucket.org */
+  url?: string
   steps: PipelineStep[]
+}
+
+/** One step's log, read on demand for the log screen. */
+export interface StepLog {
+  /** the pipeline's steps, read fresh so a running build moves on */
+  steps: PipelineStep[]
+  text: string
+  /** the log was longer than the cap; `text` is its tail */
+  truncated: boolean
+  /** Bitbucket has no log for this step yet (pending, or still starting) */
+  missing: boolean
 }
 
 export interface MergeChecks {

@@ -5,6 +5,7 @@ export type Route =
   | { screen: 'list'; filter: PrFilter }
   | { screen: 'pr'; key: string }
   | { screen: 'change'; key: string; id: string }
+  | { screen: 'log'; key: string; pipelineId: string; stepId: string }
   | { screen: 'settings'; repoId: string }
   | { screen: 'add-repo' }
   | { screen: 'account' }
@@ -19,6 +20,7 @@ export function parseRoute(hash: string): Route {
   switch (parts[0]) {
     case 'pr':
       if (parts[1] && parts[2] === 'change' && parts[3]) return { screen: 'change', key: parts[1], id: parts[3] }
+      if (parts[1] && parts[2] === 'log' && parts[3] && parts[4]) return { screen: 'log', key: parts[1], pipelineId: parts[3], stepId: parts[4] }
       return parts[1] ? { screen: 'pr', key: parts[1] } : list({ kind: 'mine' })
     case 'settings':
       return { screen: 'settings', repoId: parts[1] ?? '' }
@@ -55,6 +57,8 @@ export function href(r: Route): string {
       return `#/pr/${e(r.key)}`
     case 'change':
       return `#/pr/${e(r.key)}/change/${e(r.id)}`
+    case 'log':
+      return `#/pr/${e(r.key)}/log/${e(r.pipelineId)}/${e(r.stepId)}`
     case 'settings':
       return `#/settings/${e(r.repoId)}`
     case 'add-repo':

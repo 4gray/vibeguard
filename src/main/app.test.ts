@@ -65,6 +65,23 @@ describe('demo mode end to end', () => {
     expect(by(409).readiness.summary).toEqual({ kind: 'gate', gate: 'merge', state: 'fail' })
   })
 
+  it('serves a step log for the log screen, with fresh steps and a Bitbucket link', async () => {
+    const { api } = controller()
+    const d = await api.getPr('acme/payments-api#413')
+    const p = d.pipeline!
+    expect(p.url).toBe('https://bitbucket.org/acme/payments-api/pipelines/results/1873')
+    // wall-clock, not the sum: the four middle steps ran side by side
+    const sum = p.steps.reduce((s, x) => s + (x.durationSec ?? 0), 0)
+    expect(p.durationSec).toBeLessThan(sum)
+    const failed = p.steps.find((s) => s.status === 'failed')!
+    const log = await api.getStepLog(d.row.key, p.id, failed.id)
+    expect(log.missing).toBe(false)
+    expect(log.text).toContain('AssertionError')
+    expect(log.steps.map((s) => s.id)).toEqual(p.steps.map((s) => s.id))
+    const notRun = p.steps.find((s) => s.status === 'stopped')!
+    expect(await api.getStepLog(d.row.key, p.id, notRun.id)).toMatchObject({ missing: true, text: '' })
+  })
+
   it('opens #413 with stack rail, notes and chat', async () => {
     const { api } = controller()
     const d = await api.getPr('acme/payments-api#413')
@@ -78,7 +95,7 @@ describe('demo mode end to end', () => {
     expect(d.bugbotNotes.map((n) => n.severity)).toEqual(['high', 'low'])
     expect(d.assessment?.rules).toHaveLength(9)
     expect(d.chat).toHaveLength(3)
-    expect(d.pipeline?.steps[2]?.failureExcerpt).toContain('expected 1 refund')
+    expect(d.pipeline?.steps.find((s) => s.status === 'failed')?.failureExcerpt).toContain('expected 1 refund')
   })
 
   it('assesses changed PRs with the fake agent and records usage', async () => {

@@ -12,7 +12,7 @@ const pr = (reviewers: Reviewer[] = []): PullRequest => ({
 const approved = (id: string): Reviewer => ({ user: { id, displayName: id }, state: 'approved' })
 const pipeline = (status: Pipeline['status'], commit = head): Pipeline => ({
   id: 'p', buildNumber: 1, status, commit, createdOn: '',
-  steps: status === 'failed' ? [{ name: 'install', status: 'passed' }, { name: 'test', status: 'failed' }] : []
+  steps: status === 'failed' ? [{ id: '{s1}', name: 'install', status: 'passed' }, { id: '{s2}', name: 'test', status: 'failed' }] : []
 })
 const bot = { id: 'b', displayName: 'Cursor Bugbot', nickname: 'cursor-bugbot' }
 const bugbot = (severity: string, extra: Partial<PrComment> = {}): PrComment => ({

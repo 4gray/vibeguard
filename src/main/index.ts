@@ -88,6 +88,7 @@ function loadRenderer(win: BrowserWindow, hash = ''): Promise<void> {
 /** Dev helper: VG_SCREENSHOTS=<dir> captures the main screens and quits; VG_APPEARANCE=slate:dark picks the theme. */
 async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true })
+  // VG_SHOTS=2,9 captures only the shots whose names start with those prefixes
   const detail = '/pr/' + encodeURIComponent('acme/payments-api#413')
   // [file, route, script to run before the capture]
   const shots: [string, string, string?][] = [
@@ -96,9 +97,21 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['3-repo-settings', '/settings/' + encodeURIComponent('acme/payments-api')],
     ['4-connections', '/account'],
     ['7-appearance', '/appearance'],
-    ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`]
+    ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
+    ['9-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
+    [
+      '10-step-log-search',
+      `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`,
+      `const i = document.querySelector('.logbar input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'refund'); i.dispatchEvent(new Event('input', { bubbles: true })); i.focus()`
+    ],
+    [
+      '11-step-log-running',
+      '/pr/' + encodeURIComponent('acme/payments-api#414') + `/log/${encodeURIComponent('{pipe-1876}')}/${encodeURIComponent('{step-lint-and-typecheck}')}`
+    ]
   ]
+  const only = process.env.VG_SHOTS?.split(',').map((x) => x.trim() + '-')
   for (const [name, hash, script] of shots) {
+    if (only && !only.some((o) => name.startsWith(o))) continue
     await loadRenderer(win, hash)
     await new Promise((r) => setTimeout(r, 1500))
     if (script) {

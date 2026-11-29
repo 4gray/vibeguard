@@ -1,6 +1,10 @@
 import type { Appearance } from './themes'
 import type {
   AssessNotice,
+  Memory,
+  MemoryKind,
+  MemoryScope,
+  MemoryStatus,
   UiLanguage,
   AccountState,
   AgentKind,
@@ -167,6 +171,38 @@ export interface FollowUpPatch {
   dismissReason?: string
 }
 
+export interface MemoryList {
+  items: Memory[]
+  counts: Record<MemoryStatus, number>
+  repos: { id: string; slug: string; learning: boolean; lastRun?: LearnRun }[]
+  /** the newest learning run over all repos */
+  lastRun?: LearnRun
+  /** a learning run is going on now */
+  running: boolean
+}
+
+export interface LearnRun {
+  at: string
+  repoId: string
+  /** the PR whose merge or decline started it; absent for "Learn now" */
+  after?: { id: number; state: 'MERGED' | 'DECLINED' }
+  proposed: number
+  error?: string
+}
+
+export interface MemoryPatch {
+  text?: string
+  kind?: MemoryKind
+  scope?: MemoryScope
+  repoId?: string
+  /** empty array clears */
+  globs?: string[]
+  /** null clears */
+  jiraProject?: string | null
+  /** accept: proposed → active; reject: proposed → archived (never proposed again); archive / restore */
+  action?: 'accept' | 'reject' | 'archive' | 'restore'
+}
+
 export interface FollowUpHandoff {
   markdown: string
   /** where "Save to plans" writes in the local clone; null when there is no clone (a dialog asks) */
@@ -270,6 +306,16 @@ export interface VibeApi {
   /** opens the PR worktree (or the clone) in Cursor and copies the handoff as the prompt */
   openFollowUpInCursor(id: string): Promise<{ path: string; copied: boolean }>
 
+  listMemories(): Promise<MemoryList>
+  updateMemory(id: string, patch: MemoryPatch): Promise<Memory>
+  /** undo of a "remember …" from the chat: the memory is gone, not archived */
+  forgetMemory(id: string): Promise<void>
+  /** "Learn now": one run per repo with learning on, over comments since its last run */
+  learnMemories(repoId?: string): Promise<{ proposed: number; errors: string[] }>
+  setLearning(repoId: string, on: boolean): Promise<void>
+  /** Markdown backup through a save dialog */
+  exportMemories(): Promise<{ path: string } | null>
+
   openExternal(url: string): Promise<void>
 }
 
@@ -325,6 +371,12 @@ export const API_METHODS = [
   'saveFollowUpHandoff',
   'startFollowUp',
   'openFollowUpInCursor',
+  'listMemories',
+  'updateMemory',
+  'forgetMemory',
+  'learnMemories',
+  'setLearning',
+  'exportMemories',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

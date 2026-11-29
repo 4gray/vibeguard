@@ -5,7 +5,7 @@ import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readines
 import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
 import { CHAT_SOURCES, countBySource, groupChat, replyCount, type ChatSource } from '@shared/domain/chatThreads'
 import { t } from '../i18n'
-import { api, codeText, errorText, keys, useAccount, useAssess, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
+import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
 import { takeChatThread, useChatThreadTarget } from '../lib/chatFocus'
@@ -17,7 +17,7 @@ import { Markdown } from '../components/Markdown'
 import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
 import { RecentSection } from '../components/RecentSection'
-import { InboxItem } from '../components/InboxItem'
+import { InboxItem, MemoryItem } from '../components/InboxItem'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 import { buildTimeNote, openStep, PipelineSteps } from '../components/Pipeline'
@@ -472,6 +472,14 @@ function Verdict({ d }: { d: PrDetail }) {
               </span>
               {a.toolCalls ? <> · {t.detail.toolCalls(a.toolCalls)}</> : null} ·{' '}
               {a.costReported === false ? <span title={t.detail.costUnknownHint}>{t.detail.costUnknown}</span> : usd(a.costUsd)}
+              {!!a.memory?.sent.length && (
+                <>
+                  {' · '}
+                  <button type="button" className="linkish" onClick={() => go({ screen: 'memory', status: 'active', ...(a.memory?.used[0] ? { id: a.memory.used[0] } : {}) })}>
+                    {t.memory.notes(a.memory.used.length, a.memory.sent.length)}
+                  </button>
+                </>
+              )}
               {d.row.assessmentStale && <> · {t.detail.staleAssessment(sha7(a.commit))}</>} ·{' '}
             </>
           ) : (
@@ -891,6 +899,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     onSuccess: () => {
       setText('')
       refresh()
+      void qc.invalidateQueries({ queryKey: ['memories'] })
     }
   })
   const propose = useMutation({
@@ -973,7 +982,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
   }
   const models = d.models.length ? d.models : [model]
   // "Make this change" and Next only under the latest answer, so they read as a reply to it
-  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent')
+  const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent' && !m.remembered)
   const lastAgentThread = lastAgent
     ? entries.find((e) => e.kind === 'thread' && (e.answer?.id === lastAgent.id || e.replies.some((r) => r.id === lastAgent.id)))?.id
     : undefined
@@ -1019,6 +1028,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     </div>
   )
   const agentMsg = (m: ChatMessage, threadId?: string) => {
+    if (m.remembered) return <Remembered key={m.id} r={m.remembered} />
     const change = m.changeId ? d.changes[m.changeId] : undefined
     const isLast = m.id === lastAgent?.id
     const showMake = d.agentAvailable && isLast && !m.id.startsWith('a-')
@@ -1274,6 +1284,40 @@ function withoutNextBlock(text: string): string {
  * Up to three suggestions under the latest answer. A question is asked on click; a task can be
  * done now (Change mode) or saved to the Inbox with the priority and category the agent proposed.
  */
+/** "remember: …" in the chat: saved at once, with an undo right there. */
+function Remembered({ r }: { r: NonNullable<ChatMessage['remembered']> }) {
+  const qc = useQueryClient()
+  const mem = useMemories().data
+  const gone = !!mem && !mem.items.some((m) => m.id === r.id)
+  const forget = useMutation({
+    mutationFn: () => api.forgetMemory(r.id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['memories'] })
+  })
+  return (
+    <div className="msg remembered">
+      {gone ? (
+        <p className="quiet">{t.memory.undone}</p>
+      ) : (
+        <>
+          <div className="who2">
+            <Icon name="check" /> {r.scope === 'user' ? t.memory.rememberedAll : t.memory.rememberedRepo(r.repoSlug ?? '')}
+          </div>
+          <p>{r.text}</p>
+          <div className="mem-acts">
+            <button type="button" className="linkish" disabled={forget.isPending} onClick={() => forget.mutate()}>
+              {t.memory.undo}
+            </button>
+            {' · '}
+            <button type="button" className="linkish" onClick={() => go({ screen: 'memory', status: 'active', id: r.id })}>
+              {t.memory.openMemory}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function NextLines({ d, m, busy, onAsk, onDo }: { d: PrDetail; m: ChatMessage; busy: boolean; onAsk: (q: string) => void; onDo: (q: string) => void }) {
   const qc = useQueryClient()
   const saved = useMemo(
@@ -1363,6 +1407,7 @@ function DetailRail({
     <nav className="rail">
       <div className="scroll">
         <InboxItem />
+        <MemoryItem />
         <h6>{t.rail.myPrs}</h6>
         {list?.mineOpen.map((p) => {
           const s = readinessShort(p.readiness)

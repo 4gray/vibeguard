@@ -1,4 +1,5 @@
-import type { AssessStep, Assessment, ChatMessage, DiffStat, JiraIssue, PrComment, PullRequest, RepoRule, UiLanguage } from '@shared/types'
+import type { AssessStep, Assessment, ChatMessage, DiffStat, JiraIssue, Memory, PrComment, PullRequest, RepoRule, UiLanguage } from '@shared/types'
+import type { LearnedDraft, LearnPromptInput } from '@shared/domain/memory'
 
 export interface AssessInput {
   pr: PullRequest
@@ -18,6 +19,8 @@ export interface AssessInput {
   signal?: AbortSignal
   /** Cursor reports cost some time after a run ends: called with the run's total once it does */
   onLateCost?: (usd: number) => void
+  /** accepted memories that apply to this PR; sent as notes, never as rules */
+  memories?: Memory[]
 }
 
 export interface ChatInput {
@@ -27,8 +30,23 @@ export interface ChatInput {
   message: string
   model: string
   cwd: string | null
+  /** accepted memories, sent with the first message of a conversation */
+  memories?: Memory[]
   /** streamed assistant text, in chunks, before the final reply */
   onText?: (chunk: string) => void
+}
+
+/** One learning run over a repo's recent review comments and tickets. */
+export interface LearnInput extends LearnPromptInput {
+  model: string
+  /** the repo's local clone; the agent reads nothing there, but a local agent needs a folder */
+  cwd: string | null
+}
+
+export interface LearnReply {
+  drafts: LearnedDraft[]
+  tokens: number
+  costUsd: number
 }
 
 export interface ProposeInput {
@@ -85,6 +103,8 @@ export interface AgentProvider {
   propose(input: ProposeInput): Promise<ProposeReply>
   /** a short summary of the PR description, from the text alone */
   summarize(input: SummarizeInput): Promise<SummarizeReply>
+  /** proposes memories from review comments and tickets */
+  learn(input: LearnInput): Promise<LearnReply>
   /** drops the cached chat agent for a PR, e.g. when its worktree moved to a new commit */
   resetChat?(prKey: string): void
   dispose?(): void
@@ -112,6 +132,9 @@ export class UnavailableAgentProvider implements AgentProvider {
     throw new AgentUnavailableError()
   }
   async summarize(): Promise<SummarizeReply> {
+    throw new AgentUnavailableError()
+  }
+  async learn(): Promise<LearnReply> {
     throw new AgentUnavailableError()
   }
 }

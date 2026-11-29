@@ -87,7 +87,7 @@ a { color: inherit; }
 .head { display: flex; align-items: flex-end; gap: 24px; padding: 22px 28px 14px; flex: none; }
 .head h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.025em; white-space: nowrap; }
 .seg { display: flex; gap: 2px; margin-left: 8px; }
-.seg button { padding: 4px 10px; border-radius: 5px; color: var(--ink-3); background: none; border: 0; }
+.seg button { padding: 4px 10px; border-radius: 5px; color: var(--ink-3); background: none; border: 0; white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
 .seg button.on { background: var(--ink); color: var(--paper); }
 .seg em { font-style: normal; opacity: 0.65; margin-left: 5px; }
@@ -819,6 +819,34 @@ table.rules.fu tr.link-row:hover .rowlink { text-decoration: underline; text-dec
 .next .it.task:hover .meta, .next .it.task:focus-within .meta { display: none; }
 .next .it.task:hover .acts2, .next .it.task:focus-within .acts2 { display: flex; }
 .next .it.ask:disabled { color: var(--ink-3); }
+
+/* ---------- memory ---------- */
+.head-note { align-self: center; font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.noteline { margin: 0 28px 8px; font-size: 12px; color: var(--ink-2); }
+.mem-table td { vertical-align: top; }
+.mem-table td.applies { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.mem-table td.applies .mono { font-size: 11.5px; }
+.mem-table td.quiet { font-size: 12.5px; }
+.mem-table td.r { width: 1%; }
+.mem-table .title code, .fdet h2 code { font: 0.92em var(--mono); }
+.mem-table tbody tr:focus { outline: none; }
+.mem-table tbody tr:focus-visible td { box-shadow: inset 0 1px 0 var(--sel), inset 0 -1px 0 var(--sel); }
+.mem-foot { padding: 14px 28px 24px; font-size: 12px; color: var(--ink-3); }
+.mem-foot .linkish { text-decoration-color: var(--rule-strong); }
+.evidence { display: flex; flex-direction: column; gap: 10px; }
+.evidence h4 { margin-bottom: 0; }
+.quiet-link { align-self: flex-start; font-size: 12px; color: var(--ink-3); text-decoration-color: var(--rule-strong); }
+.fdet .share { margin-top: auto; border-top: 1px solid var(--rule); padding-top: 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.fdet .share h4 { margin: 0; }
+.fdet .share p { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.switch-line { display: flex; align-items: center; gap: 8px; min-height: 32px; color: var(--ink-2); }
+
+/* chat: "remember …" is saved without the agent; a quiet line, not an answer */
+.msg.remembered { padding-left: 11px; border-left: 1px solid var(--rule-strong); }
+.msg.remembered .who2 { display: flex; align-items: center; gap: 5px; }
+.msg.remembered .who2 svg.i { width: 12px; height: 12px; color: var(--ok); }
+.msg.remembered .mem-acts { margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+.msg.remembered .mem-acts .linkish { text-decoration-color: var(--rule-strong); }
 
 /* ---------- PR chat: conversations by source, threads under line and log questions ---------- */
 .chatpanel .chathead:has(+ .chatfilter) { border-bottom: 0; padding-bottom: 6px; margin-bottom: 0; }

@@ -244,6 +244,16 @@ function stamp(pr: PullRequest, now: number, s: PrSpec): PullRequest {
   return { ...pr, updatedOn: ago(now, s.updatedMin), createdOn: ago(now, s.createdMin ?? s.updatedMin + 30) }
 }
 
+/** Review comments on a few merged PRs: what "Learn now" learns from in demo mode. */
+const HISTORY_COMMENTS: Record<number, [UserRef, string, string?]> = {
+  0: [ANNA, 'Every new route gets a contract test, please.', 'src/api/ledger.routes.ts'],
+  1: [LENA, 'New components need a Storybook story before review.', 'src/widgets/Receipt.tsx'],
+  3: [DMITRI, 'New endpoint without a contract test in test/contract. Please add one.', 'src/api/reports.routes.ts'],
+  4: [LENA, 'A story for the empty state too, please.', 'src/widgets/PaymentsList.tsx'],
+  6: [ANNA, 'Please put the Jira key in the commit message, the changelog bot needs it.'],
+  9: [ANNA, 'Commit messages again: PAY key first, please.']
+}
+
 // ---------- dataset ----------
 
 export function buildDemoDataset(now = Date.now()): DemoPr[] {
@@ -553,9 +563,10 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
       updatedMin: (i + 2) * 24 * 60,
       reviewers: [rv(ANNA, 'approved'), rv(DMITRI, 'approved')]
     }
+    const said = HISTORY_COMMENTS[i]
     add(s, (pr) => ({
       diff: diff([[`src/history/${i}.ts`, 20 + i * 3, 4]]),
-      comments: [bugbotClean(now)],
+      comments: [bugbotClean(now), ...(said ? [comment(now, said[0], said[1], s.updatedMin + 60, { resolved: true, ...(said[2] ? { inline: { path: said[2], line: 1 } } : {}) })] : [])],
       pipelines: [pipeline(now, pr.headCommit, 1000 + i, 'passed', greenSteps, s.updatedMin + 30)],
       mergeChecks: noConflicts
     }))

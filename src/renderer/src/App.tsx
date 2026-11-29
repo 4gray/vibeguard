@@ -11,6 +11,7 @@ import { CompanyRulesScreen } from './screens/CompanyRules'
 import { AppearanceScreen } from './screens/Appearance'
 import { AssessToasts } from './components/AssessNotices'
 import { InboxScreen } from './screens/Inbox'
+import { MemoryScreen } from './screens/Memory'
 
 export function App() {
   return (
@@ -55,5 +56,7 @@ function Screen() {
       return <AppearanceScreen />
     case 'inbox':
       return <InboxScreen status={route.status} {...(route.id ? { id: route.id } : {})} />
+    case 'memory':
+      return <MemoryScreen status={route.status} {...(route.id ? { id: route.id } : {})} />
   }
 }

@@ -4,6 +4,7 @@ import { changedSpan } from '@shared/domain/diff'
 import { foldReason } from '@shared/domain/generated'
 import { t } from '../i18n'
 import { Markdown } from './Markdown'
+import { routePrKey, showChatThread } from '../lib/chatFocus'
 
 /** A question (or change request) about diff lines, with the agent's answer once it is there. */
 export interface LineNote {
@@ -14,6 +15,8 @@ export interface LineNote {
   pending?: boolean
   streamed?: string
   kind: 'ask' | 'change'
+  /** follow-up questions asked in this note's thread in the PR chat */
+  replies?: number
 }
 
 export interface Selection {
@@ -208,6 +211,7 @@ export function NoteBox({ n, onOpen, onRef }: { n: LineNote; onOpen?: (n: LineNo
               {t.lines.openRevision}
             </button>
           )}
+          {!!n.replies && <ThreadLink n={n} />}
         </div>
       ) : n.pending ? (
         <div className="a">
@@ -219,6 +223,17 @@ export function NoteBox({ n, onOpen, onRef }: { n: LineNote; onOpen?: (n: LineNo
         </div>
       ) : null}
     </div>
+  )
+}
+
+/** The follow-ups to a line question live in the PR chat; this opens that thread there. */
+function ThreadLink({ n }: { n: LineNote }) {
+  const key = routePrKey()
+  if (!key || !n.replies) return null
+  return (
+    <button type="button" className="linkish thread-link" onClick={() => showChatThread(key, n.id)}>
+      {t.chat.moreInChat(n.replies)}
+    </button>
   )
 }
 
@@ -437,12 +452,14 @@ export function notesFrom(chat: ChatMessage[], match: (ref: LineRef) => boolean)
   chat.forEach((m, i) => {
     if (m.role !== 'user' || !m.ref || !match(m.ref)) return
     const next = chat[i + 1]
+    const replies = chat.filter((x) => x.threadId === m.id && x.role === 'user').length
     out.push({
       id: m.id,
       ref: m.ref,
       question: m.text,
       kind: next?.changeId || (next?.id.startsWith('a-ch-') ?? false) ? 'change' : 'ask',
-      ...(next && next.role === 'agent' ? { answer: next } : {})
+      ...(next && next.role === 'agent' && (!next.threadId || next.threadId === m.id) ? { answer: next } : {}),
+      ...(replies ? { replies } : {})
     })
   })
   return out

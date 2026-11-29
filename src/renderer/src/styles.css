@@ -403,7 +403,7 @@ body.resizing * { user-select: none; }
 .ib { width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 5px; border: 0; background: none; color: var(--ink-3); }
 .ib:hover { background: var(--rail); color: var(--ink); }
 
-.chatpanel .msgs { flex: 1; min-height: 0; overflow: auto; display: block; padding: 0 2px 0 0; }
+.chatpanel .msgs { flex: 1; min-height: 0; overflow: auto; overflow-x: clip; display: block; padding: 0 2px 0 0; }
 .chatpanel .thread { min-height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 18px; padding: 14px 0 4px; }
 .prmain.chat-full .thread, .prmain.chat-full .compose { width: 100%; max-width: 800px; margin-left: auto; margin-right: auto; }
 .prmain.chat-full .msg { font-size: 14px; }
@@ -819,3 +819,31 @@ table.rules.fu tr.link-row:hover .rowlink { text-decoration: underline; text-dec
 .next .it.task:hover .meta, .next .it.task:focus-within .meta { display: none; }
 .next .it.task:hover .acts2, .next .it.task:focus-within .acts2 { display: flex; }
 .next .it.ask:disabled { color: var(--ink-3); }
+
+/* ---------- PR chat: conversations by source, threads under line and log questions ---------- */
+.chatpanel .chathead:has(+ .chatfilter) { border-bottom: 0; padding-bottom: 6px; margin-bottom: 0; }
+.chatfilter { display: flex; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); flex: none; flex-wrap: wrap; }
+.chatfilter button { padding: 2px 8px; border-radius: 5px; border: 0; background: none; color: var(--ink-3); font-size: 12px; font-weight: 500; }
+.chatfilter button:hover { color: var(--ink); }
+.chatfilter button.on { background: var(--ink); color: var(--paper); }
+.chatfilter em { font-style: normal; opacity: 0.65; margin-left: 5px; font-variant-numeric: tabular-nums; }
+.prmain.chat-full .chatfilter { width: 100%; max-width: 800px; margin-left: auto; margin-right: auto; }
+
+.cthread { display: flex; flex-direction: column; gap: 12px; border-radius: 8px; transition: box-shadow 0.6s ease-out, background-color 0.6s ease-out; }
+.cthread.flash { background: var(--sel-wash); box-shadow: 0 0 0 8px var(--sel-wash); transition: none; }
+.cthread .replies { display: flex; flex-direction: column; gap: 12px; margin-left: 3px; padding: 2px 0 2px 13px; border-left: 1.5px solid var(--rule-strong); }
+.cthread.replying .replies { border-left-color: var(--sel); }
+.cthread .tfoot { display: flex; align-items: center; gap: 14px; margin-top: -4px; font-size: 12px; color: var(--ink-3); }
+.cthread .tfoot .linkish { color: var(--ink-3); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.cthread .tfoot .linkish:hover:not(:disabled) { color: var(--ink); text-decoration: underline; }
+.cthread .tfoot .fold { color: var(--ink-2); font-weight: 500; }
+.cthread .tfoot .fold svg { width: 11px; height: 11px; }
+.cthread.replying .tfoot { color: var(--sel); }
+
+.compose.in-thread:not(.changing) { border-color: color-mix(in srgb, var(--sel) 55%, var(--rule-strong)); }
+.compose .replyto { display: flex; align-items: center; gap: 6px; padding: 6px 6px 0 12px; font-size: 12px; color: var(--ink-3); }
+.compose .replyto .mono { color: var(--sel); font-size: 11.5px; text-decoration: none; }
+.compose .replyto .mono:hover { color: var(--sel); text-decoration: underline; }
+.compose .replyto .ib { margin-left: auto; width: 22px; height: 22px; }
+.note .a .thread-link { display: block; color: var(--ink-3); text-decoration: none; }
+.note .a .thread-link:hover { color: var(--ink); text-decoration: underline; }

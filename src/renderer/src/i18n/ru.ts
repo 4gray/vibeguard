@@ -487,7 +487,22 @@ export const ru = {
     toFull: 'На весь экран',
     toPanel: 'Вернуть в боковую панель',
     emptyTitle: 'Спросите агента об этом PR или переключитесь на «Правку» и опишите исправление.',
-    suggestions: ['Что мешает смержить этот PR?', 'Объясни замечания Bugbot', 'Какие правила нарушены и почему?']
+    suggestions: ['Что мешает смержить этот PR?', 'Объясни замечания Bugbot', 'Какие правила нарушены и почему?'],
+    filter: 'Показать разговоры из',
+    sources: { all: 'Все', changes: 'Изменения', pipeline: 'Пайплайн', chat: 'Чат' } as Record<'all' | 'changes' | 'pipeline' | 'chat', string>,
+    sourceHint: {
+      changes: 'Вопросы по строкам diff или предложенной правки',
+      pipeline: 'Вопросы по логам пайплайна',
+      chat: 'Вопросы, заданные здесь в чате'
+    } as Record<'changes' | 'pipeline' | 'chat', string>,
+    replies: (n: number) => `${n} ${plural(n, 'уточнение', 'уточнения', 'уточнений')}`,
+    hideReplies: 'Скрыть уточнения',
+    reply: 'Уточнить',
+    replyingTo: 'Уточнение к',
+    leaveThread: 'Спросить в общем чате (Esc)',
+    replyPlaceholder: 'Уточните вопрос по этим строкам',
+    moreInChat: (n: number) => `Ещё ${n} в чате PR`,
+    noneHere: 'Отсюда пока ничего нет.'
   },
 
 

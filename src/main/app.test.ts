@@ -526,9 +526,9 @@ describe('Cursor agent (mock SDK)', () => {
       },
       fixturesDir: join(__dirname, '../../fixtures/sample-repos')
     })
-    expect(c.appearance()).toEqual({ theme: 'paper', mode: 'system' })
+    expect(c.appearance()).toEqual({ theme: 'midnight', mode: 'dark' })
     // whatever the renderer sends is cleaned up before it is kept
-    expect(await c.api().setAppearance({ theme: 'slate', mode: 'neon' as never })).toEqual({ theme: 'slate', mode: 'system' })
+    expect(await c.api().setAppearance({ theme: 'slate', mode: 'neon' as never })).toEqual({ theme: 'slate', mode: 'dark' })
     await c.api().setAppearance({ theme: 'contrast', mode: 'dark' })
     expect(c.appearance()).toEqual({ theme: 'contrast', mode: 'dark' })
     expect(applied.at(-1)).toEqual({ theme: 'contrast', mode: 'dark' })

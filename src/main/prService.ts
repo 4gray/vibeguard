@@ -441,7 +441,8 @@ export class PrService {
       settings,
       agentAvailable: this.d.agent.kind !== 'unavailable',
       agentKind: this.d.agent.kind,
-      followUps: box?.forPr(key) ?? []
+      followUps: box?.forPr(key) ?? [],
+      notRelevant: (this.d.snapshots.getJson<{ prKey: string; rule: string }[]>(`rules.notRelevant:${settings.id}`) ?? []).filter((x) => x.prKey === key).map((x) => x.rule)
     }
   }
 
@@ -467,7 +468,7 @@ export class PrService {
   }
 
   /** Repo rules from the clone plus the enabled Confluence layers. */
-  private async rulesFor(settings: RepoSettings): Promise<{ rules: RepoRule[]; skipped: string[] }> {
+  async rulesFor(settings: RepoSettings): Promise<{ rules: RepoRule[]; skipped: string[] }> {
     const repo = settings.localPath ? (await this.d.loadRules(settings.localPath)).rules : []
     const repoOn = settings.ruleLayers.find((l) => l.level === 'repo')?.enabled ?? true
     const cf = this.d.atlassian ? await this.d.atlassian.rules(settings) : { rules: [], failed: false }

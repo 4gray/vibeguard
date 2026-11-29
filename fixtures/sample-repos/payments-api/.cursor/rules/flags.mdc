@@ -1,0 +1,5 @@
+---
+description: Feature flags via LaunchDarkly
+globs: src/flags/**
+---
+Read flags only through `flags.get()`; never call the LaunchDarkly SDK directly.

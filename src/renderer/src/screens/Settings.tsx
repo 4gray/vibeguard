@@ -5,7 +5,7 @@ import { SEVERITIES } from '@shared/types'
 import { toHarnessYaml } from '@shared/domain/harness'
 import { projectFromPattern } from '@shared/domain/jiraDraft'
 import { t } from '../i18n'
-import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview } from '../lib/api'
+import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview, useRuleSuggestions } from '../lib/api'
 import { go } from '../lib/route'
 import { homeShort, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
@@ -25,9 +25,7 @@ export function SettingsRail({ current }: { current: string }) {
         <h6>{t.rail.repos}</h6>
         {!repos.length && <p className="quiet" style={{ margin: '0 10px' }}>{t.settings.noRepos}</p>}
         {repos.map((r) => (
-          <RailItem key={r.id} on={current === r.id} onClick={() => go({ screen: 'settings', repoId: r.id })}>
-            {r.slug}
-          </RailItem>
+          <RepoRailItems key={r.id} id={r.id} slug={r.slug} current={current} />
         ))}
         <RailItem className="add" on={current === 'add-repo'} onClick={() => go({ screen: 'add-repo' })}>
           {t.rail.addRepo}
@@ -64,6 +62,24 @@ export function SettingsRail({ current }: { current: string }) {
         </div>
       )}
     </nav>
+  )
+}
+
+/** A repo, and under the one in view its rule suggestions with the open count. */
+function RepoRailItems({ id, slug, current }: { id: string; slug: string; current: string }) {
+  const here = current === id || current === `rules:${id}`
+  const q = useRuleSuggestions(here ? id : undefined)
+  return (
+    <>
+      <RailItem on={current === id} onClick={() => go({ screen: 'settings', repoId: id })}>
+        {slug}
+      </RailItem>
+      {here && (
+        <RailItem className="sub" on={current === `rules:${id}`} onClick={() => go({ screen: 'rules', repoId: id })} count={q.data?.open ? String(q.data.open) : undefined}>
+          {t.rules.title}
+        </RailItem>
+      )}
+    </>
   )
 }
 

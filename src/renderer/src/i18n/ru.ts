@@ -1007,6 +1007,26 @@ export const ru = {
     totalCol: 'Всего'
   },
   health: {
+    scan: {
+      quick: (tokens: string) => `Быстрый скан · ~${tokens}`,
+      again: (tokens: string) => `Быстрый скан заново · ~${tokens}`,
+      changes: (tokens: string) => `Проверить изменения · ~${tokens}`,
+      stop: 'Остановить',
+      running: (read: number, files: number, tokens: string) => `Агент читает файлы: ${read} из ${files} · ${tokens} токенов`,
+      starting: 'Агент начинает скан…',
+      mode: { quick: 'Быстрый скан', changes: 'Проверка изменений', focus: 'Скан по предложению' } as Record<'quick' | 'changes' | 'focus', string>,
+      line: (mode: string, head: string | null, when: string) => `${mode}${head ? ` · main @ ${head}` : ''} · ${when}`,
+      files: (n: number) => `${n} ${plural(n, 'файл', 'файла', 'файлов')}`,
+      cost: (model: string, tokens: string, usd: string) => `${model} · ${tokens} токенов · ${usd}`,
+      capped: (cap: string) => `остановлен на потолке ${cap}, показано то, что агент успел`,
+      changed: (n: number) => `с тех пор в main ${n} ${plural(n, 'файл изменился', 'файла изменились', 'файлов изменились')}`,
+      none: (files: number, tokens: string, cap: string) => `Скан агентом ещё не запускался. Он прочитает ${files} горячих ${plural(files, 'файл', 'файла', 'файлов')}, примерно ${tokens} токенов, потолок ${cap}. Сам не запускается.`,
+      improvements: 'Искать и улучшения (дороже)'
+    },
+    deeper: 'Куда копнуть дальше',
+    deeperSub: 'агент предлагает по тому, что увидел',
+    dig: (tokens: string) => `Проверить · ~${tokens}`,
+    notNeeded: 'Не надо',
     recheck: 'Проверить снова',
     checking: 'Проверяю…',
     freeLine: (head: string | null, when: string) => (head ? `Бесплатные проверки · main @ ${head} · ${when} · 0 токенов` : `Бесплатные проверки · ${when} · 0 токенов`),

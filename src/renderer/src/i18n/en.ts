@@ -992,6 +992,26 @@ export const en: Strings = {
     totalCol: 'Total'
   },
   health: {
+    scan: {
+      quick: (tokens: string) => `Quick scan · ~${tokens}`,
+      again: (tokens: string) => `Quick scan again · ~${tokens}`,
+      changes: (tokens: string) => `Check changes · ~${tokens}`,
+      stop: 'Stop',
+      running: (read: number, files: number, tokens: string) => `The agent is reading: ${read} of ${files} files · ${tokens} tokens`,
+      starting: 'The agent is starting the scan…',
+      mode: { quick: 'Quick scan', changes: 'Changes check', focus: 'Suggested scan' } as Record<'quick' | 'changes' | 'focus', string>,
+      line: (mode: string, head: string | null, when: string) => `${mode}${head ? ` · main @ ${head}` : ''} · ${when}`,
+      files: (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`,
+      cost: (model: string, tokens: string, usd: string) => `${model} · ${tokens} tokens · ${usd}`,
+      capped: (cap: string) => `stopped at the ${cap} ceiling; shows what the agent had`,
+      changed: (n: number) => `${n} ${n === 1 ? 'file' : 'files'} changed in main since`,
+      none: (files: number, tokens: string, cap: string) => `No agent scan yet. It reads ${files} hot ${files === 1 ? 'file' : 'files'}, about ${tokens} tokens, ceiling ${cap}. It never starts by itself.`,
+      improvements: 'Also look for improvements (costs more)'
+    },
+    deeper: 'Where to dig next',
+    deeperSub: 'the agent suggests from what it saw',
+    dig: (tokens: string) => `Check · ~${tokens}`,
+    notNeeded: 'Not needed',
     recheck: 'Check again',
     checking: 'Checking…',
     freeLine: (head: string | null, when: string) => (head ? `Free checks · main @ ${head} · ${when} · 0 tokens` : `Free checks · ${when} · 0 tokens`),

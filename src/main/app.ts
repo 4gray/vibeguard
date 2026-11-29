@@ -91,6 +91,7 @@ function lazySdk(load: () => Promise<CursorSdk>): CursorSdk {
     kind: 'real',
     createAgent: async (o) => (await get()).createAgent(o),
     resumeAgent: async (id, o) => (await get()).resumeAgent(id, o),
+    agentUsage: async (id, k) => (await get()).agentUsage(id, k),
     listModels: async (k) => (await get()).listModels(k),
     me: async (k) => (await get()).me(k),
     login: async (o) => (await get()).login(o)

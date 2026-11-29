@@ -139,6 +139,8 @@ export interface RuleResult {
   evidence?: string
   /** the Confluence page, for company and team rules */
   url?: string
+  /** not sent to the agent: the rule's globs match none of the changed files */
+  outOfScope?: boolean
 }
 
 export interface AcceptanceCriterion {
@@ -224,12 +226,28 @@ export interface Assessment {
   epic?: { key: string; title: string; done: number; total: number }
   tokens: number
   costUsd: number
+  /** false when Cursor reported no cost for the run (absent on old assessments and in demo) */
+  costReported?: boolean
+  /** where the tokens went, when the SDK reports it */
+  usage?: TokenBreakdown
+  /** tool calls the agent made (file reads, greps) */
+  toolCalls?: number
+  /** rules that were not sent because their globs match none of the changed files */
+  rulesOutOfScope?: number
   /** hash of the rule set the agent saw; with commit and model it is the cache key */
   rulesHash?: string
   /** rules the agent did not return a verdict for (shown as warn) */
   missingVerdicts?: number
   /** rule sources that could not be read for this assessment, e.g. "Confluence" */
   skippedSources?: string[]
+}
+
+/** Token counts of an agent run. Cache reads are re-reads of context the model already saw and bill far cheaper. */
+export interface TokenBreakdown {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
 }
 
 // ---------- readiness ----------
@@ -383,6 +401,7 @@ export type AgentErrorCode =
   | 'change-closed'
   | 'apply-wrong-branch'
   | 'apply-conflict'
+  | 'assess-cancelled'
 
 export interface CursorTestResult {
   ok: boolean
@@ -397,6 +416,22 @@ export type VibeEvent =
   | { type: 'assessed'; prKeys: string[] }
   | { type: 'auto-assess'; running: boolean; queued: number }
   | { type: 'login-url'; url: string }
+  | { type: 'assess-progress'; prKey: string; at: number; step: AssessStep }
+
+/** What an assessment is doing right now, streamed to the PR screen. */
+export type AssessPhase = 'workspace' | 'jira' | 'agent' | 'repair' | 'saving'
+
+export type AssessStep =
+  | { kind: 'start'; model: string; rules: number; outOfScope: number }
+  | { kind: 'phase'; phase: AssessPhase }
+  /** a tool call; `target` is the file, folder or pattern it works on */
+  | { kind: 'tool'; id: string; name: string; target?: string; status: 'running' | 'completed' | 'error' }
+  /** a chunk of the model's reasoning, appended to what came before */
+  | { kind: 'thinking'; text: string }
+  /** the model is writing its answer; `chars` written so far */
+  | { kind: 'answer'; chars: number }
+  | { kind: 'tokens'; total: number }
+  | { kind: 'end'; outcome: 'done' | 'error' | 'cancelled'; error?: string }
 
 // ---------- chat ----------
 

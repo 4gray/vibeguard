@@ -210,6 +210,7 @@ app.whenReady().then(async () => {
     },
     openExternal: (url) => shell.openExternal(url),
     openInCursor: (path) => openInCursor(path),
+    revealPath: (path) => shell.showItemInFolder(path),
     writeClipboard: (text) => clipboard.writeText(text),
     applyAppearance,
     env: () => ({

@@ -8,7 +8,7 @@ import { t } from '../i18n'
 import { api, errorText, usePr } from '../lib/api'
 import { clock, dur } from '../lib/format'
 import { go, href, type Route } from '../lib/route'
-import { Crumb, TitleBar } from '../components/TitleBar'
+import { Crumb, Shell } from '../components/Shell'
 import { Icon } from '../components/ui'
 import { buildTimeNote, PipelineSteps } from '../components/Pipeline'
 import { LineAsk, linesLabel, NoteBox, notesFrom } from '../components/DiffView'
@@ -30,7 +30,7 @@ const typing = (e: KeyboardEvent) => {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
 }
 
-export function LogScreen({ prKey, pipelineId, stepId, line }: { prKey: string; pipelineId: string; stepId: string; line?: number }) {
+export function LogScreen({ prKey, pipelineId, stepId, line, lineEnd }: { prKey: string; pipelineId: string; stepId: string; line?: number; lineEnd?: number }) {
   const pr = usePr(prKey).data
   const pipeline = pr?.pipeline?.id === pipelineId ? pr.pipeline : null
   const q = useQuery({
@@ -49,62 +49,64 @@ export function LogScreen({ prKey, pipelineId, stepId, line }: { prKey: string; 
   const note = pipeline ? buildTimeNote(pipeline, steps) : null
 
   return (
-    <div className="screen tree-rail logscreen">
-      <TitleBar
-        center={
-          <Crumb
-            parts={[
-              { label: pr?.pr.repo ?? '', onClick: () => pr && go({ screen: 'list', filter: { kind: 'repo', repoId: pr.row.repoId } }) },
-              { label: `#${pr?.pr.id ?? ''}`, onClick: back },
-              { label: pipeline ? t.log.crumb(pipeline.buildNumber) : '', bold: true }
-            ]}
-          />
-        }
-      />
-      <nav className="rail">
-        <button type="button" className="item to-top" onClick={back}>
-          <span>
-            ← <b>#{pr?.pr.id}</b> {pr?.pr.title}
-          </span>
-        </button>
-        <h6 className="steps-h">
-          <span>{t.log.steps}</span>
-          {pipeline?.durationSec ? <span title={t.detail.wallClock}>{dur(pipeline.durationSec)}</span> : null}
-        </h6>
-        <div className="scroll">{pipeline && <PipelineSteps pipeline={pipeline} steps={steps} current={stepId} onOpen={open} />}</div>
-        {pipeline && (
-          <div className="meter">
-            {note && (
-              <>
-                {note}
-                <br />
-              </>
-            )}
-            {pipeline.url && (
-              <button type="button" className="linkish" onClick={() => void api.openExternal(pipeline.url as string)}>
-                {t.detail.openBuild}
-              </button>
-            )}
-          </div>
-        )}
-      </nav>
-      <main className="main">
-        <Viewer
-          key={stepId}
-          pr={pr}
-          pipelineId={pipelineId}
-          build={pipeline?.buildNumber ?? 0}
-          {...(line ? { initialLine: line } : {})}
-          step={step}
-          data={q.data}
-          loading={q.isLoading || (q.isPlaceholderData && !q.data?.text)}
-          error={q.error}
-          web={web}
-          parallel={!!step && isParallel(steps, step)}
-          onBack={back}
+    <Shell
+      crumb={
+        <Crumb
+          parts={[
+            { label: pr?.pr.repo ?? '', onClick: () => pr && go({ screen: 'list', filter: { kind: 'repo', repoId: pr.row.repoId } }) },
+            { label: `#${pr?.pr.id ?? ''}`, onClick: back },
+            { label: pipeline ? t.log.crumb(pipeline.buildNumber) : '', bold: true }
+          ]}
         />
-      </main>
-    </div>
+      }
+    >
+      <div className="content-split logscreen">
+        <nav className="rail content-rail">
+          <button type="button" className="item to-top" onClick={back}>
+            <span>
+              ← <b>#{pr?.pr.id}</b> {pr?.pr.title}
+            </span>
+          </button>
+          <h6 className="steps-h">
+            <span>{t.log.steps}</span>
+            {pipeline?.durationSec ? <span title={t.detail.wallClock}>{dur(pipeline.durationSec)}</span> : null}
+          </h6>
+          <div className="scroll">{pipeline && <PipelineSteps pipeline={pipeline} steps={steps} current={stepId} onOpen={open} />}</div>
+          {pipeline && (
+            <div className="meter">
+              {note && (
+                <>
+                  {note}
+                  <br />
+                </>
+              )}
+              {pipeline.url && (
+                <button type="button" className="linkish" onClick={() => void api.openExternal(pipeline.url as string)}>
+                  {t.detail.openBuild}
+                </button>
+              )}
+            </div>
+          )}
+        </nav>
+        <main className="main">
+          <Viewer
+            key={[stepId, line, lineEnd].join(':')}
+            pr={pr}
+            pipelineId={pipelineId}
+            build={pipeline?.buildNumber ?? 0}
+            {...(line ? { initialLine: line } : {})}
+            {...(lineEnd ? { initialLineEnd: lineEnd } : {})}
+            step={step}
+            data={q.data}
+            loading={q.isLoading || (q.isPlaceholderData && !q.data?.text)}
+            error={q.error}
+            web={web}
+            parallel={!!step && isParallel(steps, step)}
+            onBack={back}
+          />
+        </main>
+      </div>
+    </Shell>
   )
 }
 
@@ -128,6 +130,7 @@ function Viewer({
   pipelineId,
   build,
   initialLine,
+  initialLineEnd,
   step,
   data,
   loading,
@@ -141,6 +144,7 @@ function Viewer({
   build: number
   /** 1-based, from a link in the PR chat */
   initialLine?: number
+  initialLineEnd?: number
   step: PipelineStep | undefined
   data: StepLog | undefined
   loading: boolean
@@ -152,7 +156,7 @@ function Viewer({
   const text = data?.text ?? ''
   const lines = useMemo(() => parseLog(text), [text])
   const stops = useMemo(() => errorStops(lines), [lines])
-  const [sel, setSel] = useState<LineSel | null>(() => (initialLine ? { a: initialLine - 1, b: initialLine - 1 } : null))
+  const [sel, setSel] = useState<LineSel | null>(() => (initialLine ? { a: initialLine - 1, b: (initialLineEnd ?? initialLine) - 1 } : null))
   // scroll requests from outside the list; n counts them so the same line can be asked for twice
   const [jump, setJump] = useState<{ line: number; n: number } | null>(() => (initialLine ? { line: initialLine - 1, n: 1 } : null))
   const select = (a: number, b: number) => {
@@ -437,6 +441,7 @@ function Reader({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('dialog[open], :popover-open')) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
         search.current?.focus()

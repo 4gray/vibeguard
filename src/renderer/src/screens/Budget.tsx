@@ -5,15 +5,12 @@ import { t } from '../i18n'
 import { api, errorText, useAccount, useModels, useRepos, useUsageHistory } from '../lib/api'
 import { go } from '../lib/route'
 import { shortDate, thousands, usd } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
-import { SettingsRail } from './Settings'
+import { Crumb, Shell } from '../components/Shell'
 
 /** Models and budget: the Cursor catalog, which repo uses which model, spend per day, daily limits. */
 export function BudgetScreen() {
   return (
-    <div className="screen">
-      <TitleBar center={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.budget.title, bold: true }]} />} />
-      <SettingsRail current="models" />
+    <Shell crumb={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.budget.title, bold: true }]} />}>
       <main className="main">
         <div className="form">
           <h1>{t.budget.title}</h1>
@@ -23,7 +20,7 @@ export function BudgetScreen() {
           <Limits />
         </div>
       </main>
-    </div>
+    </Shell>
   )
 }
 

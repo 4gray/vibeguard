@@ -9,7 +9,7 @@ import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
 import { LogScreen } from './screens/Log'
 import { CompanyRulesScreen } from './screens/CompanyRules'
-import { AppearanceScreen } from './screens/Appearance'
+import { AppearanceScreen, ShortcutsScreen } from './screens/Appearance'
 import { AssessToasts } from './components/AssessNotices'
 import { InboxScreen } from './screens/Inbox'
 import { MemoryScreen } from './screens/Memory'
@@ -45,6 +45,7 @@ function Screen() {
           pipelineId={route.pipelineId}
           stepId={route.stepId}
           {...(route.line ? { line: route.line } : {})}
+          {...(route.lineEnd ? { lineEnd: route.lineEnd } : {})}
         />
       )
     case 'settings':
@@ -67,6 +68,8 @@ function Screen() {
       return <AppearanceScreen />
     case 'self-check':
       return <SelfCheckScreen />
+    case 'shortcuts':
+      return <ShortcutsScreen />
     case 'notifications':
       return <NotificationsScreen />
     case 'inbox':

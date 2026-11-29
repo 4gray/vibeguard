@@ -61,6 +61,8 @@ export function demoRepoSettings(fixturesDir: string): RepoSettings[] {
       localPath: `${fixturesDir}/payments-api`,
       ruleLayers: layers('Company rules', 'Confluence PAY · label:guidelines', 'PAY/label:guidelines'),
       jiraKeyPattern: 'PAY-\\d+',
+      jiraAcceptanceField: 'customfield_10040',
+      jiraCreate: { boardId: 12, sprint: true },
       criticalPaths: [
         { glob: 'src/refunds/*.service.ts', label: 'payment core' },
         { glob: 'src/payments/locks/**', label: 'payment core' },

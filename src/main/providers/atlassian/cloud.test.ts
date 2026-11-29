@@ -104,4 +104,78 @@ describe('CloudAtlassianProvider', () => {
     expect(decodeURIComponent(calls[0]?.url ?? '')).toContain('cql=type=page AND space="ENG" AND label="adr"')
     expect(calls[1]?.url).toBe('https://acme.atlassian.net/wiki/rest/api/content/search?cursor=abc')
   })
+
+  it('reads create fields of the wanted issue type, skipping sub-tasks', async () => {
+    const { fetch, calls } = fake({
+      '/rest/api/3/issue/createmeta/PAY/issuetypes/10002': {
+        fields: [
+          { fieldId: 'summary', name: 'Summary', required: true, schema: { type: 'string' } },
+          { fieldId: 'priority', name: 'Priority', required: false, hasDefaultValue: true, schema: { type: 'priority' }, allowedValues: [{ name: 'High' }, { name: 'Low' }] },
+          { fieldId: 'customfield_10050', name: 'Team', required: true, schema: { type: 'option', custom: 'select' }, allowedValues: [{ value: 'Refunds' }, { value: 'Core' }] },
+          { fieldId: 'customfield_10060', name: 'Story points', required: false, schema: { type: 'number' } },
+          { fieldId: 'components', name: 'Components', required: true, schema: { type: 'array', items: 'component' } }
+        ]
+      },
+      '/rest/api/3/issue/createmeta/PAY/issuetypes': {
+        issueTypes: [
+          { id: '10001', name: 'Task' },
+          { id: '10002', name: 'Bug' },
+          { id: '10003', name: 'Sub-task', subtask: true }
+        ]
+      }
+    })
+    const meta = await provider(fetch).createMeta('pay', 'bug')
+    expect(meta).toEqual({
+      project: 'PAY',
+      issueTypes: ['Task', 'Bug'],
+      issueType: 'Bug',
+      priorities: ['High', 'Low'],
+      fields: [
+        { id: 'summary', name: 'Summary', required: true, kind: 'string' },
+        { id: 'priority', name: 'Priority', required: false, kind: 'unsupported', hasDefault: true },
+        { id: 'customfield_10050', name: 'Team', required: true, kind: 'option', options: ['Refunds', 'Core'] },
+        { id: 'customfield_10060', name: 'Story points', required: false, kind: 'number' },
+        { id: 'components', name: 'Components', required: true, kind: 'unsupported' }
+      ]
+    })
+    expect(calls.map((c) => c.url.replace('https://acme.atlassian.net', ''))).toEqual([
+      '/rest/api/3/issue/createmeta/PAY/issuetypes?maxResults=100',
+      '/rest/api/3/issue/createmeta/PAY/issuetypes/10002?maxResults=200'
+    ])
+  })
+
+  it('says when the project does not exist', async () => {
+    const { fetch } = fake({}, { '/rest/api/3/issue/createmeta/NOPE': 404 })
+    await expect(provider(fetch).createMeta('NOPE')).rejects.toThrow('jira-project-unknown')
+  })
+
+  it('creates an issue, links the PR and moves it to the active sprint', async () => {
+    const { fetch, calls } = fake({
+      '/rest/api/3/issue/PAY-1310/remotelink': { id: 1 },
+      '/rest/api/3/issue': { key: 'PAY-1310' },
+      '/rest/agile/1.0/board/12/sprint': { values: [{ id: 1248, name: 'PAY Sprint 48', state: 'active' }] },
+      '/rest/agile/1.0/sprint/1248/issue': undefined
+    }, { '/rest/agile/1.0/sprint/1248/issue': 204 })
+    const p = provider(fetch)
+    expect(await p.createIssue({ summary: 'x' })).toEqual({ key: 'PAY-1310', url: 'https://acme.atlassian.net/browse/PAY-1310' })
+    await p.addRemoteLink('PAY-1310', 'https://bitbucket.org/acme/payments-api/pull-requests/413', 'PR #413')
+    expect(await p.activeSprint(12)).toEqual({ id: 1248, name: 'PAY Sprint 48' })
+    await p.addToSprint(1248, 'PAY-1310')
+    expect(calls.map((c) => [c.method ?? 'GET', c.url.replace('https://acme.atlassian.net', ''), c.body ? JSON.parse(c.body) : null])).toEqual([
+      ['POST', '/rest/api/3/issue', { fields: { summary: 'x' } }],
+      ['POST', '/rest/api/3/issue/PAY-1310/remotelink', { object: { url: 'https://bitbucket.org/acme/payments-api/pull-requests/413', title: 'PR #413' } }],
+      ['GET', '/rest/agile/1.0/board/12/sprint?state=active&maxResults=5', null],
+      ['POST', '/rest/agile/1.0/sprint/1248/issue', { issues: ['PAY-1310'] }]
+    ])
+  })
+
+  it("keeps Jira's reason when it rejects an issue", async () => {
+    const { fetch } = fake(
+      { '/rest/api/3/issue': { errorMessages: ['Check the fields'], errors: { customfield_10050: 'Team is required.' } } },
+      { '/rest/api/3/issue': 400 }
+    )
+    const err = await provider(fetch).createIssue({}).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(AtlassianHttpError)
+    expect((err as AtlassianHttpError).detail).toBe('Check the fields; customfield_10050: Team is required.')
+  })
 })

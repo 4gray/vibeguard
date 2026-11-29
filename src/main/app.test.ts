@@ -1054,3 +1054,49 @@ describe('health', () => {
     expect((await api.listFollowUps()).items.filter((f) => f.origin.kind === 'health')).toHaveLength(3)
   })
 })
+
+describe('health scan', () => {
+  it('scans the hot files once, sends P0–P1 to the Inbox and suggests where to dig next', async () => {
+    const { api } = controller()
+    const before = await api.getHealth('acme/payments-api')
+    expect(before.scan).toBeNull()
+    expect(before.estimate.quick.files).toBeGreaterThan(5)
+    expect(before.estimate.changes).toBeNull()
+    const r = await api.scanHealth('acme/payments-api', { mode: 'quick' })
+    expect(r.scan).toMatchObject({ mode: 'quick', capped: false, found: 6 })
+    expect(r.scan?.tokens).toBeGreaterThan(50_000)
+    const agent = r.findings.filter((f) => f.source === 'agent')
+    expect(agent.map((f) => f.priority).sort()).toEqual([0, 0, 1, 2, 2, 3])
+    // P0–P1 with medium or high confidence: the three agent ones plus the two free ones
+    expect(r.autoInboxed).toBe(5)
+    expect(r.deeper.map((d) => d.depth)).toEqual([1, 1, 1])
+
+    // a suggested scan adds findings, is marked done, and suggests nothing more (depth 2 is the last)
+    const dig = r.deeper[1] as NonNullable<(typeof r.deeper)[number]>
+    const after = await api.scanHealth('acme/payments-api', { mode: 'focus', suggestionId: dig.id })
+    expect(after.scan?.focus).toBe(dig.title)
+    expect(after.deeper.map((d) => d.id)).not.toContain(dig.id)
+    expect(after.findings.some((f) => f.title === 'Payout and ledger rows are written outside one transaction')).toBe(true)
+
+    // dismissed suggestions do not come back after another quick scan
+    const gone = after.deeper[0] as NonNullable<(typeof after.deeper)[number]>
+    await api.dismissHealthSuggestion('acme/payments-api', gone.id)
+    const again = await api.scanHealth('acme/payments-api', { mode: 'quick' })
+    expect(again.deeper.map((d) => d.title)).not.toContain(gone.title)
+    expect(again.findings.filter((f) => f.source === 'agent')).toHaveLength(7)
+  })
+
+  it('rescans only the files changed in main since the last scan', async () => {
+    const { api } = controller()
+    await api.getHealth('acme/payments-api')
+    await api.scanHealth('acme/payments-api', { mode: 'quick' })
+    const r = await api.getHealth('acme/payments-api', { refresh: true })
+    expect(r.estimate.changes?.files).toBe(4)
+    expect(r.estimate.changes?.tokens).toBeLessThan(r.estimate.quick.tokens)
+    const after = await api.scanHealth('acme/payments-api', { mode: 'changes' })
+    expect(after.scan).toMatchObject({ mode: 'changes', files: 4 })
+    expect(after.estimate.changes?.files).toBe(0)
+    // findings on files the rescan did not read are kept
+    expect(after.findings.some((f) => f.where[0]?.path === 'src/webhooks/psp.controller.ts')).toBe(true)
+  })
+})

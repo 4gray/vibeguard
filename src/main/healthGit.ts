@@ -103,3 +103,13 @@ export async function readRepoFacts(dir: string, opts: { git?: GitRunner; now?: 
   }
   return facts
 }
+
+/** Files changed between `commit` and HEAD that still exist; null when the commit is unknown here. */
+export async function changedSince(dir: string, commit: string, git: GitRunner = defaultGit): Promise<string[] | null> {
+  try {
+    const out = await git(dir, ['diff', '--name-only', '--diff-filter=AMR', `${commit}..HEAD`])
+    return out.split('\n').map((l) => l.trim()).filter(Boolean)
+  } catch {
+    return null
+  }
+}

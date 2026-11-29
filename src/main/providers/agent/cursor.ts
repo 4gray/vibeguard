@@ -1,5 +1,5 @@
 import type { AssessStep, Assessment, ChatMessage, RuleResult, TokenBreakdown, UiLanguage } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, LearnInput, LearnReply, ProposeInput, ProposeReply, RuleInput, RuleReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, HealthScanInput, HealthScanReply, LearnInput, LearnReply, ProposeInput, ProposeReply, RuleInput, RuleReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkStreamMessage, SdkTokenUsage, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
 import {
@@ -17,6 +17,7 @@ import { cleanSummary, summaryPrompt } from './summaryPrompt'
 import { parseTicket, ticketPrompt } from '@shared/domain/jiraDraft'
 import { parseRuleReply, rulePrompt } from '@shared/domain/ruleSuggestions'
 import { buildLearnPrompt, learnInstructions, memoryPromptSection, memoryUse, parseLearned } from '@shared/domain/memory'
+import { buildScanPrompt, parseScanReply, scanInstructions, SCAN_REPAIR, SCAN_WRAP_UP } from '@shared/domain/healthScan'
 
 /** Assessment and chat only read the worktree. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
@@ -363,6 +364,62 @@ export class CursorAgentProvider implements AgentProvider {
     } catch (e) {
       throw classifyAgentError(e)
     } finally {
+      agent?.close()
+    }
+  }
+
+  /**
+   * One read-only run over the hot files. Tokens are watched as they stream in: at the ceiling
+   * the run is stopped and the same agent is asked for the findings it has so far.
+   */
+  async scanHealth(input: HealthScanInput): Promise<HealthScanReply> {
+    if (input.signal?.aborted) throw new AgentError('assess-cancelled')
+    let agent: SdkAgent | null = null
+    const cap = new AbortController()
+    const stop = (): void => cap.abort()
+    input.signal?.addEventListener('abort', stop, { once: true })
+    let capped = false
+    try {
+      agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · health ${input.repo}`))
+      const track = new RunTracker(input.cwd, (step) => {
+        input.onProgress?.(step)
+        if (step.kind === 'tokens' && step.total >= input.capTokens && !capped) {
+          capped = true
+          cap.abort()
+        }
+      }, () => this.now())
+      let text: string
+      let lastUsage: number
+      try {
+        const r = await follow(await agent.send(`${scanInstructions(this.lang())}\n\n${buildScanPrompt(input)}`), track, cap.signal)
+        text = r.result ?? ''
+        lastUsage = r.usage?.totalTokens ?? 0
+      } catch (e) {
+        // the ceiling, not the user: ask the same conversation for what it found
+        if (!capped || input.signal?.aborted) throw e
+        const r = await finished(await agent.send(`${scanInstructions(this.lang())}\n\n${SCAN_WRAP_UP}`))
+        text = r.result ?? ''
+        lastUsage = r.usage?.totalTokens ?? 0
+      }
+      let parsed = parseScanReply(text)
+      if (!parsed) {
+        const r = await finished(await agent.send(`${scanInstructions(this.lang())}\n\n${SCAN_REPAIR}`))
+        parsed = parseScanReply(r.result ?? '')
+      }
+      if (!parsed) throw new AgentError('cursor-bad-output')
+      const usage = await agent.getUsage().catch(() => null)
+      return {
+        ...parsed,
+        deeper: input.suggest ? parsed.deeper : [],
+        tokens: usage?.usage.totalTokens || track.tokens || lastUsage,
+        costUsd: (usage?.cost?.rawCostCents ?? 0) / 100,
+        capped
+      }
+    } catch (e) {
+      if (input.signal?.aborted) throw new AgentError('assess-cancelled')
+      throw classifyAgentError(e)
+    } finally {
+      input.signal?.removeEventListener('abort', stop)
       agent?.close()
     }
   }

@@ -118,6 +118,9 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['memory', '/memory/proposed'],
     ['n1-notifications', '/notifications'],
     ['n2-test-toast', '/list', `window.vibe.testNotification()`],
+    // "Fix" on review notes: the notes with their links, then the change a Fix opens
+    ['f1-fix-notes', detail, `document.querySelector('.fixnotes')?.scrollIntoView({ block: 'center' })`],
+    ['f2-fix-change', detail, `document.querySelector('.fixrow .fixlink')?.click()`],
     ['s1-self-check', '/self-check', `document.querySelector('.sc-actions .btn.primary')?.click()`],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
     ['l1-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],

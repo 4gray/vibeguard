@@ -25,6 +25,7 @@ import type {
   VibeEvent
 } from '@shared/types'
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
+import { fixItems, fixLabel, fixPrompt, reviewNotes } from '@shared/domain/fix'
 import { commonBranchPrefix } from '@shared/domain/stack'
 import { parseUnifiedDiff } from '@shared/domain/diff'
 import { findJiraKey } from '@shared/domain/jira'
@@ -448,6 +449,7 @@ export class PrService {
       mergeChecks: snap.mergeChecks,
       bugbotNotes: extractBugbotNotes(snap.comments, bugbotAuthor),
       openDiscussions,
+      reviewNotes: reviewNotes(snap.comments, bugbotAuthor, pr.author.id),
       assessment,
       jira,
       stackRail,
@@ -844,13 +846,25 @@ export class PrService {
    * leaves becomes a proposal in the chat. `revises`: an "ask for changes" round that starts
    * from that change and replaces it.
    */
+  /** "Fix" on Bugbot notes or review comments: one change for all of them, made like any other change. */
+  async fixComments(key: string, commentIds: number[], model: string): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
+    const pr = await this.findPr(key)
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const snap = await this.snapshot(pr)
+    const items = fixItems(snap.comments, commentIds, settings.bugbotAuthor)
+    if (!items.length) throw new AgentError('comment-not-found')
+    return this.proposeChange(key, fixLabel(items, this.d.language?.() ?? 'en'), model, undefined, undefined, undefined, fixPrompt(items))
+  }
+
   async proposeChange(
     key: string,
     request: string,
     model: string,
     revises?: string,
     ref?: LineRef,
-    threadId?: string
+    threadId?: string,
+    /** what the agent gets instead of `request`, which stays the short line the chat shows */
+    prompt?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
@@ -876,7 +890,7 @@ export class PrService {
       pr,
       assessment: this.assessment(key),
       history,
-      request: root ? inThread(request, root) : withRef(request, ref, base),
+      request: prompt ?? (root ? inThread(request, root) : withRef(request, ref, base)),
       model,
       cwd,
       ...(base ? { revises: { id: base.id, request: base.request, summary: base.summary } } : {}),

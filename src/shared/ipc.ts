@@ -53,6 +53,7 @@ import type {
   MetricsScope,
   PrJourney,
   RepoMetrics,
+  ReviewNote,
   SelfCheckReport
 } from './types'
 
@@ -137,6 +138,8 @@ export interface PrDetail {
   mergeChecks: MergeChecks
   bugbotNotes: BugbotNote[]
   openDiscussions: number
+  /** open root comments by people other than the author, newest last */
+  reviewNotes: ReviewNote[]
   assessment: Assessment | null
   /** the PR's Jira issue, when Atlassian is connected (fixtures in demo) */
   jira: JiraIssue | null
@@ -299,6 +302,8 @@ export interface VibeApi {
     ref?: LineRef,
     threadId?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }>
+  /** "Fix" on Bugbot notes or review comments (by comment id): one change for all of them */
+  fixComments(key: string, commentIds: number[], model: string): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }>
   /** the agent summarises the PR description; cached by description, so a repeat call is free */
   summarizeDescription(key: string, opts?: { force?: boolean }): Promise<DescriptionSummary>
   /** PRs opened in the app lately, newest first, from the configured repos */
@@ -431,6 +436,7 @@ export const API_METHODS = [
   'markAssessmentsSeen',
   'sendChat',
   'proposeChange',
+  'fixComments',
   'summarizeDescription',
   'recentPrs',
   'getChange',

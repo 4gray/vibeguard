@@ -244,6 +244,17 @@ export const ru = {
     noMigrations: 'Миграций нет'
   },
 
+  fix: {
+    one: 'Исправить',
+    fixing: 'Исправляю…',
+    allBlocking: (n: number) => `Исправить все блокирующие (${n})`,
+    all: (n: number) => `Исправить все (${n})`,
+    hint: (model: string) => `${model} вносит изменение в отдельную копию PR. Вы смотрите дифф до того, как что-то попадёт в клон.`,
+    comments: 'Открытые комментарии',
+    replies: (n: number) => `${n} ${plural(n, 'ответ', 'ответа', 'ответов')}`,
+    noAgent: 'Подключите Cursor, чтобы исправлять отсюда'
+  },
+
   detail: {
     notRelevant: 'Не относится',
     notRelevantMarked: 'Не относится ·',
@@ -1362,6 +1373,7 @@ export const ru = {
       'change-empty': 'Выберите хотя бы один файл',
       'change-not-found': 'Этой правки больше нет',
       'change-closed': 'Эта правка уже применена, отклонена или заменена',
+      'comment-not-found': 'Этого комментария больше нет или он закрыт: обновите PR',
       'apply-wrong-branch': 'Ваш checkout не на ветке PR',
       'apply-conflict': 'Правка не применяется чисто к вашему checkout: скопируйте патч и примените вручную',
       'description-empty': 'У этого PR нет описания',

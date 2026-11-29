@@ -237,6 +237,17 @@ export const en: Strings = {
     noMigrations: 'No migrations'
   },
 
+  fix: {
+    one: 'Fix',
+    fixing: 'Fixing…',
+    allBlocking: (n: number) => `Fix all ${n} blocking`,
+    all: (n: number) => `Fix all ${n}`,
+    hint: (model: string) => `${model} makes the change in a scratch copy of the PR. You review the diff before anything reaches your clone.`,
+    comments: 'Open comments',
+    replies: (n: number) => `${n} ${pl(n, 'reply', 'replies')}`,
+    noAgent: 'Connect Cursor to fix notes from here'
+  },
+
   detail: {
     notRelevant: 'Not relevant',
     notRelevantMarked: 'Not relevant ·',
@@ -1347,6 +1358,7 @@ export const en: Strings = {
       'change-empty': 'Pick at least one file',
       'change-not-found': 'This change is gone',
       'change-closed': 'This change was already applied, discarded or replaced',
+      'comment-not-found': 'That comment is gone or was resolved: refresh the PR',
       'apply-wrong-branch': 'Your checkout is not on the PR branch',
       'apply-conflict': 'The change does not apply cleanly to your checkout: copy the patch and apply it by hand',
       'description-empty': 'This PR has no description to summarise',

@@ -253,6 +253,26 @@ describe('changes proposed by the agent (demo)', () => {
     expect(plain.at(-2)?.threadId).toBeUndefined()
   })
 
+  it('fixes a Bugbot note and a reviewer comment through the change flow', async () => {
+    const { api } = controller()
+    const d = await api.getPr(key)
+    const note = d.bugbotNotes[0]!
+    const fix = await api.fixComments(key, [note.commentId], 'composer-2.5')
+    expect(fix.change).not.toBeNull()
+    // the chat shows the short label; the agent gets the comment in full
+    expect(fix.chat.at(-2)?.text).toMatch(/^Fix Bugbot note: /)
+    expect(fix.change!.request).toMatch(/^Fix Bugbot note: /)
+    await expect(api.fixComments(key, [987654], 'composer-2.5')).rejects.toThrow('comment-not-found')
+    // open comments by people: Bugbot notes and resolved ones are left out
+    expect(d.reviewNotes.map((n) => n.text)).toEqual([
+      'Why a Redis lock and not a keys table? We have ADR-017.',
+      'Will look tomorrow. One question for now: what about the outbox?',
+      'RefundFailed should extend DomainError'
+    ])
+    const both = await api.fixComments(key, [d.reviewNotes[0]!.commentId, d.reviewNotes[2]!.commentId], 'composer-2.5')
+    expect(both.chat.at(-2)?.text).toMatch(/^Fix 2 review comments: Why a Redis lock/)
+  })
+
   it('shows the recorded PR diff in demo mode', async () => {
     const { api } = controller()
     const d = await api.getPrDiff(key)

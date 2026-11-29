@@ -574,7 +574,9 @@ function Factor({ f }: { f: RiskFactor }) {
 function FactsColumn({ d }: { d: PrDetail }) {
   const p = d.pipeline
   const open = d.bugbotNotes.filter((n) => n.open)
+  const blockingNotes = open.filter((n) => n.severity && d.settings.bugbotBlocking.includes(n.severity))
   const bugbotGate = d.row.readiness.gates[2]?.detail
+  const fix = useFix(d)
   return (
     <div className="col">
       <div className="block pipe">
@@ -626,11 +628,37 @@ function FactsColumn({ d }: { d: PrDetail }) {
           <span className="k">{t.detail.openDiscussions}</span>
           <span>{d.openDiscussions}</span>
         </div>
+        {d.reviewNotes.length > 0 && (
+          <div className="fixnotes">
+            <div className="fixhead">
+              <span className="quiet">{t.fix.comments}</span>
+              {d.reviewNotes.length > 1 && <FixLink fix={fix} ids={d.reviewNotes.map((n) => n.commentId)} label={t.fix.all(d.reviewNotes.length)} />}
+            </div>
+            {d.reviewNotes.map((n) => (
+              <div className="note" key={n.commentId}>
+                <div className="where">
+                  <span>{n.author}</span>
+                  {n.path && <span className="mono quiet">{`${shortPath(n.path)}${n.line ? `:${n.line}` : ''}`}</span>}
+                </div>
+                <p>{n.text}</p>
+                <div className="fixrow">
+                  {n.replies > 0 && <span className="quiet">{t.fix.replies(n.replies)}</span>}
+                  <FixLink fix={fix} ids={[n.commentId]} label={t.fix.one} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       <div className="block">
         <h3>
           {t.detail.bugbot}
           {open.length > 0 && <small>{t.detail.notes(open.length)}</small>}
+          {blockingNotes.length > 1 && (
+            <small>
+              <FixLink fix={fix} ids={blockingNotes.map((n) => n.commentId)} label={t.fix.allBlocking(blockingNotes.length)} />
+            </small>
+          )}
         </h3>
         {bugbotGate?.gate === 'bugbot' && !bugbotGate.reviewed && <p className="placeholder">{t.detail.bugbotWaiting}</p>}
         {bugbotGate?.gate === 'bugbot' && bugbotGate.reviewed && !open.length && <p className="placeholder">{t.detail.bugbotClean}</p>}
@@ -643,11 +671,52 @@ function FactsColumn({ d }: { d: PrDetail }) {
                 <span className={blocking ? (n.severity === 'medium' ? 'warn' : 'bad') : 'quiet'}>{n.severity}</span>
               </div>
               <p>{n.title}</p>
+              <div className="fixrow">
+                <FixLink fix={fix} ids={[n.commentId]} label={t.fix.one} />
+              </div>
             </div>
           )
         })}
+        {fix.error && <p className="bad fixerr">{errorText(fix.error)}</p>}
       </div>
     </div>
+  )
+}
+
+type Fix = ReturnType<typeof useFix>
+
+/** "Fix" on Bugbot notes or review comments: one change in a scratch copy, then the review screen. */
+function useFix(d: PrDetail) {
+  const qc = useQueryClient()
+  const m = useMutation({
+    mutationFn: (ids: number[]) => {
+      clearChatStream(d.row.key)
+      return api.fixComments(d.row.key, ids, d.settings.chatModel)
+    },
+    onSettled: () => {
+      clearChatStream(d.row.key)
+      void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
+      void qc.invalidateQueries({ queryKey: ['usage'] })
+    },
+    onSuccess: (r) => {
+      if (r.change) go({ screen: 'change', key: d.row.key, id: r.change.id })
+    }
+  })
+  return { ...m, available: d.agentAvailable, model: d.settings.chatModel }
+}
+
+function FixLink({ fix, ids, label }: { fix: Fix; ids: number[]; label: string }) {
+  const mine = fix.isPending && fix.variables.length === ids.length && fix.variables.every((id, i) => id === ids[i])
+  return (
+    <button
+      type="button"
+      className="linkish fixlink"
+      disabled={!fix.available || fix.isPending}
+      title={fix.available ? t.fix.hint(fix.model) : t.fix.noAgent}
+      onClick={() => fix.mutate(ids)}
+    >
+      {mine ? t.fix.fixing : label}
+    </button>
   )
 }
 

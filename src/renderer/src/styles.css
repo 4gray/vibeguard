@@ -194,6 +194,12 @@ tr.sel .stackcell { --dot: var(--sheet); }
 .note .where { display: flex; justify-content: space-between; gap: 8px; }
 .note .where .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .note p { margin: 2px 0 0; color: var(--ink-2); }
+.fixnotes { margin-top: 4px; }
+.fixhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fixrow { display: flex; justify-content: flex-end; gap: 12px; margin-top: 2px; font-size: 12px; color: var(--ink-3); }
+.fixlink { font-size: 12px; color: var(--ink-3); }
+.fixlink:disabled { opacity: 0.5; cursor: default; }
+.fixerr { margin: 6px 0 0; font-size: 12px; }
 table.rules { width: 100%; border-collapse: collapse; }
 .rules td { padding: 9px 8px 9px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
 .rules td.v { width: 56px; font-weight: 600; font-size: 12px; }

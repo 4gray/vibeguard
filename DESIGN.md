@@ -7,7 +7,7 @@ colors:
   sheet: '#fbfaf7'
   ink: '#16171a'
   ink-soft: '#4a4d55'
-  ink-faint: '#7b7e86'
+  ink-faint: '#676a72'
   rule: '#d9d6ce'
   rule-strong: '#bfbcb3'
   selection-cobalt: '#2846a8'
@@ -103,6 +103,8 @@ Density is high and calm: 13px body, tabular figures, no cards, no chips, no sta
 
 Two warm neutrals and ink; colour is a signal, never decoration.
 
+The values below are the **Paper** theme, light side. Every theme in `src/shared/themes.ts` (Paper, Slate, Colour-blind friendly, High contrast, each light and dark) fills the same roles, and `styles.css` only reads tokens. A new theme keeps the rules below and passes the contrast floors in `themes.test.ts`: body text 12:1, faint text 4.5:1, code on diff rows 10:1.
+
 ### Primary
 - **Selection Cobalt** (#2846a8): the current selection and the single primary action per view (Save, Send). Its wash (#e3e8f6) marks the user's own chat messages.
 
@@ -115,7 +117,7 @@ Two warm neutrals and ink; colour is a signal, never decoration.
 - **Paper** (#f4f3ef): content surface.
 - **Rail Stone** (#eae8e2): title bar, side rail, settings aside.
 - **Sheet** (#fbfaf7): raised reading surfaces — verdict band, inputs, selected row, YAML preview.
-- **Ink / Soft / Faint** (#16171a / #4a4d55 / #7b7e86): text hierarchy; faint is for everything that is fine.
+- **Ink / Soft / Faint** (#16171a / #4a4d55 / #676a72): text hierarchy; faint is for everything that is fine.
 - **Rule / Rule Strong** (#d9d6ce / #bfbcb3): row lines; strong under table headers and on outline controls.
 
 ### Named Rules

@@ -53,7 +53,9 @@ export const en: Strings = {
     theme: 'Theme',
     themeHelp: 'Every theme has a light and a dark side. Light on the left, dark on the right.',
     themes: {
-      paper: { name: 'Paper', note: 'Warm paper by day, graphite at night. The default.' },
+      midnight: { name: 'Midnight', note: 'Deep blue-black at night, cool grey by day. The default.' },
+      cream: { name: 'Cream and graphite', note: 'Cream by day, soft graphite at night, clay for selection.' },
+      paper: { name: 'Paper', note: 'Warm paper by day, graphite at night. The original timetable.' },
       slate: { name: 'Slate', note: 'Cool greys with indigo instead of cobalt.' },
       daltonized: { name: 'Colour-blind friendly', note: 'Blue and orange instead of green and red, diffs included.' },
       contrast: { name: 'High contrast', note: 'Pure white and black, firm rules, saturated diffs.' }

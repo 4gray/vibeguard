@@ -1,0 +1,16 @@
+---
+description: VibeGuard design system. Apply to any change to the renderer UI, styles, themes or UI strings.
+globs: src/renderer/**/*.tsx,src/renderer/**/*.ts,src/renderer/**/*.css,src/shared/themes.ts
+alwaysApply: false
+---
+
+# Design system (binding)
+
+Read `docs/DESIGN_SYSTEM.md` before changing the UI, and follow it. When the change needs to break a rule, update that file in the same PR and say why.
+
+- Colours only via palette tokens (`var(--paper)`, `var(--ink-3)`, `var(--fail)`, `var(--sel)`, …). Raw hex/rgb/hsl only in `src/shared/themes.ts`; a new token gets a value in every theme, light and dark, and passes `src/shared/themes.test.ts`.
+- Quiet when fine: passing states are ink or faint. `--fail` / `--warn` only for what needs action; `--sel` only for the selection and the single primary button in a view.
+- Fonts: Geist; Geist Mono (`var(--mono)`, `.mono`) only for machine strings. Weights 400/500/600. Body 13px with tabular figures.
+- Never: cards, chips, badges, pills, tags, status dots, emoji, coloured icons, icons instead of words, extra shadows, gradients. Use `table.tt` rows, `--rule` lines, words, `GateTicks`, `Priority`, `.seg`, `Switch`, `.btn` / `.btn.primary` / `.btn.ghost` / `.linkish`, and quiet "Next" rows (`.next .it`).
+- Strings: every visible word in both `src/renderer/src/i18n/en.ts` and `ru.ts`, read as `t.…`. Sentence case, no exclamation marks, `…`, product names untranslated.
+- Verify in light and dark, English and Russian. Run `pnpm design:check` (also in pre-commit and CI).

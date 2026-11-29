@@ -406,6 +406,7 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
                 <input
                   id="jclabels"
                   value={labelsText}
+                  // design-allow: an example Jira label, the same in every language
                   placeholder="from-review"
                   onChange={(e) => {
                     setLabelsText(e.target.value)

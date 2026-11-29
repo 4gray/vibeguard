@@ -10,6 +10,8 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "lint": "eslint .",
+    "design:check": "node scripts/design-check.mjs",
+    "prepare": "git config core.hooksPath .githooks || true",
     "test": "vitest run",
     "rebuild:native": "electron-builder install-app-deps",
     "dist:mac": "electron-vite build && electron-builder --mac --publish never",

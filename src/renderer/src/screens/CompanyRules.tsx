@@ -84,7 +84,7 @@ function CompanyForm({ overview }: { overview: CompanyRulesOverview }) {
                 <div className="field">
                   <label htmlFor={`sp${r.id}`}>{t.company.space}</label>
                   <div className="input mono">
-                    <input id={`sp${r.id}`} value={r.space} onChange={(e) => set(r.id, { space: e.target.value.toUpperCase() })} spellCheck={false} placeholder="ENG" />
+                    <input id={`sp${r.id}`} value={r.space} onChange={(e) => set(r.id, { space: e.target.value.toUpperCase() })} spellCheck={false} /* design-allow: a Confluence space key, not a word */ placeholder="ENG" />
                   </div>
                 </div>
                 <div className="field">

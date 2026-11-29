@@ -1,6 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ChangeFile, ChatMessage, DiffHunk, DiffLine, LineRef } from '@shared/types'
 import { changedSpan } from '@shared/domain/diff'
+import { foldReason } from '@shared/domain/generated'
 import { t } from '../i18n'
 import { Markdown } from './Markdown'
 
@@ -212,11 +213,55 @@ function NoteBox({ n, onOpen }: { n: LineNote; onOpen?: (n: LineNote) => void })
   )
 }
 
+interface DiffFileProps {
+  file: ChangeFile
+  /** the change this diff shows; absent for the PR's own diff */
+  changeId?: string
+  header: ReactNode
+  /** changes whenever `header` would draw differently (it is not compared itself) */
+  headerKey?: string
+  className?: string
+  anchor: string
+  notes: LineNote[]
+  sel: Selection | null
+  setSel: (s: Selection | null) => void
+  canChange: boolean
+  busy: boolean
+  onAsk: (ref: LineRef, text: string, kind: 'ask' | 'change') => void
+  onOpenNote?: (n: LineNote) => void
+}
+
+const sameList = <T,>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i])
+
+/**
+ * Redraw a file only when something it shows changed. A streamed answer updates the
+ * pending note many times a second; without this every file of a big PR redraws with it.
+ * Callbacks are compared out: callers pass setters and handlers that do the same thing on every render.
+ */
+function sameFile(a: DiffFileProps, b: DiffFileProps): boolean {
+  const selA = a.sel?.path === a.file.path ? a.sel : null
+  const selB = b.sel?.path === b.file.path ? b.sel : null
+  return (
+    a.file === b.file &&
+    a.changeId === b.changeId &&
+    a.headerKey === b.headerKey &&
+    a.className === b.className &&
+    a.anchor === b.anchor &&
+    selA === selB &&
+    a.canChange === b.canChange &&
+    a.busy === b.busy &&
+    sameList(a.notes, b.notes)
+  )
+}
+
 /**
  * Unified diff of one file with line numbers and word highlights. Lines can be picked
  * (click or drag on the gutter, shift-click to extend) to ask the agent about them.
+ * Lockfiles, bundles and very large diffs start folded and draw on request.
  */
-export function DiffFileView({
+export const DiffFileView = memo(DiffFileViewInner, sameFile)
+
+function DiffFileViewInner({
   file: f,
   changeId,
   header,
@@ -229,23 +274,11 @@ export function DiffFileView({
   busy,
   onAsk,
   onOpenNote
-}: {
-  file: ChangeFile
-  /** the change this diff shows; absent for the PR's own diff */
-  changeId?: string
-  header: ReactNode
-  className?: string
-  anchor: string
-  notes: LineNote[]
-  sel: Selection | null
-  setSel: (s: Selection | null) => void
-  canChange: boolean
-  busy: boolean
-  onAsk: (ref: LineRef, text: string, kind: 'ask' | 'change') => void
-  onOpenNote?: (n: LineNote) => void
-}) {
-  const [collapsed, setCollapsed] = useState(false)
-  const rows = useMemo(() => rowsOf(f), [f])
+}: DiffFileProps) {
+  const reason = useMemo(() => foldReason(f), [f])
+  // folded by default, but a note on the file opens it so the answer is seen
+  const [collapsed, setCollapsed] = useState(() => reason !== null && notes.length === 0)
+  const rows = useMemo(() => (collapsed ? [] : rowsOf(f)), [f, collapsed])
   const dragging = useRef(false)
   const mine = sel && sel.path === f.path ? sel : null
   const lo = mine ? Math.min(mine.a, mine.b) : -1
@@ -278,10 +311,21 @@ export function DiffFileView({
     <section className={`df${className ? ` ${className}` : ''}`} id={anchor}>
       <header>
         {header}
-        <button type="button" className="btn ghost small fold" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
-          {collapsed ? t.change.expand : t.change.collapse}
-        </button>
+        {/* a folded big or generated file says why below and offers "Show diff" there */}
+        {!(collapsed && reason) && (
+          <button type="button" className="btn ghost small fold" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed}>
+            {collapsed ? t.change.expand : t.change.collapse}
+          </button>
+        )}
       </header>
+      {collapsed && reason && (
+        <p className="placeholder pad folded">
+          {reason === 'generated' ? t.change.foldedGenerated : t.change.foldedLarge(f.additions + f.deletions)}{' '}
+          <button type="button" className="linkish" onClick={() => setCollapsed(false)}>
+            {t.change.showDiff}
+          </button>
+        </p>
+      )}
       {!collapsed &&
         (f.binary ? (
           <p className="placeholder pad">{t.change.binary}</p>
@@ -400,4 +444,13 @@ export function countByPath(notes: readonly LineNote[]): Map<string, number> {
   const m = new Map<string, number>()
   for (const n of notes) m.set(n.ref.path, (m.get(n.ref.path) ?? 0) + 1)
   return m
+}
+
+const NO_NOTES: LineNote[] = []
+
+/** Notes grouped by file; files without notes share one empty list, so their diffs do not redraw. */
+export function notesByPath(notes: readonly LineNote[]): (path: string) => LineNote[] {
+  const m = new Map<string, LineNote[]>()
+  for (const n of notes) m.set(n.ref.path, [...(m.get(n.ref.path) ?? []), n])
+  return (path) => m.get(path) ?? NO_NOTES
 }

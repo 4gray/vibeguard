@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ChangeProposal, LineRef } from '@shared/types'
 import type { LineNote } from '../components/DiffView'
@@ -30,10 +30,13 @@ export function useLineAsk(prKey: string, chatModel: string, c?: ChangeProposal)
       if (r.change && c) go({ screen: 'change', key: prKey, id: r.change.id })
     }
   })
+  const { mutate } = m
+  // stable, so diff files that only receive it do not redraw while an answer streams
+  const run = useCallback((ref: LineRef, text: string, kind: 'ask' | 'change') => mutate({ ref, text, kind }), [mutate])
   return {
     pending: pending ? { ...pending, streamed } : null,
     busy: m.isPending,
     error: m.error,
-    run: (ref: LineRef, text: string, kind: 'ask' | 'change') => m.mutate({ ref, text, kind })
+    run
   }
 }

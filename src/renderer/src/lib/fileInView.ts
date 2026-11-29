@@ -57,12 +57,31 @@ export function useFileInView(paths: readonly string[], anchorOf: (path: string)
     if (!el) return
     held.current = path
     setCurrent(path)
-    el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    const root = document.querySelector<HTMLElement>(container)
+    const near = root ? Math.abs(el.getBoundingClientRect().top - root.getBoundingClientRect().top) < root.clientHeight * 2 : false
+    if (near) {
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    } else {
+      // far jumps go straight there: files skipped on the way are drawn lazily (content-visibility)
+      // and only get their real height once seen, so settle again until the target stops moving
+      el.scrollIntoView({ block: 'start' })
+      let last = NaN
+      let tries = 0
+      const settle = () => {
+        const top = el.getBoundingClientRect().top
+        if (top !== last && tries++ < 6) {
+          last = top
+          el.scrollIntoView({ block: 'start' })
+          requestAnimationFrame(settle)
+        }
+      }
+      requestAnimationFrame(settle)
+    }
     // no scroll happens when the file is already in place, so no scrollend either
     window.setTimeout(() => {
       if (held.current === path) held.current = null
     }, 900)
-  }, [anchorOf])
+  }, [anchorOf, container])
 
   return { current: current !== null && paths.includes(current) ? current : null, jump }
 }

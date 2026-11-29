@@ -744,6 +744,18 @@ export class PrService {
 export function withRef(text: string, ref: LineRef | undefined, change?: ChangeProposal): string {
   if (!ref) return text
   const where = ref.from === ref.to ? `line ${ref.from}` : `lines ${ref.from}-${ref.to}`
+  if (ref.log) {
+    const status = ref.log.status === 'failed' ? 'it failed' : ref.log.status === 'running' ? 'it is still running' : `it ${ref.log.status}`
+    return [
+      `About the CI log of the Bitbucket pipeline step \`${ref.path}\` (build #${ref.log.build}, ${status}), ${where}.`,
+      'The excerpt starts with the command that printed them; the lines asked about are marked with ">".',
+      '```text',
+      ref.snippet.slice(0, 8000),
+      '```',
+      '',
+      text
+    ].join('\n')
+  }
   const of = ref.changeId
     ? `of the change you proposed${change ? ` for "${change.request.slice(0, 120)}"` : ''} (not applied yet; the PR files do not contain it)`
     : 'of the PR diff'

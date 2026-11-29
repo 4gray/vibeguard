@@ -123,18 +123,21 @@ function Code({ text, span }: { text: string; span?: [number, number] }) {
   )
 }
 
-function LineAsk({
+export function LineAsk({
   label,
   canChange,
   busy,
   onAsk,
-  onCancel
+  onCancel,
+  words = {}
 }: {
   label: string
   canChange: boolean
   busy: boolean
   onAsk: (text: string, kind: 'ask' | 'change') => void
   onCancel: () => void
+  /** the log screen words these for failures instead of code */
+  words?: { hint?: string; placeholder?: string; change?: string }
 }) {
   const [text, setText] = useState('')
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -146,14 +149,14 @@ function LineAsk({
     <div className="lineask">
       <div className="la-head">
         <span className="mono">{label}</span>
-        <span className="quiet">{t.lines.hint}</span>
+        <span className="quiet">{words.hint ?? t.lines.hint}</span>
       </div>
       <textarea
         ref={ref}
         rows={2}
         value={text}
-        placeholder={t.lines.placeholder}
-        aria-label={t.lines.placeholder}
+        placeholder={words.placeholder ?? t.lines.placeholder}
+        aria-label={words.placeholder ?? t.lines.placeholder}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') onCancel()
@@ -169,7 +172,7 @@ function LineAsk({
         </button>
         {canChange && (
           <button type="button" className="btn small" disabled={!text.trim() || busy} onClick={() => go('change')} title="⌘↵">
-            {t.lines.change}
+            {words.change ?? t.lines.change}
           </button>
         )}
         <button type="button" className="btn primary small" disabled={!text.trim() || busy} onClick={() => go('ask')} title="↵">
@@ -180,11 +183,17 @@ function LineAsk({
   )
 }
 
-function NoteBox({ n, onOpen }: { n: LineNote; onOpen?: (n: LineNote) => void }) {
+export function NoteBox({ n, onOpen, onRef }: { n: LineNote; onOpen?: (n: LineNote) => void; onRef?: (n: LineNote) => void }) {
   return (
     <div className={`note${n.pending ? ' pending' : ''}`}>
       <div className="q">
-        <span className="mono ref">{linesLabel(n.ref)}</span>
+        {onRef ? (
+          <button type="button" className="mono ref linkish" onClick={() => onRef(n)}>
+            {linesLabel(n.ref)}
+          </button>
+        ) : (
+          <span className="mono ref">{linesLabel(n.ref)}</span>
+        )}
         {n.kind === 'change' && <span className="kind">{t.lines.changeTag}</span>}
         <span className="qt">{n.question}</span>
       </div>

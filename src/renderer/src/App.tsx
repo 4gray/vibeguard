@@ -21,7 +21,15 @@ export function App() {
     case 'change':
       return <ChangeScreen key={route.id} prKey={route.key} id={route.id} />
     case 'log':
-      return <LogScreen key={`${route.key}|${route.pipelineId}`} prKey={route.key} pipelineId={route.pipelineId} stepId={route.stepId} />
+      return (
+        <LogScreen
+          key={`${route.key}|${route.pipelineId}`}
+          prKey={route.key}
+          pipelineId={route.pipelineId}
+          stepId={route.stepId}
+          {...(route.line ? { line: route.line } : {})}
+        />
+      )
     case 'settings':
       return <RepoSettingsScreen repoId={route.repoId} />
     case 'add-repo':

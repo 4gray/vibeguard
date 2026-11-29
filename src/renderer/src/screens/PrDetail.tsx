@@ -33,7 +33,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const files = diff.data?.files
   const paths = useMemo(() => files?.map((f) => f.path) ?? [], [files])
   const inView = useFileInView(paths, prFileAnchor, '.prbody.scrolling')
-  const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId) : []), [d])
+  const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId && !r.log) : []), [d])
   const tree = tab === 'files' && !!files?.length
 
   // ⌘↑ back to the summary from anywhere in the diff
@@ -329,7 +329,7 @@ function PrFiles({ d, model, q }: { d: PrDetail; model: string; q: DiffQuery }) 
   const [sel, setSel] = useState<Selection | null>(null)
   const ask = useLineAsk(d.row.key, model)
   const notes = useMemo(() => {
-    const list = notesFrom(d.chat, (r) => !r.changeId)
+    const list = notesFrom(d.chat, (r) => !r.changeId && !r.log)
     return ask.pending ? [...list, ask.pending] : list
   }, [d.chat, ask.pending])
   const files = q.data?.files ?? []
@@ -853,10 +853,14 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
                     type="button"
                     className="refchip mono"
                     title={m.ref.snippet}
-                    disabled={!m.ref.changeId || !d.changes[m.ref.changeId]}
-                    onClick={() => m.ref?.changeId && go({ screen: 'change', key: d.row.key, id: m.ref.changeId })}
+                    disabled={!m.ref.log && (!m.ref.changeId || !d.changes[m.ref.changeId])}
+                    onClick={() => {
+                      const r = m.ref
+                      if (r?.log) go({ screen: 'log', key: d.row.key, pipelineId: r.log.pipelineId, stepId: r.log.stepId, line: r.from })
+                      else if (r?.changeId) go({ screen: 'change', key: d.row.key, id: r.changeId })
+                    }}
                   >
-                    {m.ref.path.split('/').pop()} {linesLabel(m.ref)}
+                    {m.ref.log ? t.log.refChip(m.ref.path) : m.ref.path.split('/').pop()} {linesLabel(m.ref)}
                   </button>
                 )}
                 <p>{m.text}</p>

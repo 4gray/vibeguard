@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorStops, markSegs, parseAnsi, parseLog, searchLog } from './log'
+import { errorBlock, errorStops, logSnippet, markSegs, parseAnsi, parseLog, searchLog } from './log'
 
 const E = '\x1b['
 
@@ -79,5 +79,24 @@ describe('errorStops', () => {
   it('treats error lines a few lines apart as one failure', () => {
     const lines = parseLog(['FAIL a', '', '- Expected', 'Error: boom', 'ok', 'ok', 'ok', 'ok', 'Error: two'].join('\n'))
     expect(errorStops(lines)).toEqual([0, 8])
+  })
+})
+
+describe('logSnippet', () => {
+  const lines = parseLog(['+ pnpm install', 'ok', '+ pnpm test', 'a', 'b', 'c', 'd', 'e', 'FAIL x', 'Error: boom', 'after'].join('\n'))
+
+  it('starts with the command, keeps a little context and marks the picked lines', () => {
+    expect(logSnippet(lines, 8, 9, 2).split('\n')).toEqual([
+      '      3 | + pnpm test',
+      '        | …',
+      '      7 | d',
+      '      8 | e',
+      '>     9 | FAIL x',
+      '>    10 | Error: boom'
+    ])
+  })
+
+  it('picks the whole cluster of error lines', () => {
+    expect(errorBlock(lines, 8)).toEqual([8, 9])
   })
 })

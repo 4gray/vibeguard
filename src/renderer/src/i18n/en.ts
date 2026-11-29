@@ -570,7 +570,16 @@ export const en: Strings = {
     notRun: 'This step did not run: an earlier step failed or the build was stopped.',
     truncated: 'Long log: showing its last 6 MB. Bitbucket has the rest.',
     started: (at: string) => `started ${at}`,
-    parallel: 'parallel'
+    parallel: 'parallel',
+    askTitle: 'Ask about this log',
+    askHint: 'Pick the lines that matter: click a line number, shift-click or drag for more. Then ask why the step failed, or have the agent fix it. Answers also land in the PR chat.',
+    pickHint: 'or click a line number',
+    pickLine: 'Pick this line (shift-click or drag for more)',
+    askFirstError: 'Ask about the first error',
+    askWhat: 'Ask why, or have it fixed',
+    askPlaceholder: 'Why did this fail? What should change?',
+    fix: 'Fix this',
+    refChip: (step: string) => `${step} log`
   },
 
   errors: {

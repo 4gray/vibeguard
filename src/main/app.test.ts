@@ -178,6 +178,27 @@ describe('changes proposed by the agent (demo)', () => {
     expect(rev.change?.request).toBe('Use a relative alias')
   })
 
+  it('asks about picked log lines and turns "fix this" into a change', async () => {
+    const { api } = controller()
+    const d = await api.getPr(key)
+    const p = d.pipeline!
+    const failed = p.steps.find((s) => s.status === 'failed')!
+    const ref = {
+      path: failed.name,
+      side: 'new' as const,
+      from: 31,
+      to: 32,
+      snippet: '  24 | + pnpm vitest run\n> 31 | × retries with same key',
+      log: { pipelineId: p.id, stepId: failed.id, build: p.buildNumber, status: failed.status }
+    }
+    const chat = await api.sendChat(key, 'Why did this fail?', 'composer-2.5', ref)
+    expect(chat.at(-2)).toMatchObject({ role: 'user', ref })
+    expect(chat.at(-1)?.text).toContain('lines 31-32 of the `test:integration` log from build #1873')
+    const fix = await api.proposeChange(key, 'Fix this', 'composer-2.5', undefined, ref)
+    expect(fix.chat.at(-2)).toMatchObject({ text: 'Fix this', ref })
+    expect(fix.change).not.toBeNull()
+  })
+
   it('shows the recorded PR diff in demo mode', async () => {
     const { api } = controller()
     const d = await api.getPrDiff(key)

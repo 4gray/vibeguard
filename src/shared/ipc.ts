@@ -129,6 +129,13 @@ export interface StackRailItem {
   state: 'done' | 'current' | 'open'
 }
 
+export interface LocalWorktree {
+  path: string
+  branch: string | null
+  head: string | null
+  changed: number | null
+}
+
 export interface PrDetail {
   row: PrRow
   pr: PullRequest
@@ -346,6 +353,8 @@ export interface VibeApi {
   getUsageHistory(days: number): Promise<Usage[]>
   /** creates/updates the PR worktree and opens it in the Cursor app */
   openInCursor(key: string): Promise<{ path: string }>
+  listWorktrees(repoId: string): Promise<LocalWorktree[]>
+  openWorktree(repoId: string, path: string, app: 'cursor' | 'finder'): Promise<void>
 
   // follow-ups (the Inbox)
   listFollowUps(): Promise<FollowUpList>
@@ -463,6 +472,8 @@ export const API_METHODS = [
   'testCursor',
   'setDemoWithCursor',
   'openInCursor',
+  'listWorktrees',
+  'openWorktree',
   'setLanguage',
   'setAppearance',
   'getUsageHistory',

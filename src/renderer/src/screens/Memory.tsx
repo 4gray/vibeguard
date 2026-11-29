@@ -5,11 +5,10 @@ import type { Memory, MemoryEvidence, MemoryKind, MemoryStatus } from '@shared/t
 import { MEMORY_KINDS } from '@shared/types'
 import { evidenceSummary } from '@shared/domain/memory'
 import { t } from '../i18n'
-import { api, errorText, useMemories, usePrList, useRepos } from '../lib/api'
+import { api, errorText, useMemories, useRepos } from '../lib/api'
 import { go } from '../lib/route'
 import { ago } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
-import { ListRail } from './PrList'
+import { Crumb, Shell } from '../components/Shell'
 import { FilterSelect } from './Inbox'
 
 const TABS: MemoryStatus[] = ['proposed', 'active', 'archived']
@@ -49,7 +48,6 @@ function runText(data: MemoryList): string {
 
 export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string }) {
   const q = useMemories()
-  const list = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
   const repos = useRepos().data ?? []
   const qc = useQueryClient()
   const data = q.data
@@ -66,12 +64,10 @@ export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string
   const exp = useMutation({ mutationFn: () => api.exportMemories() })
 
   return (
-    <div className="screen">
-      <TitleBar
-        center={<Crumb parts={[{ label: t.memory.title, bold: true }]} />}
-        {...(first ? { models: { review: first.reviewModel, chat: first.chatModel } } : {})}
-      />
-      <ListRail filter={null} data={list.data} here="memory" />
+    <Shell
+      crumb={<Crumb parts={[{ label: t.memory.title, bold: true }]} />}
+      {...(first ? { models: { review: first.reviewModel, chat: first.chatModel } } : {})}
+    >
       <main className="main">
         <div className="head">
           <h1>{t.memory.title}</h1>
@@ -121,7 +117,7 @@ export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string
           {selected && data ? <Detail key={selected.id} m={selected} data={data} /> : <aside className="fdet quiet-pane">{data && items.length ? t.memory.pick : ''}</aside>}
         </div>
       </main>
-    </div>
+    </Shell>
   )
 }
 

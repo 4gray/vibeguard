@@ -5,10 +5,9 @@ import { t } from '../i18n'
 import { errorText, usePrList, useRefreshMetrics, useRepoMetrics, useRepos } from '../lib/api'
 import { go } from '../lib/route'
 import { clock, dur, pct, span } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
+import { Crumb, Shell } from '../components/Shell'
 import { Chart, HBar, STAGE_FILL, VBar, niceMax } from '../components/charts'
 import { Icon } from '../components/ui'
-import { ListRail } from './PrList'
 import { RepoTabs } from '../components/RepoTabs'
 
 const DAY = 86_400_000
@@ -25,12 +24,10 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
   const name = repo?.slug ?? repoId
 
   return (
-    <div className="screen">
-      <TitleBar
-        center={<Crumb parts={[{ label: name, onClick: () => go({ screen: 'list', filter: { kind: 'repo', repoId } }) }, { label: t.repoTabs.metrics, bold: true }]} />}
-        {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
-      />
-      <ListRail filter={{ kind: 'repo', repoId }} data={list.data} />
+    <Shell
+      crumb={<Crumb parts={[{ label: name, onClick: () => go({ screen: 'list', filter: { kind: 'repo', repoId } }) }, { label: t.repoTabs.metrics, bold: true }]} />}
+      {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
+    >
       <main className="main">
         <div className="scrollpane metrics">
           <div className="rhead">
@@ -69,7 +66,7 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
           )}
         </div>
       </main>
-    </div>
+    </Shell>
   )
 }
 

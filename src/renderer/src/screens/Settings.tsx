@@ -5,90 +5,12 @@ import { SEVERITIES } from '@shared/types'
 import { toHarnessYaml } from '@shared/domain/harness'
 import { projectFromPattern } from '@shared/domain/jiraDraft'
 import { t } from '../i18n'
-import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview, useRuleSuggestions, useLastSelfCheck } from '../lib/api'
+import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview } from '../lib/api'
 import { go } from '../lib/route'
 import { homeShort, usd } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
-import { RailItem, SelectField, Switch } from '../components/ui'
-
-// ---------- shared rail ----------
-
-export function SettingsRail({ current }: { current: string }) {
-  const repos = useRepos().data ?? []
-  const acc = useAccount().data
-  const checkFails = useLastSelfCheck().data?.results.filter((r) => r.status === 'fail').length ?? 0
-  const configured = acc
-    ? Number(acc.connections.bitbucket.configured) + Number(acc.connections.cursor.configured) + Number(acc.connections.atlassian.configured)
-    : 0
-  return (
-    <nav className="rail">
-      <div className="scroll">
-        <h6>{t.rail.repos}</h6>
-        {!repos.length && <p className="quiet" style={{ margin: '0 10px' }}>{t.settings.noRepos}</p>}
-        {repos.map((r) => (
-          <RepoRailItems key={r.id} id={r.id} slug={r.slug} current={current} />
-        ))}
-        <RailItem className="add" on={current === 'add-repo'} onClick={() => go({ screen: 'add-repo' })}>
-          {t.rail.addRepo}
-        </RailItem>
-        <h6>{t.rail.account}</h6>
-        <RailItem on={current === 'account'} onClick={() => go({ screen: 'account' })} count={configured ? `${configured}/3` : undefined} title={t.settings.connectionsCount(configured)}>
-          {t.rail.connections}
-        </RailItem>
-        <RailItem on={current === 'models'} onClick={() => go({ screen: 'models' })}>
-          {t.rail.modelsBudget}
-        </RailItem>
-        <RailItem on={current === 'company-rules'} onClick={() => go({ screen: 'company-rules' })}>
-          {t.rail.companyRules}
-        </RailItem>
-        <RailItem on={current === 'appearance'} onClick={() => go({ screen: 'appearance' })}>
-          {t.rail.appearance}
-        </RailItem>
-        <RailItem on={current === 'notifications'} onClick={() => go({ screen: 'notifications' })}>
-          {t.watch.rail}
-        </RailItem>
-        <RailItem on={current === 'self-check'} onClick={() => go({ screen: 'self-check' })} count={checkFails || undefined} countFail={checkFails > 0}>
-          {t.selfCheck.rail}
-        </RailItem>
-      </div>
-      {acc && (
-        <div className="meter">
-          {acc.demoMode ? (
-            <>
-              {t.settings.meterDemo} <b>{t.settings.meterDemoData}</b>
-              <br />
-            </>
-          ) : null}
-          {t.settings.meterBitbucket} <b>{acc.connections.bitbucket.configured ? t.settings.connected : t.settings.notConnected}</b>
-          <br />
-          {t.settings.meterCursor} <b>{acc.connections.cursor.configured ? t.settings.keySet : t.settings.keyNotSet}</b>
-          <br />
-          {t.settings.meterAtlassian} <b>{acc.demoMode || acc.connections.atlassian.configured ? t.settings.connected : t.settings.notConnected}</b>
-          <br />
-          {t.settings.meterAgent} <b>{t.agentVia[acc.agent]}</b>
-        </div>
-      )}
-    </nav>
-  )
-}
-
-/** A repo, and under the one in view its rule suggestions with the open count. */
-function RepoRailItems({ id, slug, current }: { id: string; slug: string; current: string }) {
-  const here = current === id || current === `rules:${id}`
-  const q = useRuleSuggestions(here ? id : undefined)
-  return (
-    <>
-      <RailItem on={current === id} onClick={() => go({ screen: 'settings', repoId: id })}>
-        {slug}
-      </RailItem>
-      {here && (
-        <RailItem className="sub" on={current === `rules:${id}`} onClick={() => go({ screen: 'rules', repoId: id })} count={q.data?.open ? String(q.data.open) : undefined}>
-          {t.rules.title}
-        </RailItem>
-      )}
-    </>
-  )
-}
+import { Crumb, Shell } from '../components/Shell'
+import { RepoTabs } from '../components/RepoTabs'
+import { SelectField, Switch } from '../components/ui'
 
 // ---------- repo settings ----------
 
@@ -99,21 +21,22 @@ export function RepoSettingsScreen({ repoId }: { repoId: string }) {
     if (repos.data && !repos.data.length) go({ screen: 'add-repo' })
   }, [repos.data])
   return (
-    <div className="screen">
-      <TitleBar
-        center={
-          <Crumb
-            parts={[
-              { label: t.settingsTitle, onClick: () => go({ screen: 'account' }) },
-              { label: repo?.slug ?? '', bold: true }
-            ]}
-          />
-        }
-        {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
-      />
-      <SettingsRail current={repo?.id ?? ''} />
-      <main className="main">{repo && <RepoForm key={repo.id} initial={repo} />}</main>
-    </div>
+    <Shell
+      crumb={
+        <Crumb
+          parts={[
+            { label: t.settingsTitle, onClick: () => go({ screen: 'account' }) },
+            { label: repo?.slug ?? '', bold: true }
+          ]}
+        />
+      }
+      {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
+    >
+      <main className="main">{repo && <>
+        <div className="rhead"><RepoTabs repoId={repo.id} on="settings" /></div>
+        <RepoForm key={repo.id} initial={repo} />
+      </>}</main>
+    </Shell>
   )
 }
 
@@ -145,12 +68,17 @@ function validRegex(p: string): boolean {
 function RepoForm({ initial }: { initial: RepoSettings }) {
   const qc = useQueryClient()
   const [s, setS] = useState(initial)
+  const [modelDraft, setModelDraft] = useState<Partial<Pick<RepoSettings, 'reviewModel' | 'chatModel'>>>({})
+  const reviewModel = modelDraft.reviewModel ?? initial.reviewModel
+  const chatModel = modelDraft.chatModel ?? initial.chatModel
   const [pathsText, setPathsText] = useState(pathsToText(initial.criticalPaths))
   const [status, setStatus] = useState('')
   const models = useModels().data ?? []
   const rules = useRulesOverview(initial.id).data
   const usage = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' }).data?.usage
-  const draft: RepoSettings = useMemo(() => ({ ...s, criticalPaths: textToPaths(pathsText) }), [s, pathsText])
+  const draft: RepoSettings = useMemo(() => ({
+    ...s, reviewModel, chatModel, criticalPaths: textToPaths(pathsText)
+  }), [s, reviewModel, chatModel, pathsText])
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const regexOk = validRegex(s.jiraKeyPattern)
   const set = <K extends keyof RepoSettings>(k: K, v: RepoSettings[K]) => {
@@ -175,7 +103,9 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
 
   const save = useMutation({
     mutationFn: () => api.saveRepo(draft),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      qc.setQueryData<RepoSettings[]>(keys.repos, (prev) => prev?.map((repo) => repo.id === saved.id ? saved : repo))
+      setModelDraft({})
       setStatus(t.settings.saved)
       void qc.invalidateQueries()
     },
@@ -187,7 +117,7 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
     onError: (e) => setStatus(errorText(e))
   })
 
-  const modelOptions = [...new Set([...models, s.reviewModel, s.chatModel])].map((m) => ({ value: m, label: m }))
+  const modelOptions = [...new Set([...models, reviewModel, chatModel])].map((m) => ({ value: m, label: m }))
   const setLayer = (level: RuleLayer['level'], enabled: boolean) =>
     set(
       'ruleLayers',
@@ -246,16 +176,16 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
           <div className="grid2">
             <div className="field">
               <span className="label">{t.settings.reviewModel}</span>
-              <SelectField label={t.settings.reviewModel} value={s.reviewModel} options={modelOptions} onChange={(v) => set('reviewModel', v)} />
+              <SelectField label={t.settings.reviewModel} value={reviewModel} options={modelOptions} onChange={(v) => { setModelDraft({ ...modelDraft, reviewModel: v }); setStatus('') }} />
               <div className="help">
-                {models.length && !models.includes(s.reviewModel) ? <span className="warn">{t.settings.notInCatalog}</span> : t.settings.reviewModelHelp}
+                {models.length && !models.includes(reviewModel) ? <span className="warn">{t.settings.notInCatalog}</span> : t.settings.reviewModelHelp}
               </div>
             </div>
             <div className="field">
               <span className="label">{t.settings.chatModel}</span>
-              <SelectField label={t.settings.chatModel} value={s.chatModel} options={modelOptions} onChange={(v) => set('chatModel', v)} />
+              <SelectField label={t.settings.chatModel} value={chatModel} options={modelOptions} onChange={(v) => { setModelDraft({ ...modelDraft, chatModel: v }); setStatus('') }} />
               <div className="help">
-                {models.length && !models.includes(s.chatModel) ? <span className="warn">{t.settings.notInCatalog}</span> : t.settings.chatModelHelp}
+                {models.length && !models.includes(chatModel) ? <span className="warn">{t.settings.notInCatalog}</span> : t.settings.chatModelHelp}
               </div>
             </div>
             <div className="field">
@@ -535,9 +465,7 @@ export function AddRepoScreen() {
     }
   })
   return (
-    <div className="screen">
-      <TitleBar center={<Crumb parts={[{ label: t.settingsTitle }, { label: t.settings.addTitle, bold: true }]} />} />
-      <SettingsRail current="add-repo" />
+    <Shell crumb={<Crumb parts={[{ label: t.settingsTitle }, { label: t.settings.addTitle, bold: true }]} />}>
       <main className="main">
         <div className="form">
           <h1>{t.settings.addTitle}</h1>
@@ -575,6 +503,6 @@ export function AddRepoScreen() {
           </div>
         </div>
       </main>
-    </div>
+    </Shell>
   )
 }

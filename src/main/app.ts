@@ -61,6 +61,7 @@ export interface Platform {
   openExternal(url: string): Promise<void>
   /** opens a folder in the Cursor app */
   openInCursor(path: string): Promise<void>
+  revealPath?(path: string): void
   /** native theme and window background follow the chosen appearance */
   applyAppearance?(appearance: Appearance): void
   /** app, electron, os and arch for the self-check report */
@@ -718,6 +719,13 @@ export class AppController {
         const path = await this.service.prepareWorkspace(key)
         await this.d.platform.openInCursor(path)
         return { path }
+      },
+      listWorktrees: async (repoId) => this.worktrees.list(this.repoById(repoId).localPath),
+      openWorktree: async (repoId, path, app) => {
+        const paths = await this.worktrees.paths(this.repoById(repoId).localPath)
+        if (!paths.includes(path)) throw new AgentError('no-local-clone')
+        if (app === 'cursor') await this.d.platform.openInCursor(path)
+        if (app === 'finder') this.d.platform.revealPath?.(path)
       },
       saveAtlassian: async ({ site, email, token }) => {
         const host = siteUrl(site).replace(/^https:\/\//, '')

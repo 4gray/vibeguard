@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PullRequest } from '@shared/types'
+import type { LocalWorktree } from '@shared/ipc'
 import { AgentError } from './providers/agent/errors'
 
 const run = promisify(execFile)
@@ -72,6 +73,34 @@ export class WorktreeManager {
       realpath(dir)
     ])
     return !!top && (await realpath(top).catch(() => top)) === real
+  }
+
+  private async entries(localPath: string): Promise<Omit<LocalWorktree, 'changed'>[]> {
+    if (!localPath || !(await exists(localPath))) return []
+    if (!(await this.isGitRepo(localPath))) return [{ path: localPath, branch: null, head: null }]
+    const list = await this.git(localPath, ['worktree', 'list', '--porcelain', '-z']).catch(() => '')
+    const entries = list.split('\0\0').flatMap((entry) => {
+      const fields = entry.split('\0')
+      const path = fields[0]?.startsWith('worktree ') ? fields[0].slice(9) : null
+      if (!path || fields.includes('bare')) return []
+      return [{
+        path,
+        branch: fields.find((field) => field.startsWith('branch refs/heads/'))?.slice(18) ?? null,
+        head: fields.find((field) => field.startsWith('HEAD '))?.slice(5) ?? null
+      }]
+    })
+    return (await Promise.all(entries.map(async (entry) => (await exists(entry.path)) ? entry : null))).filter((entry) => entry !== null)
+  }
+
+  async paths(localPath: string): Promise<string[]> {
+    return (await this.entries(localPath)).map(({ path }) => path)
+  }
+
+  async list(localPath: string): Promise<LocalWorktree[]> {
+    return Promise.all((await this.entries(localPath)).map(async (entry) => {
+      const status = entry.head ? await this.git(entry.path, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all']).catch(() => null) : null
+      return { ...entry, changed: status?.split('\0').filter(Boolean).length ?? null }
+    }))
   }
 
   /** Creates or moves the PR worktree to the PR head. */

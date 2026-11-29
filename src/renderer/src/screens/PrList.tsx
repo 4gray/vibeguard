@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import type { PrFilter, PrListResult, PrRow, PrSort } from '@shared/ipc'
 import type { PrState, RepoSettings, Severity } from '@shared/types'
 import { t } from '../i18n'
-import { codeText, errorText, useAssess, usePrList, useRecent, useRepos } from '../lib/api'
+import { api, codeText, errorText, useAssess, usePrList, useRepos } from '../lib/api'
 import { useLive } from '../lib/events'
-import { go, sameFilter } from '../lib/route'
-import { clock, relative, thousands, usd } from '../lib/format'
-import { TitleBar } from '../components/TitleBar'
-import { GateTicks, Icon, RailItem, readinessText } from '../components/ui'
-import { RecentSection } from '../components/RecentSection'
-import { InboxItem, MemoryItem } from '../components/InboxItem'
+import { go } from '../lib/route'
+import { relative } from '../lib/format'
+import { Crumb, Shell, Utility } from '../components/Shell'
+import { Popover } from '../components/Popover'
+import { usePreference } from '../lib/shellPreferences'
+import { GateTicks, Icon, readinessText } from '../components/ui'
 import { RepoTabs } from '../components/RepoTabs'
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
@@ -17,52 +18,21 @@ const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
 export function PrListScreen({ filter }: { filter: PrFilter }) {
   const [state, setState] = useState<PrState>('OPEN')
   const [sort, setSort] = useState<PrSort>('readiness')
-  const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
-  const search = useRef<HTMLInputElement>(null)
-  const list = usePrList({ state, filter, sort, query })
+  const [columns, setColumns] = usePreference<string[]>('prColumns', [])
+  const [expanded, setExpanded] = useState<string | null | undefined>()
+  const list = usePrList({ state, filter, sort })
   const repos = useRepos().data ?? []
   const assess = useAssess()
   const auto = useLive((s) => s.autoAssess)
   const data = list.data
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        search.current?.focus()
-        search.current?.select()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
-  const repoForModels = filter.kind === 'repo' ? repos.find((r) => r.id === filter.repoId) : repos[0]
   const title = listTitle(filter, data, repos)
   const rows = data?.groups.flatMap((g) => g.rows) ?? []
   const sel = selected ?? rows.find((r) => r.readiness.blockers > 0)?.key ?? null
 
   return (
-    <div className="screen">
-      <TitleBar
-        center={
-          <label className="cmd">
-            <Icon name="search" />
-            <input
-              ref={search}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-              placeholder={t.search}
-              aria-label={t.search}
-            />
-            <kbd>⌘K</kbd>
-          </label>
-        }
-        {...(repoForModels ? { models: { review: repoForModels.reviewModel, chat: repoForModels.chatModel } } : {})}
-      />
-      <ListRail filter={filter} data={data} />
+    <Shell crumb={<Crumb parts={[{ label: title, bold: true }]} />} list={data}>
       <main className="main">
         {filter.kind === 'repo' && (
           <div className="rhead">
@@ -74,7 +44,7 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
           {filter.kind !== 'repo' && <h1>{title}</h1>}
           <div className="seg" role="tablist" style={filter.kind === 'repo' ? { marginLeft: 0 } : undefined}>
             {STATES.map((s) => (
-              <button key={s} type="button" role="tab" aria-selected={state === s} className={state === s ? 'on' : ''} onClick={() => setState(s)}>
+              <button key={s} type="button" role="tab" aria-selected={state === s} className={state === s ? 'on' : ''} onClick={() => { setSelected(null); setExpanded(null); setState(s) }}>
                 {t.list.tabs[s]}
                 <em>{data?.counts[s] ?? ''}</em>
               </button>
@@ -85,9 +55,15 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
             {t.list.sort[sort]}
             <Icon name="chev" />
           </button>
+          <Popover label={t.shell.columns} className="utility" trigger={<Icon name="columns" />}>
+            {EXTRA.map((col) => <label key={col} className="pop-line">
+              <span>{t.list.cols[col]}</span><input type="checkbox" checked={columns.includes(col)}
+                onChange={(event) => setColumns(event.target.checked ? [...columns, col] : columns.filter((c) => c !== col))} />
+            </label>)}
+          </Popover>
           <button
             type="button"
-            className="btn"
+            className="btn primary"
             disabled={!data?.needsAssessment.length || assess.isPending || auto.running}
             onClick={() => data && assess.mutate({ keys: data.needsAssessment })}
           >
@@ -106,28 +82,30 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
           {data?.notice ? (
             <Notice notice={data.notice} />
           ) : (
-            <table className="tt">
+            <table className="tt pr-list">
               <thead>
                 <tr>
                   <th />
                   <th>{t.list.cols.pr}</th>
-                  <th>{t.list.cols.readiness}</th>
+                  <th>{t.list.cols.readiness}{' '}
+                    <span className="readiness-info" tabIndex={0} aria-label={t.list.legend + ' · ' + t.list.legendColour}><Icon name="info" /></span>
+                  </th>
                   <th>{t.list.cols.risk}</th>
-                  <th>{t.list.cols.pipeline}</th>
-                  <th>{t.list.cols.review}</th>
-                  <th>{t.list.cols.bugbot}</th>
+                  {EXTRA.filter((col) => columns.includes(col)).map((col) => <th key={col}>{t.list.cols[col]}</th>)}
                   <th>{t.list.cols.jira}</th>
                   <th className="r">{t.list.cols.updated}</th>
+                  <th className="row-actions-width" aria-label={t.shell.actions} />
                 </tr>
               </thead>
               <tbody>
                 {data?.groups.map((g) => (
-                  <Group key={g.stack?.id ?? 'singles'} group={g} selected={sel} onSelect={setSelected} />
+                  <Group key={g.stack?.id ?? 'singles'} group={g} selected={sel} onSelect={setSelected} columns={columns}
+                    expanded={expanded === undefined ? sel : expanded} onExpand={setExpanded} />
                 ))}
                 {data && !rows.length && (
                   <tr>
-                    <td colSpan={9} className="empty">
-                      {query ? t.list.emptyFiltered : t.list.empty}
+                    <td colSpan={7 + columns.length} className="empty">
+                      {t.list.empty}
                     </td>
                   </tr>
                 )}
@@ -135,12 +113,8 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
             </table>
           )}
         </div>
-        <div className="legend">
-          <span>{t.list.legend}</span>
-          <span>{t.list.legendColour}</span>
-        </div>
       </main>
-    </div>
+    </Shell>
   )
 }
 
@@ -170,114 +144,102 @@ function Notice({ notice }: { notice: NonNullable<PrListResult['notice']> }) {
   )
 }
 
-function Group({ group, selected, onSelect }: { group: PrListResult['groups'][number]; selected: string | null; onSelect: (k: string) => void }) {
+const EXTRA = ['pipeline', 'review', 'bugbot'] as const
+
+function Group({ group, selected, onSelect, columns, expanded, onExpand }: {
+  group: PrListResult['groups'][number]; selected: string | null; onSelect: (key: string) => void; columns: string[]
+  expanded: string | null; onExpand: (key: string | null) => void
+}) {
   const st = group.stack
+  const [closed, setClosed] = useState(false)
   return (
     <>
       <tr className="group">
-        <td colSpan={9}>
-          {group.kind === 'stack' && st ? (
-            <>
-              <b>{t.list.stack(st.title ?? group.rows[0]?.shortLabel ?? '')}</b> · {t.list.stackCount(group.rows.length)}
-              {st.planPath && (
-                <>
-                  {' '}
-                  · {t.list.plan} <span className="mono">{st.planPath}</span>
-                </>
-              )}
-            </>
-          ) : (
-            <b>{t.list.singles}</b>
-          )}
+        <td colSpan={7 + columns.length}>
+          <button type="button" className="group-toggle" aria-expanded={!closed} onClick={() => setClosed(!closed)}>
+            <Icon name={closed ? 'chevR' : 'chev'} />
+            {group.kind === 'stack' && st ? (
+              <span><b>{t.list.stack(st.title ?? group.rows[0]?.shortLabel ?? '')}</b> · {t.list.stackCount(group.rows.length)}
+                {st.planPath && <> · {t.list.plan} <span className="mono">{st.planPath}</span></>}
+              </span>
+            ) : <span><b>{t.list.singles}</b> · {group.rows.length}</span>}
+          </button>
         </td>
       </tr>
-      {group.rows.map((r) => (
-        <Row key={r.key} row={r} selected={selected === r.key} onSelect={() => onSelect(r.key)} />
+      {!closed && group.rows.map((r) => (
+        <Row key={r.key} row={r} selected={selected === r.key} onSelect={() => onSelect(r.key)}
+          columns={columns} expanded={expanded === r.key} toggle={() => { onSelect(r.key); onExpand(expanded === r.key ? null : r.key) }} />
       ))}
     </>
   )
 }
 
-function Row({ row, selected, onSelect }: { row: PrRow; selected: boolean; onSelect: () => void }) {
+function Row({ row, selected, onSelect, columns, expanded, toggle }: {
+  row: PrRow; selected: boolean; onSelect: () => void; columns: string[]; expanded: boolean; toggle: () => void
+}) {
   const open = () => go({ screen: 'pr', key: row.key })
-  const stackCls = row.stackPos === 'single' ? '' : ` stackcell${row.stackPos === 'middle' ? '' : ` ${row.stackPos}`}${row.state === 'MERGED' ? ' merged' : ''}`
+  const cursor = useMutation({ mutationFn: () => api.openInCursor(row.key) })
   const isOpen = row.state === 'OPEN'
-  return (
-    <tr
-      className={`pr${selected ? ' sel' : ''}`}
-      onClick={onSelect}
-      onDoubleClick={open}
-      onKeyDown={(e) => e.key === 'Enter' && open()}
-      tabIndex={0}
-      aria-selected={selected}
-    >
-      <td className={`num${stackCls}`}>{row.id}</td>
-      <td>
-        <div className="title">
-          <button type="button" className="linkish" style={{ textDecoration: 'none' }} onClick={open}>
-            {row.title}
-          </button>
-          {row.draft && <span className="draft">{t.list.draft}</span>}
-        </div>
-        <div className="branch mono">
-          {row.sourceBranch} → {row.destinationBranch}
-        </div>
-      </td>
-      {isOpen ? <OpenCells row={row} /> : <ClosedCells row={row} />}
-      <td className="r quiet">{relative(row.updatedOn)}</td>
-    </tr>
-  )
-}
-
-function OpenCells({ row }: { row: PrRow }) {
-  const r = readinessText(row.readiness)
+  const ready = readinessText(row.readiness)
   const risk = row.risk.level
-  const p = row.pipeline
+  const rules = row.readiness.gates.find((g) => g.id === 'rules')?.detail
   return (
     <>
-      <td>
-        <span className="ready">
-          <GateTicks readiness={row.readiness} />
-          <span>
-            <span className={r.cls}>{r.text}</span>
-            {/* which gates block, so the ticks need no legend */}
-            {row.readiness.summary.kind === 'blockers' && (
-              <span className="ready-why">
-                {row.readiness.gates
-                  .filter((g) => g.state === 'fail')
-                  .map((g) => t.gates.names[g.id])
-                  .join(' · ')}
-              </span>
-            )}
-          </span>
-        </span>
-      </td>
-      <td className={risk === 'low' ? 'quiet' : risk === 'medium' ? 'warn' : 'bad'}>{t.risk.level[risk]}</td>
-      <td className={p.status === 'failed' ? 'bad' : p.status === 'stopped' ? 'warn' : 'quiet'}>
-        {p.status === 'failed' ? t.pipelineCol.failed(p.failedStep) : t.pipelineCol[p.status]}
-      </td>
-      <td className={row.review.changesRequested ? 'bad' : row.review.approved === 0 ? 'quiet' : ''}>
-        {row.review.changesRequested ? t.reviewChanges : t.gates.review(row.review.approved, row.review.required)}
-      </td>
-      <td className="sev">
-        <BugbotCounts counts={row.bugbot} />
-      </td>
-      <td className={row.jiraKey ? 'mono' : 'warn'}>{row.jiraKey ?? t.list.noTicket}</td>
+      <tr className={'pr' + (selected ? ' sel' : '')} onClick={onSelect} onDoubleClick={open}
+        onKeyDown={(e) => e.target === e.currentTarget && e.key === 'Enter' && open()} tabIndex={0} aria-selected={selected}>
+        <td className="num">{row.id}</td>
+        <td>
+          <div className="title">
+            <button type="button" className="linkish row-title" onClick={open}>{row.title}</button>
+            {row.draft && <span className="draft">{t.list.draft}</span>}
+          </div>
+          <div className="branch mono">{row.sourceBranch} → {row.destinationBranch}</div>
+        </td>
+        <td>
+          {isOpen ? (
+            <span className="ready"><GateTicks readiness={row.readiness} /><span><span className={ready.cls}>{ready.text}</span>
+              {!expanded && row.readiness.summary.kind === 'blockers' && <span className="ready-why">
+                {row.readiness.gates.filter((g) => g.state === 'fail').map((g) => t.gates.names[g.id]).join(' · ')}
+              </span>}
+            </span></span>
+          ) : <span className="quiet">{row.state === 'MERGED' ? t.list.merged : t.list.declined}</span>}
+        </td>
+        <td className={isOpen ? risk === 'low' ? 'quiet' : risk === 'medium' ? 'warn' : 'bad' : 'quiet'}>{isOpen ? t.risk.level[risk] : '—'}</td>
+        {EXTRA.filter((col) => columns.includes(col)).map((col) => <td key={col}>{isOpen ? <CheckValue row={row} column={col} /> : '—'}</td>)}
+        <td className={row.jiraKey ? 'mono' : isOpen ? 'warn' : 'quiet'}>{row.jiraKey ?? (isOpen ? t.list.noTicket : '—')}</td>
+        <td className="r quiet">{relative(row.updatedOn)}</td>
+        <td className="row-tools" onDoubleClick={(e) => e.stopPropagation()}>
+          <Utility icon="code" label={t.detail.openInCursor} disabled={cursor.isPending} onClick={() => cursor.mutate()} />
+          <button type="button" className="utility" aria-label={t.shell.expandRow} title={t.shell.expandRow} aria-expanded={expanded} onClick={toggle}>
+            <Icon name="chev" className={expanded ? 'turned' : ''} />
+          </button>
+        </td>
+      </tr>
+      {(expanded || cursor.error) && <tr className="pr-expanded"><td colSpan={7 + columns.length}>
+        {expanded && <div className="pr-expanded-grid">
+          {EXTRA.map((col) => <div key={col}><small>{t.list.cols[col]}</small><CheckValue row={row} column={col} /></div>)}
+          <div><small>{t.detail.rules}</small>{rules?.gate === 'rules' && rules.assessed ? t.gates.rulesCounts(rules.fail, rules.warn) : t.gates.rulesNone}</div>
+          <button type="button" className="linkish" onClick={open}>{t.shell.openPr}</button>
+        </div>}
+        {cursor.error && <div className="bad" role="alert">{errorText(cursor.error)}</div>}
+      </td></tr>}
     </>
   )
 }
 
-function ClosedCells({ row }: { row: PrRow }) {
-  return (
-    <>
-      <td className="quiet">{row.state === 'MERGED' ? t.list.merged : t.list.declined}</td>
-      <td className="quiet">—</td>
-      <td className="quiet">—</td>
-      <td className="quiet">—</td>
-      <td className="quiet">—</td>
-      <td className={row.jiraKey ? 'mono' : 'quiet'}>{row.jiraKey ?? '—'}</td>
-    </>
-  )
+function CheckValue({ row, column }: { row: PrRow; column: (typeof EXTRA)[number] }) {
+  const p = row.pipeline
+  if (column === 'pipeline') {
+    return <span className={p.status === 'failed' ? 'bad' : p.status === 'stopped' ? 'warn' : 'quiet'}>
+      {p.status === 'failed' ? t.pipelineCol.failed(p.failedStep) : t.pipelineCol[p.status]}
+    </span>
+  }
+  if (column === 'review') {
+    return <span className={row.review.changesRequested ? 'bad' : ''}>
+      {row.review.changesRequested ? t.reviewChanges : t.gates.review(row.review.approved, row.review.required)}
+    </span>
+  }
+  return <span className="sev"><BugbotCounts counts={row.bugbot} /></span>
 }
 
 const SEV_ORDER: Severity[] = ['critical', 'high', 'medium', 'low']
@@ -291,56 +253,10 @@ export function BugbotCounts({ counts }: { counts: Partial<Record<Severity, numb
         <span key={s}>
           {i > 0 && ' · '}
           <span className={s === 'critical' || s === 'high' ? 'h' : s === 'medium' ? 'm' : ''}>
-            {counts[s]} {s}
+            {counts[s]} {t.shell.severity[s]}
           </span>
         </span>
       ))}
     </>
-  )
-}
-
-/** The list's rail; the Inbox and Memory screens show it too, with no filter selected. */
-export function ListRail({ filter, data, here }: { filter: PrFilter | null; data: PrListResult | undefined; here?: 'inbox' | 'memory' }) {
-  const rail = data?.rail
-  const to = (f: PrFilter) => () => go({ screen: 'list', filter: f })
-  const on = (f: PrFilter) => !!filter && sameFilter(f, filter)
-  const recent = useRecent().data
-  return (
-    <nav className="rail">
-      <div className="scroll">
-        <h6>{t.rail.work}</h6>
-        <InboxItem on={here === 'inbox'} />
-        <MemoryItem on={here === 'memory'} />
-        <RailItem on={on({ kind: 'mine' })} onClick={to({ kind: 'mine' })} count={rail?.mine}>
-          {t.rail.mine}
-        </RailItem>
-        <RailItem on={on({ kind: 'review' })} onClick={to({ kind: 'review' })} count={rail?.review}>
-          {t.rail.review}
-        </RailItem>
-        <RailItem on={on({ kind: 'blocking' })} onClick={to({ kind: 'blocking' })} count={rail?.blocking} countFail={!!rail?.blocking}>
-          {t.rail.blocking}
-        </RailItem>
-        <RecentSection recent={recent} />
-        {!!rail?.repos.length && <h6>{t.rail.repos}</h6>}
-        {rail?.repos.map((r) => (
-          <RailItem key={r.id} on={on({ kind: 'repo', repoId: r.id })} onClick={to({ kind: 'repo', repoId: r.id })} count={r.count}>
-            {r.slug}
-          </RailItem>
-        ))}
-        {!!rail?.epics.length && <h6>{t.rail.epics}</h6>}
-        {rail?.epics.map((e) => (
-          <RailItem key={e.key} on={on({ kind: 'epic', key: e.key })} onClick={to({ kind: 'epic', key: e.key })} count={e.count}>
-            {e.key} · {e.title}
-          </RailItem>
-        ))}
-      </div>
-      {data && (
-        <div className="meter">
-          {t.rail.updatedAt} <b>{clock(data.fetchedAt)}</b>
-          <br />
-          {t.rail.today} <b>{thousands(data.usage.tokens)}</b> {t.rail.tokensWord} · <b>{usd(data.usage.usd)}</b>
-        </div>
-      )}
-    </nav>
   )
 }

@@ -7,11 +7,10 @@ import { errorText, usePrList, useHealth, useHealthActions, useRepos } from '../
 import { go } from '../lib/route'
 import { ago, thousands, usd } from '../lib/format'
 import { useLive } from '../lib/events'
-import { Crumb, TitleBar } from '../components/TitleBar'
+import { Crumb, Shell } from '../components/Shell'
 import { Chart } from '../components/charts'
 import { RepoTabs } from '../components/RepoTabs'
 import { Icon } from '../components/ui'
-import { ListRail } from './PrList'
 
 const IMPACTS: HealthLevel[] = ['high', 'medium', 'low']
 const EFFORTS: HealthEffort[] = ['hour', 'day', 'more']
@@ -30,12 +29,10 @@ export function HealthScreen({ repoId }: { repoId: string }) {
   const [improve, setImprove] = useState(false)
   const err = q.error ?? act.recheck.error ?? act.toInbox.error ?? act.scan.error ?? act.dismiss.error
   return (
-    <div className="screen">
-      <TitleBar
-        center={<Crumb parts={[{ label: name, onClick: () => go({ screen: 'list', filter: { kind: 'repo', repoId } }) }, { label: t.repoTabs.health, bold: true }]} />}
-        {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
-      />
-      <ListRail filter={{ kind: 'repo', repoId }} data={list.data} />
+    <Shell
+      crumb={<Crumb parts={[{ label: name, onClick: () => go({ screen: 'list', filter: { kind: 'repo', repoId } }) }, { label: t.repoTabs.health, bold: true }]} />}
+      {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
+    >
       <main className="main">
         <div className="rhead">
           <h1>{name}</h1>
@@ -54,7 +51,7 @@ export function HealthScreen({ repoId }: { repoId: string }) {
           <Report r={r} act={act} improve={improve} setImprove={setImprove} />
         )}
       </main>
-    </div>
+    </Shell>
   )
 }
 

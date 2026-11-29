@@ -112,6 +112,7 @@ function OpenInCursor({ d }: { d: PrDetail }) {
       title={noClone ? t.detail.cursorNoClone : status || d.worktreePath}
       onClick={() => open.mutate()}
     >
+      <Icon name="code" />
       {open.isPending ? t.detail.cursorOpening : t.detail.openInCursor}
       {open.error && <span className="bad"> !</span>}
     </button>
@@ -431,7 +432,7 @@ function Verdict({ d }: { d: PrDetail }) {
           {r.gates.map((g) => (
             <div key={g.id} className={gateClass(g.state)}>
               <b>{t.gates.names[g.id]}</b>
-              {gateDetail(g)}
+              <span className="gd">{gateDetail(g)}</span>
             </div>
           ))}
         </div>

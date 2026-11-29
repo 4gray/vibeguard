@@ -4,6 +4,7 @@ import { t } from '../i18n'
 import { api, codeText } from '../lib/api'
 import { clearAssessFeed, useAssessFeed } from '../lib/assessLive'
 import { duration, thousands } from '../lib/format'
+import { Icon } from './ui'
 
 /** After this long without a step the band says the agent is quiet, so a stuck run is visible. */
 const QUIET_MS = 30_000
@@ -79,7 +80,8 @@ export function AssessProgress({ prKey }: { prKey: string }) {
           <button type="button" className="linkish" aria-expanded={open} onClick={() => setOpen(!open)}>
             {open ? t.progress.hide : t.progress.show}
           </button>
-          <button type="button" className="linkish" disabled={stopping} onClick={stop}>
+          <button type="button" className="linkish stop" disabled={stopping} onClick={stop}>
+            <Icon name="stop" />
             {stopping ? t.progress.stopping : t.progress.stop}
           </button>
         </span>

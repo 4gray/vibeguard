@@ -22,7 +22,10 @@ const PATHS = {
   send: <path d="M3 8h10M9 4l4 4-4 4" />,
   chat: <path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5V11h.5" />,
   expand: <path d="M9.5 3H13v3.5M13 3 9 7M6.5 13H3V9.5M3 13l4-4" />,
-  shrink: <path d="M13 3 9.5 6.5M9.5 3.5v3h3M3 13l3.5-3.5M6.5 12.5v-3h-3" />
+  shrink: <path d="M13 3 9.5 6.5M9.5 3.5v3h3M3 13l3.5-3.5M6.5 12.5v-3h-3" />,
+  bell: <path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3L4 11ZM6.5 14h3" />,
+  code: <path d="M6 4.5 2.5 8 6 11.5M10 4.5l3.5 3.5-3.5 3.5" />,
+  stop: <rect x="4.5" y="4.5" width="7" height="7" rx="1" />
 }
 
 export function Icon({ name, className }: { name: keyof typeof PATHS; className?: string }) {

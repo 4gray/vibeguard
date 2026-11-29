@@ -29,6 +29,7 @@ import { AtlassianContext } from './atlassianContext'
 import { CloudAtlassianProvider, siteUrl } from './providers/atlassian/cloud'
 import { AtlassianNotConfigured, type AtlassianProvider } from './providers/atlassian/types'
 import { parseConfluenceRef } from '@shared/domain/atlassianText'
+import { normalizeAppearance, type Appearance } from '@shared/themes'
 
 /** Things only the Electron shell can do; injected so the controller stays testable. */
 export interface Platform {
@@ -37,6 +38,8 @@ export interface Platform {
   openExternal(url: string): Promise<void>
   /** opens a folder in the Cursor app */
   openInCursor(path: string): Promise<void>
+  /** native theme and window background follow the chosen appearance */
+  applyAppearance?(appearance: Appearance): void
 }
 
 export interface AppDeps {
@@ -63,6 +66,7 @@ const K = {
   demoRepos: 'demo.repos',
   demoCursor: 'demo.withCursor',
   lang: 'ui.language',
+  appearance: 'ui.appearance',
   cursorMeta: 'cursor.meta',
   atlSite: 'atlassian.site',
   atlEmail: 'atlassian.email',
@@ -182,6 +186,11 @@ export class AppController {
       fetch: d.gitFetch ?? true
     })
     this.rebuild()
+  }
+
+  /** last appearance the window chose; main paints the window background with it before the renderer loads */
+  appearance(): Appearance {
+    return normalizeAppearance(this.d.store.getJson<Appearance>(K.appearance))
   }
 
   private get language(): UiLanguage {
@@ -483,6 +492,12 @@ export class AppController {
       setLanguage: async (lang) => {
         this.d.store.setJson(K.lang, lang === 'ru' ? 'ru' : 'en')
         return this.account()
+      },
+      setAppearance: async (next) => {
+        const a = normalizeAppearance(next)
+        this.d.store.setJson(K.appearance, a)
+        this.d.platform.applyAppearance?.(a)
+        return a
       },
       getUsageHistory: async (days) => this.service.usageHistory(Math.max(1, Math.min(90, days))),
       openInCursor: async (key) => {

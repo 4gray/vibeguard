@@ -334,6 +334,29 @@ describe('Cursor agent (mock SDK)', () => {
     expect(sdk.calls.filter((c) => c.kind === 'send').at(-1)?.message).toContain('in Russian')
   })
 
+  it('keeps the appearance and hands it to the platform', async () => {
+    const applied: unknown[] = []
+    const store = new MemoryStore()
+    const c = new AppController({
+      store,
+      vault: new SecretVault(store, cipher),
+      platform: {
+        pickFolder: async () => null,
+        saveFile: async () => null,
+        openExternal: async () => {},
+        openInCursor: async () => {},
+        applyAppearance: (a) => void applied.push(a)
+      },
+      fixturesDir: join(__dirname, '../../fixtures/sample-repos')
+    })
+    expect(c.appearance()).toEqual({ theme: 'paper', mode: 'system' })
+    // whatever the renderer sends is cleaned up before it is kept
+    expect(await c.api().setAppearance({ theme: 'slate', mode: 'neon' as never })).toEqual({ theme: 'slate', mode: 'system' })
+    await c.api().setAppearance({ theme: 'contrast', mode: 'dark' })
+    expect(c.appearance()).toEqual({ theme: 'contrast', mode: 'dark' })
+    expect(applied.at(-1)).toEqual({ theme: 'contrast', mode: 'dark' })
+  })
+
   it('reports spend per day for the budget screen', async () => {
     const { api } = controller()
     const days = await api.getUsageHistory(14)

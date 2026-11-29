@@ -41,6 +41,24 @@ export const en: Strings = {
     names: { en: 'English', ru: 'Русский' }
   },
 
+  appearance: {
+    title: 'Appearance',
+    sub: 'A theme only changes colours: density and type stay the same everywhere.',
+    mode: 'Light or dark',
+    modes: { system: 'Match system', light: 'Light', dark: 'Dark' },
+    modeHelp: (dark: boolean) => `${dark ? 'Dark' : 'Light'} right now, following macOS.`,
+    modeHelpPinned: 'Stays put when the system switches.',
+    theme: 'Theme',
+    themeHelp: 'Every theme has a light and a dark side. Light on the left, dark on the right.',
+    themes: {
+      paper: { name: 'Paper', note: 'Warm paper by day, graphite at night. The default.' },
+      slate: { name: 'Slate', note: 'Cool greys with indigo instead of cobalt.' },
+      daltonized: { name: 'Colour-blind friendly', note: 'Blue and orange instead of green and red, diffs included.' },
+      contrast: { name: 'High contrast', note: 'Pure white and black, firm rules, saturated diffs.' }
+    },
+    sample: { del: 'retries: 3', add: 'retries: 5', blockers: '2 blockers', ready: 'Ready' }
+  },
+
   budget: {
     title: 'Models and budget',
     sub: 'Models from your Cursor account, which ones your repositories use, and what has been spent.',
@@ -84,6 +102,7 @@ export const en: Strings = {
     connections: 'Connections',
     modelsBudget: 'Models and budget',
     companyRules: 'Company rules',
+    appearance: 'Appearance',
     phase2: 'later'
   },
 

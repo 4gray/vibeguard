@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { AccountState } from '@shared/types'
-import { language, switchLanguage, t } from '../i18n'
+import { t } from '../i18n'
 import { api, codeText, errorText, keys, useAccount } from '../lib/api'
 import { clearLoginUrl, useLive } from '../lib/events'
 import { longDate } from '../lib/format'
@@ -111,25 +111,6 @@ function AccountForm({ acc }: { acc: AccountState }) {
     <div className="form">
       <h1>{t.account.title}</h1>
       <div className="sub">{t.account.sub}</div>
-
-      <div className="sect">
-        <h2>{t.language.title}</h2>
-        <div className="seg" role="radiogroup" aria-label={t.language.title}>
-          {(['en', 'ru'] as const).map((l) => (
-            <button
-              key={l}
-              type="button"
-              role="radio"
-              aria-checked={language === l}
-              className={language === l ? 'on' : ''}
-              onClick={() => language !== l && void switchLanguage(l, (x) => api.setLanguage(x))}
-            >
-              {t.language.names[l]}
-            </button>
-          ))}
-        </div>
-        <div className="help">{t.language.help}</div>
-      </div>
 
       <div className="sect">
         <div className="toggle-line">

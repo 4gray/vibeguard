@@ -10,9 +10,12 @@ import '@fontsource/geist-mono/500.css'
 import './styles.css'
 import { App } from './App'
 import { language } from './i18n'
+import { startTheme } from './lib/theme'
 
 // the agent answers in the UI language: keep main in sync with what this window shows
 void window.vibe.setLanguage(language).catch(() => undefined)
+// paint the stored theme before React renders anything
+startTheme((a) => window.vibe.setAppearance(a))
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: true, retry: 1 } }

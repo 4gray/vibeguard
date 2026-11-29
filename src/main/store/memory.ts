@@ -1,4 +1,4 @@
-import type { Assessment, ChatMessage, Usage } from '@shared/types'
+import type { Assessment, ChatMessage, FollowUp, Usage } from '@shared/types'
 import type { Store } from './types'
 
 export class MemoryStore implements Store {
@@ -7,6 +7,7 @@ export class MemoryStore implements Store {
   private chats = new Map<string, ChatMessage[]>()
   private usage = new Map<string, Usage>()
   private secrets = new Map<string, Buffer>()
+  private followUps = new Map<string, FollowUp>()
 
   getJson<T>(key: string): T | undefined {
     const v = this.json.get(key)
@@ -29,6 +30,12 @@ export class MemoryStore implements Store {
   }
   appendChat(prKey: string, messages: ChatMessage[]): void {
     this.chats.set(prKey, [...(this.chats.get(prKey) ?? []), ...structuredClone(messages)])
+  }
+  listFollowUps(): FollowUp[] {
+    return [...this.followUps.values()].map((f) => structuredClone(f))
+  }
+  putFollowUp(f: FollowUp): void {
+    this.followUps.set(f.id, structuredClone(f))
   }
   addUsage(date: string, tokens: number, usd: number): Usage {
     const u = this.getUsage(date)

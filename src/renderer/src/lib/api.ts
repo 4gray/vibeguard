@@ -12,7 +12,13 @@ export const keys = {
   account: ['account'] as const,
   models: ['models'] as const,
   usage: ['usage'] as const,
-  company: ['company-rules'] as const
+  company: ['company-rules'] as const,
+  followUps: ['followups'] as const
+}
+
+/** The Inbox; cheap (local store), so every rail reads it for its count. */
+export function useFollowUps() {
+  return useQuery({ queryKey: keys.followUps, queryFn: () => api.listFollowUps() })
 }
 
 export function usePrList(args: ListArgs) {

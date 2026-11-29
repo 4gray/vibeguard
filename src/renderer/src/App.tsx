@@ -9,6 +9,7 @@ import { ChangeScreen } from './screens/Change'
 import { CompanyRulesScreen } from './screens/CompanyRules'
 import { AppearanceScreen } from './screens/Appearance'
 import { AssessToasts } from './components/AssessNotices'
+import { InboxScreen } from './screens/Inbox'
 
 export function App() {
   return (
@@ -41,5 +42,7 @@ function Screen() {
       return <CompanyRulesScreen />
     case 'appearance':
       return <AppearanceScreen />
+    case 'inbox':
+      return <InboxScreen status={route.status} {...(route.id ? { id: route.id } : {})} />
   }
 }

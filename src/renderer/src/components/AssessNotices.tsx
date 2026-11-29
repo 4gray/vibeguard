@@ -112,15 +112,15 @@ export function AssessInbox() {
   }
 
   return (
-    <div className="inbox" ref={box}>
-      <button type="button" className={`inbox-btn${unseen ? ' has' : ''}`} aria-expanded={shown} onClick={() => setShown(!shown)}>
+    <div className="anotes" ref={box}>
+      <button type="button" className={`anotes-btn${unseen ? ' has' : ''}`} aria-expanded={shown} onClick={() => setShown(!shown)}>
         <Icon name="bell" />
         {t.notices.title}
         {unseen > 0 && <span className="n">{unseen}</span>}
       </button>
       {shown && (
-        <div className="inbox-pop">
-          <div className="inbox-h">
+        <div className="anotes-pop">
+          <div className="anotes-h">
             <b>{t.notices.recent}</b>
             {unseen > 0 && (
               <button type="button" className="linkish" onClick={() => seen()}>

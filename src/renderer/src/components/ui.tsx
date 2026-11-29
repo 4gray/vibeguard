@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import type { Gate, Readiness } from '@shared/types'
+import type { FollowUpPriority, Gate, Readiness } from '@shared/types'
+import { PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
 
 const PATHS = {
@@ -31,7 +32,10 @@ const PATHS = {
       <circle cx="8" cy="8" r="2" />
       <path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" />
     </>
-  )
+  ),
+  /** a "Next" line under an agent answer */
+  next: <path d="M4 3v4.5A1.5 1.5 0 0 0 5.5 9H12M9.5 6.5 12 9l-2.5 2.5" />,
+  plus: <path d="M8 3.5v9M3.5 8h9" />
 }
 
 export function Icon({ name, className }: { name: keyof typeof PATHS; className?: string }) {
@@ -149,5 +153,14 @@ export function RailItem({
       <span>{on ? <b>{children}</b> : children}</span>
       {count !== undefined && <span className={`c${countFail ? ' f' : ''}`}>{count}</span>}
     </button>
+  )
+}
+
+/** P0 brick, P1 ochre, P2 ink, P3 faint: the same signal colours as the rest of the app. */
+export function Priority({ p }: { p: FollowUpPriority }) {
+  return (
+    <span className={`pri p${p}`} title={t.followUps.priorityHelp[p]}>
+      {PRIORITY_LABEL[p]}
+    </span>
   )
 }

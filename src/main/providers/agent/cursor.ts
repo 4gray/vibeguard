@@ -12,6 +12,7 @@ import {
   rulesHash,
   scopeRules
 } from './assessPrompt'
+import { splitNextSteps } from '@shared/domain/followups'
 
 /** Assessment and chat only read the worktree. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
@@ -39,7 +40,12 @@ function chatInstructions(language: UiLanguage): string {
     'You help the author get a pull request ready to merge.',
     'The working folder is a copy of the repository at the PR head commit. You may only read files; change nothing.',
     `Answer in ${LANGUAGE_NAME[language]}, briefly. Put file paths and identifiers in \`backticks\`.`,
-    'If the answer needs a code change, describe it briefly. The user can then ask you to make it and reviews the diff first.'
+    'If the answer needs a code change, describe it briefly. The user can then ask you to make it and reviews the diff first.',
+    'When there are natural next steps, end with a fenced block in this exact form, at most 3 entries, nothing after it:',
+    '```next',
+    '[{"kind": "question", "text": "a follow-up question the user may want to ask"}, {"kind": "task", "text": "imperative task, under 80 characters", "category": "bugfix|optimization|refactor|tests|security|style|docs", "priority": 0-3}]',
+    '```',
+    'Leave the block out when there is nothing worth suggesting.'
   ].join('\n')
 }
 
@@ -173,7 +179,8 @@ export class CursorAgentProvider implements AgentProvider {
         toolCalls: track.toolCalls,
         rulesOutOfScope: skip.length,
         rulesHash: rulesHash(input.rules),
-        ...(parsed.missingVerdicts ? { missingVerdicts: parsed.missingVerdicts } : {})
+        ...(parsed.missingVerdicts ? { missingVerdicts: parsed.missingVerdicts } : {}),
+        ...(parsed.followUps.length ? { followUps: parsed.followUps } : {})
       }
     } catch (e) {
       if (input.signal?.aborted) throw new AgentError('assess-cancelled')
@@ -240,12 +247,14 @@ export class CursorAgentProvider implements AgentProvider {
         s.countedTokens = usage.usage.totalTokens
         s.countedCents = usage.cost?.rawCostCents ?? s.countedCents
       }
+      const { text: answer, next } = splitNextSteps((result.result ?? '').trim())
       const message: ChatMessage = {
         id: `cursor-${++this.seq}-${this.now()}`,
         role: 'agent',
-        text: (result.result ?? '').trim(),
+        text: answer,
         model: input.model,
-        createdOn: new Date(this.now()).toISOString()
+        createdOn: new Date(this.now()).toISOString(),
+        ...(next.length ? { next } : {})
       }
       return { message, tokens: Math.max(0, tokens), costUsd: Math.max(0, cents) / 100 }
     } catch (e) {

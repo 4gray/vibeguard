@@ -303,7 +303,11 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
         comment(now, ANNA, 'RefundFailed should extend DomainError', 50, {
           inline: { path: 'src/refunds/refund.errors.ts', line: 12 }
         }),
-        comment(now, ANNA, 'Fixed the amount type', 58, { resolved: true })
+        comment(now, ANNA, 'Fixed the amount type', 58, { resolved: true }),
+        comment(now, ANNA, "Fine for now, but let's add a contract test for POST /refunds/:id/cancel in a follow-up.", 48, {
+          inline: { path: 'src/refunds/refund.controller.ts', line: 22 },
+          resolved: true
+        })
       ],
       pipelines: [
         pipeline(

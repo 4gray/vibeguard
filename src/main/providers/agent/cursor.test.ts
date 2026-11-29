@@ -175,7 +175,8 @@ describe('CursorAgentProvider.chat', () => {
     const p = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store })
     const chunks: string[] = []
     const r1 = await p.chat({ ...chatInput('Why does the test fail?'), onText: (c) => chunks.push(c) })
-    expect(chunks.join('')).toBe(r1.message.text)
+    expect(chunks.join('').startsWith(r1.message.text)).toBe(true)
+    expect(r1.message.next?.map((n) => n.kind)).toEqual(['question', 'task'])
     expect(r1.message).toMatchObject({ role: 'agent', model: 'grok-4.20' })
     const r2 = await p.chat({ ...chatInput('How do I fix it?', 2), model: 'composer-2.5' })
     expect(r2.tokens).toBeGreaterThan(0)

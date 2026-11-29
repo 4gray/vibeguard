@@ -1,15 +1,41 @@
-import type { DiffStat, MergeChecks, Pipeline, PipelineStep, PrComment, PrRole, PrState, PullRequest, UserRef } from '@shared/types'
+import type { DiffStat, MergeChecks, Pipeline, PipelineStep, PrActivity, PrComment, PrRole, PrState, PullRequest, UserRef } from '@shared/types'
 import type { BitbucketProvider, RepoRef } from './types'
 import { buildDemoDataset, ME, type DemoPr } from '../../demo/data'
 import { demoStepLog } from '../../demo/logs'
+import { buildDemoFlows, type DemoFlowData } from '../../demo/flow'
 
 /** Serves the demo dataset. Default provider; never touches the network. */
 export class FixtureBitbucketProvider implements BitbucketProvider {
   readonly kind = 'fixture' as const
   private readonly data: DemoPr[]
+  private flowData: Record<string, DemoFlowData> | null = null
 
   constructor(data: DemoPr[] = buildDemoDataset()) {
     this.data = data
+  }
+
+  private flows(repo: RepoRef): DemoFlowData {
+    this.flowData ??= buildDemoFlows(this.data)
+    return this.flowData[`${repo.workspace}/${repo.slug}`] ?? { prs: [], pipelines: [] }
+  }
+
+  async listRepoPullRequests(repo: RepoRef, state: PrState, updatedSince: string): Promise<PullRequest[]> {
+    const since = Date.parse(updatedSince)
+    return this.flows(repo)
+      .prs.filter((x) => x.pr.state === state && Date.parse(x.pr.updatedOn) > since)
+      .map((x) => structuredClone(x.pr))
+  }
+
+  async listActivity(repo: RepoRef, id: number): Promise<PrActivity[]> {
+    return structuredClone(this.flows(repo).prs.find((x) => x.pr.id === id)?.activity ?? [])
+  }
+
+  async listRepoPipelines(repo: RepoRef, since: string): Promise<Pipeline[]> {
+    const cut = Date.parse(since)
+    return this.flows(repo)
+      .pipelines.filter((p) => Date.parse(p.createdOn) >= cut)
+      .sort((a, b) => Date.parse(b.createdOn) - Date.parse(a.createdOn))
+      .map((p) => ({ ...structuredClone(p), steps: [] }))
   }
 
   async whoAmI(): Promise<UserRef> {
@@ -27,7 +53,8 @@ export class FixtureBitbucketProvider implements BitbucketProvider {
   }
 
   async getDiffStat(repo: RepoRef, id: number): Promise<DiffStat> {
-    return structuredClone(this.find(repo, id).diff)
+    const history = this.data.some((x) => matches(x.pr, repo) && x.pr.id === id) ? null : this.flows(repo).prs.find((x) => x.pr.id === id)
+    return structuredClone(history ? history.diff : this.find(repo, id).diff)
   }
 
   async listComments(repo: RepoRef, id: number): Promise<PrComment[]> {
@@ -46,7 +73,7 @@ export class FixtureBitbucketProvider implements BitbucketProvider {
       const p = d.pipelines.find((x) => x.id === pipelineId)
       if (p) return structuredClone(p.steps)
     }
-    return []
+    return structuredClone(this.flows(repo).pipelines.find((x) => x.id === pipelineId)?.steps ?? [])
   }
 
   async getStepLog(repo: RepoRef, pipelineId: string, stepId: string): Promise<string | null> {

@@ -32,7 +32,7 @@ export function SettingsRail({ current }: { current: string }) {
           {t.rail.addRepo}
         </RailItem>
         <h6>{t.rail.account}</h6>
-        <RailItem on={current === 'account'} onClick={() => go({ screen: 'account' })} count={configured || undefined}>
+        <RailItem on={current === 'account'} onClick={() => go({ screen: 'account' })} count={configured ? `${configured}/3` : undefined} title={t.settings.connectionsCount(configured)}>
           {t.rail.connections}
         </RailItem>
         <RailItem on={current === 'models'} onClick={() => go({ screen: 'models' })}>

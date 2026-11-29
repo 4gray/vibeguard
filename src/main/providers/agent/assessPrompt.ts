@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { AcceptanceCriterion, AgentRiskFactor, JiraIssue, PrComment, PullRequest, RepoRule, RuleResult, DiffStat, UiLanguage } from '@shared/types'
+import { matchesAny } from '@shared/domain/glob'
+import { isGenerated } from '@shared/domain/generated'
 import { AgentError } from './errors'
 import { sanitizeDrafts, FOLLOW_UP_LIMITS } from '@shared/domain/followups'
 import type { FollowUpDraft } from '@shared/types'
@@ -10,6 +12,8 @@ export const LIMITS = {
   ruleBody: 1_200,
   rulesTotal: 24_000,
   patch: 60_000,
+  /** one file's part of the diff; a bigger file is cut and the agent reads the rest if it needs to */
+  patchFile: 12_000,
   comments: 20,
   commentBody: 600,
   description: 3_000,
@@ -35,6 +39,8 @@ export function assessInstructions(language: UiLanguage): string {
     "You check a pull request against the repository's own rules.",
     'The working folder is a copy of the repository at the PR head commit. You may read files (read, grep, glob, ls); change nothing.',
     'Judge only what this PR changes, not the whole repository.',
+    // every tool call re-sends the whole conversation, so reads are the main cost of an assessment
+    'The diff in the message is the complete change. Decide from it when you can. Open a file only to check something the diff does not show, such as a caller or a type outside the hunk; grep before reading a whole file. Usually 0–5 tool calls are enough.',
     'Reply with ONE JSON object using the schema provided for this assessment, with no Markdown or surrounding text.',
     `Write the summary, evidence and risk texts in ${LANGUAGE_NAME[language]}, short and to the point.`
   ].join('\n')
@@ -60,38 +66,58 @@ const LEVEL_NOTE: Record<string, string> = { company: ' (company rule, Confluenc
 /** Marker the mock SDK (and tests) use to tell an assessment prompt from a chat message. */
 export const RESPONSE_FORMAT_HEADING = '## Response format'
 
+/**
+ * Rules the agent has to judge, and rules it can skip: a rule scoped with `globs` (and not
+ * `alwaysApply`) whose globs match none of the changed files cannot be broken by this PR.
+ */
+export function scopeRules(rules: RepoRule[], changed: string[]): { send: RepoRule[]; skip: RepoRule[] } {
+  const send: RepoRule[] = []
+  const skip: RepoRule[] = []
+  for (const r of rules) {
+    const scoped = r.globs?.length && r.alwaysApply !== true && changed.length > 0
+    if (scoped && !changed.some((p) => matchesAny(p, r.globs as string[]))) skip.push(r)
+    else send.push(r)
+  }
+  return { send, skip }
+}
+
+/**
+ * The PR diff as the agent sees it: lock files and generated files become one line each, and a
+ * single huge file is cut so it cannot crowd out the rest of the change.
+ */
+export function compactPatch(patch: string): string {
+  const parts = patch.split(/^(?=diff --git )/m)
+  return parts
+    .map((part) => {
+      const head = /^diff --git a\/(\S+) b\/(\S+)/.exec(part)
+      if (!head) return part
+      const path = head[2] as string
+      // the same list the diff view folds, so the two never drift apart
+      if (isGenerated(path)) {
+        let added = 0
+        let removed = 0
+        for (const l of part.split('\n')) {
+          if (l.startsWith('+') && !l.startsWith('+++')) added++
+          else if (l.startsWith('-') && !l.startsWith('---')) removed++
+        }
+        return `diff --git a/${head[1]} b/${path}\n[generated or lock file: +${added} −${removed} lines left out]\n`
+      }
+      if (part.length > LIMITS.patchFile) {
+        return `${part.slice(0, LIMITS.patchFile)}\n[…${part.length - LIMITS.patchFile} more characters of ${path} cut: read the file if a rule needs them]\n`
+      }
+      return part
+    })
+    .join('')
+}
+
+/**
+ * The assessment message. The parts that do not depend on the PR (rules, then the answer
+ * format) come first, so a model call can reuse the cached prefix across PRs of one repo.
+ * Pass only the rules to judge (see `scopeRules`).
+ */
 export function buildAssessPrompt(i: AssessPromptInput): string {
   const out: string[] = []
-  out.push(`# PR #${i.pr.id}: ${i.pr.title}`)
-  out.push(`Branch ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit}`)
-  if (i.pr.description.trim()) out.push('', '## Description', clip(i.pr.description.trim(), LIMITS.description))
-
-  out.push('', `## Changed files (+${i.diff.linesAdded} −${i.diff.linesRemoved})`)
-  for (const f of i.diff.files.slice(0, 200)) out.push(`- ${f.status} ${f.path} (+${f.linesAdded} −${f.linesRemoved})`)
-  if (i.diff.files.length > 200) out.push(`- … ${i.diff.files.length - 200} more`)
-
-  if (i.patch) out.push('', '## Diff', '```diff', clip(i.patch, LIMITS.patch), '```')
-  else out.push('', 'No full diff available: read the changed files in the working folder.')
-
-  const open = i.comments.filter((c) => !c.deleted && !c.resolved).slice(0, LIMITS.comments)
-  if (open.length) {
-    out.push('', '## Open review comments (context, not rules)')
-    for (const c of open) {
-      const where = c.inline ? ` [${c.inline.path}${c.inline.line ? `:${c.inline.line}` : ''}]` : ''
-      out.push(`- ${c.author.displayName}${where}: ${clip(c.body.replace(/\s+/g, ' '), LIMITS.commentBody)}`)
-    }
-  }
-
-  const ac = (i.jira?.acceptance ?? []).slice(0, LIMITS.acceptance)
-  if (i.jira) {
-    out.push('', `## Jira ${i.jira.key}: ${i.jira.summary}`, `Status: ${i.jira.status}`)
-    if (ac.length) {
-      out.push('Acceptance criteria:')
-      ac.forEach((c, n) => out.push(`- id=ac${n + 1} · ${c}`))
-    }
-  }
-
-  out.push('', '## Rules')
+  out.push('## Rules')
   let used = 0
   for (const r of i.rules) {
     const body = clip(r.body.trim(), LIMITS.ruleBody)
@@ -101,7 +127,9 @@ export function buildAssessPrompt(i: AssessPromptInput): string {
     if (used <= LIMITS.rulesTotal && body !== r.title) out.push(body)
     out.push('')
   }
+  if (!i.rules.length) out.push('(none: return an empty rules array)', '')
 
+  const ac = (i.jira?.acceptance ?? []).slice(0, LIMITS.acceptance)
   out.push(
     RESPONSE_FORMAT_HEADING,
     'Return JSON of exactly this shape:',
@@ -116,10 +144,50 @@ export function buildAssessPrompt(i: AssessPromptInput): string {
     '- Company and team rules are general documents (ADRs, guidelines): pass when nothing in them applies to these changes.',
     '- pass: the rule holds or does not apply to these changes. warn: doubtful. fail: clearly broken by this PR.',
     '- warn and fail only with evidence from the diff.',
-    `- riskFactors: up to ${LIMITS.riskFactors} factors not already in the facts above (diff size, migrations and Bugbot are counted). An empty array is fine.`,
+    `- riskFactors: up to ${LIMITS.riskFactors} factors the harness does not count itself (it already counts diff size, migrations and Bugbot). An empty array is fine.`,
     `- followUps: up to ${FOLLOW_UP_LIMITS.perAssessment} things worth doing that this PR does NOT need to merge: bugs nearby, missing tests, slow code, unclear docs. Not rule violations (those are verdicts) and not what reviewers already asked for. Priority 0 = a production bug, 1 = soon, 2 = normal, 3 = some day. An empty array is fine and usual.`
   )
+
+  out.push('', `# PR #${i.pr.id}: ${i.pr.title}`)
+  out.push(`Branch ${i.pr.sourceBranch} → ${i.pr.destinationBranch}, head ${i.pr.headCommit}`)
+  if (i.pr.description.trim()) out.push('', '## Description', clip(i.pr.description.trim(), LIMITS.description))
+
+  out.push('', `## Changed files (+${i.diff.linesAdded} −${i.diff.linesRemoved})`)
+  for (const f of i.diff.files.slice(0, 200)) out.push(`- ${f.status} ${f.path} (+${f.linesAdded} −${f.linesRemoved})`)
+  if (i.diff.files.length > 200) out.push(`- … ${i.diff.files.length - 200} more`)
+
+  if (i.patch) out.push('', '## Diff', '```diff', clip(compactPatch(i.patch), LIMITS.patch), '```')
+  else out.push('', 'No full diff available: read the changed files in the working folder.')
+
+  const open = i.comments.filter((c) => !c.deleted && !c.resolved).slice(0, LIMITS.comments)
+  if (open.length) {
+    out.push('', '## Open review comments (context, not rules)')
+    for (const c of open) {
+      const where = c.inline ? ` [${c.inline.path}${c.inline.line ? `:${c.inline.line}` : ''}]` : ''
+      out.push(`- ${c.author.displayName}${where}: ${clip(c.body.replace(/\s+/g, ' '), LIMITS.commentBody)}`)
+    }
+  }
+
+  if (i.jira) {
+    out.push('', `## Jira ${i.jira.key}: ${i.jira.summary}`, `Status: ${i.jira.status}`)
+    if (ac.length) {
+      out.push('Acceptance criteria:')
+      ac.forEach((c, n) => out.push(`- id=ac${n + 1} · ${c}`))
+    }
+  }
   return out.join('\n')
+}
+
+/** A rule that was not sent to the agent because it cannot apply to these files. */
+export function outOfScopeResult(rule: RepoRule): RuleResult {
+  return {
+    title: rule.title,
+    verdict: 'pass',
+    source: rule.source.path,
+    level: rule.level ?? 'repo',
+    ...(rule.url ? { url: rule.url } : {}),
+    outOfScope: true
+  }
 }
 
 const Output = z.object({

@@ -79,7 +79,9 @@ function SelfCheckBody() {
         </button>
       </div>
       <div className="sc-line" role="status">
-        {running ? <span className="waiting">{t.selfCheck.running(rows.length)}</span> : report ? <Summary r={report} /> : <span className="quiet">{t.selfCheck.never}</span>}
+        {running && <span className="waiting">{t.selfCheck.running(rows.length)}</span>}
+        {!running && report && <Summary r={report} />}
+        {!running && !report && <span className="quiet">{t.selfCheck.never}</span>}
         {status.text && <span className={status.bad ? 'bad' : 'quiet'}>{status.text}</span>}
       </div>
       {agentRun && !running && <div className="help sc-note">{t.selfCheck.agentRunHelp}</div>}

@@ -33,6 +33,9 @@ import { normalizeAppearance, type Appearance } from '@shared/themes'
 import { FollowUpBox } from './followups'
 import { RuleAdvisor } from './ruleAdvisor'
 import { MetricsBox } from './metrics'
+import { HealthBox } from './health'
+import { readRepoFacts } from './healthGit'
+import { demoRepoFacts } from './demo/health'
 import { doNowRequest, handoffMarkdown, slugify } from '@shared/domain/followups'
 import type { FollowUp, MemoryStatus } from '@shared/types'
 import { MEMORY_STATUSES } from '@shared/types'
@@ -216,6 +219,20 @@ export class AppController {
     bitbucket: () => this.bitbucket,
     repos: () => this.repos(),
     me: () => this.bitbucket.whoAmI()
+  })
+  private readonly health = new HealthBox({
+    store: () => this.snapshots,
+    repos: () => this.repos(),
+    language: () => this.language,
+    metrics: this.metrics,
+    followUps: this.box,
+    facts: async (s) => {
+      // demo repos point into the app's fixtures, which are not clones: canned facts
+      if (this.demoMode) return demoRepoFacts(s.id)
+      return s.localPath && (await this.worktrees.isGitRepo(s.localPath)) ? readRepoFacts(s.localPath) : null
+    },
+    rules: async (s) => (s.localPath ? (await loadRepoRules(s.localPath)).rules : []),
+    countIssues: (jql) => this.atlassian.countIssues(jql)
   })
 
   constructor(private readonly d: AppDeps) {
@@ -778,6 +795,8 @@ export class AppController {
 
       getRepoMetrics: async (repoId, opts) => this.metrics.metrics(repoId, opts),
       getPrJourney: async (key) => this.metrics.journey(await this.service.pullRequest(key)),
+      getHealth: async (repoId, opts) => this.health.report(repoId, opts ?? {}),
+      healthToInbox: async (repoId, ids) => this.health.toInbox(repoId, ids),
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)
         const ownSite = !!site && url.startsWith(`https://${site}/`)

@@ -116,6 +116,12 @@ export class FixtureAtlassianProvider implements AtlassianProvider {
   /** what the demo "created", for tests and for getIssue */
   readonly created: { key: string; fields: Record<string, unknown>; links: string[]; sprint?: number }[] = []
   private readonly next = Object.fromEntries(Object.entries(PROJECTS).map(([k, v]) => [k, v.next]))
+  async countIssues(jql: string): Promise<number> {
+    // open bugs per demo project; "Highest" narrows it
+    const project = /project\s*=\s*"?([A-Z][A-Z0-9]*)/.exec(jql)?.[1] ?? ''
+    const open = ({ PAY: 9, WEB: 4, UI: 1 } as Record<string, number>)[project] ?? 0
+    return /Highest/.test(jql) ? Math.min(open, project === 'PAY' ? 2 : 0) : open
+  }
   async whoAmI() {
     return { displayName: 'Demo user', email: 'demo@acme.example' }
   }

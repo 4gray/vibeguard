@@ -46,6 +46,7 @@ import type {
   JiraProjectMeta,
   RulePatch,
   RuleSuggestion,
+  HealthReport,
   MetricsScope,
   PrJourney,
   RepoMetrics
@@ -382,6 +383,10 @@ export interface VibeApi {
   getRepoMetrics(repoId: string, opts: { scope: MetricsScope; weeks: number; refresh?: boolean }): Promise<RepoMetrics>
   /** one PR's stops, compared with the repo, and what the agent cost on it */
   getPrJourney(key: string): Promise<PrJourney>
+  /** the free health checks (git, pipelines, Bugbot, Jira); cached for half an hour unless refreshed */
+  getHealth(repoId: string, opts?: { refresh?: boolean }): Promise<HealthReport>
+  /** puts chosen findings into the Inbox; ones already there are left alone */
+  healthToInbox(repoId: string, ids: string[]): Promise<HealthReport>
 
   openExternal(url: string): Promise<void>
 }
@@ -455,6 +460,8 @@ export const API_METHODS = [
   'exportMemories',
   'getRepoMetrics',
   'getPrJourney',
+  'getHealth',
+  'healthToInbox',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

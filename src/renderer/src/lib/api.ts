@@ -18,7 +18,8 @@ export const keys = {
   followUps: ['followups'] as const,
   memories: ['memories'] as const,
   metrics: (repoId: string, scope: MetricsScope, weeks: number) => ['metrics', repoId, scope, weeks] as const,
-  journey: (key: string) => ['journey', key] as const
+  journey: (key: string) => ['journey', key] as const,
+  health: (repoId: string) => ['health', repoId] as const
 }
 
 /** Memory; local and cheap, read by the rail for its "to review" count. */
@@ -97,6 +98,24 @@ export function useRefreshMetrics(repoId: string, scope: MetricsScope, weeks: nu
       void qc.invalidateQueries({ queryKey: ['metrics', repoId] })
     }
   })
+}
+
+/** The free health checks; main caches them for half an hour. */
+export function useHealth(repoId: string) {
+  return useQuery({ queryKey: keys.health(repoId), queryFn: () => api.getHealth(repoId), staleTime: 5 * 60_000 })
+}
+
+/** Check again, or send findings to the Inbox; both answer with the new report. */
+export function useHealthActions(repoId: string) {
+  const qc = useQueryClient()
+  const done = (r: Awaited<ReturnType<typeof api.getHealth>>) => {
+    qc.setQueryData(keys.health(repoId), r)
+    void qc.invalidateQueries({ queryKey: keys.followUps })
+  }
+  return {
+    recheck: useMutation({ mutationFn: () => api.getHealth(repoId, { refresh: true }), onSuccess: done }),
+    toInbox: useMutation({ mutationFn: (ids: string[]) => api.healthToInbox(repoId, ids), onSuccess: done })
+  }
 }
 
 export function usePrJourney(key: string, enabled: boolean) {

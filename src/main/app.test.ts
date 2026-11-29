@@ -1015,3 +1015,42 @@ describe('metrics', () => {
     expect(j.spend.map((s) => s.kind)).toContain('assess')
   })
 })
+
+describe('health', () => {
+  it('runs the free checks on the demo repo and sends P0–P1 to the Inbox by itself', async () => {
+    const { api } = controller()
+    const r = await api.getHealth('acme/payments-api')
+    const byCheck = Object.fromEntries(r.checks.map((c) => [c.id, c]))
+    expect(byCheck.env?.count).toBe(1)
+    expect(byCheck.flaky?.status).toBe('found')
+    expect(byCheck.jira?.note).toBe('PAY · 2 Highest')
+    expect(r.hotspots[0]?.path).toBe('src/refunds/refund.service.ts')
+    expect(r.hotspots.find((h) => h.path === 'src/payouts/batch.ts')?.tested).toBe(false)
+    const titles = r.findings.map((f) => `P${f.priority} ${f.title}`)
+    expect(titles).toContain('P1 deploy/staging.env is tracked in git')
+    expect(titles).toContain('P1 Flaky pipeline step test:integration')
+    expect(titles).toContain('P2 Add tests next to src/payouts/batch.ts')
+    expect(titles).toContain('P3 No rule covers scripts/payouts/')
+    expect(titles.some((t) => t.startsWith('P3 Old TODO in charge.ts'))).toBe(true)
+    // the fresh TODO in refund.service.ts is not old enough
+    expect(titles.some((t) => t.includes('idempotency keys table'))).toBe(false)
+    expect(r.autoInboxed).toBe(2)
+    const inbox = await api.listFollowUps()
+    expect(inbox.items.filter((f) => f.origin.kind === 'health').map((f) => f.priority)).toEqual([1, 1])
+    expect(r.findings.filter((f) => f.priority <= 1).every((f) => f.followUp?.status === 'new')).toBe(true)
+    expect(r.trend).toHaveLength(1)
+    expect(r.trend[0]?.open).toBe(2)
+  })
+
+  it('sends a chosen finding to the Inbox once and keeps it after a refresh', async () => {
+    const { api } = controller()
+    const r = await api.getHealth('acme/payments-api')
+    const p2 = r.findings.find((f) => f.priority === 2) as NonNullable<(typeof r.findings)[number]>
+    const after = await api.healthToInbox('acme/payments-api', [p2.id, p2.id])
+    expect(after.findings.find((f) => f.id === p2.id)?.followUp?.status).toBe('new')
+    const again = await api.getHealth('acme/payments-api', { refresh: true })
+    expect(again.autoInboxed).toBe(2)
+    expect(again.findings.find((f) => f.id === p2.id)?.firstSeen).toBe(p2.firstSeen)
+    expect((await api.listFollowUps()).items.filter((f) => f.origin.kind === 'health')).toHaveLength(3)
+  })
+})

@@ -87,6 +87,16 @@ export class MetricsBox {
     return Object.values(this.cache(repoId).flows)
   }
 
+  /** Merged PRs and runs of the last `weeks`, synced if stale; the cached ones when Bitbucket fails. */
+  async data(repoId: string, weeks: number): Promise<{ flows: PrFlow[]; runs: PipelineRun[] }> {
+    const cache = await this.sync(repoId, weeks, false).catch(() => this.cache(repoId))
+    const from = this.now() - weeks * WEEK
+    return {
+      flows: Object.values(cache.flows).filter((f) => f.closedOn && Date.parse(f.closedOn) >= from),
+      runs: cache.runs.filter((r) => Date.parse(r.createdOn) >= from)
+    }
+  }
+
   async metrics(repoId: string, opts: { scope: MetricsScope; weeks: number; refresh?: boolean }): Promise<RepoMetrics> {
     const weeks = Math.max(1, Math.min(26, Math.round(opts.weeks)))
     const cache = await this.sync(repoId, weeks * 2, opts.refresh ?? false)

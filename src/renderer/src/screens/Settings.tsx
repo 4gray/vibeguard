@@ -41,6 +41,9 @@ export function SettingsRail({ current }: { current: string }) {
         <RailItem on={current === 'company-rules'} onClick={() => go({ screen: 'company-rules' })}>
           {t.rail.companyRules}
         </RailItem>
+        <RailItem on={current === 'appearance'} onClick={() => go({ screen: 'appearance' })}>
+          {t.rail.appearance}
+        </RailItem>
       </div>
       {acc && (
         <div className="meter">

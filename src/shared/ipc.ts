@@ -1,3 +1,4 @@
+import type { Appearance } from './themes'
 import type {
   UiLanguage,
   AccountState,
@@ -184,6 +185,8 @@ export interface VibeApi {
   testCursor(): Promise<CursorTestResult>
   setDemoWithCursor(on: boolean): Promise<AccountState>
   setLanguage(lang: UiLanguage): Promise<AccountState>
+  /** theme and light/dark mode; main follows it for native chrome and the window background */
+  setAppearance(appearance: Appearance): Promise<Appearance>
   /** spend per day, newest first */
   getUsageHistory(days: number): Promise<Usage[]>
   /** creates/updates the PR worktree and opens it in the Cursor app */
@@ -228,6 +231,7 @@ export const API_METHODS = [
   'setDemoWithCursor',
   'openInCursor',
   'setLanguage',
+  'setAppearance',
   'getUsageHistory',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]

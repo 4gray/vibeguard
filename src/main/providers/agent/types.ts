@@ -1,5 +1,7 @@
 import type { AssessStep, Assessment, ChatMessage, DiffStat, JiraIssue, Memory, PrComment, PullRequest, RepoRule, UiLanguage } from '@shared/types'
 import type { LearnedDraft, LearnPromptInput } from '@shared/domain/memory'
+import type { TicketPromptInput, TicketRewrite } from '@shared/domain/jiraDraft'
+import type { RulePromptInput, RuleReply as RuleWording } from '@shared/domain/ruleSuggestions'
 
 export interface AssessInput {
   pr: PullRequest
@@ -80,6 +82,28 @@ export interface SummarizeReply {
   costUsd: number
 }
 
+export interface TicketInput extends TicketPromptInput {
+  model: string
+  /** any folder the agent may start in; the draft is in the prompt */
+  cwd: string
+}
+
+export interface TicketReply extends TicketRewrite {
+  tokens: number
+  costUsd: number
+}
+
+export interface RuleInput extends RulePromptInput {
+  model: string
+  /** any folder; the rule files are in the prompt */
+  cwd: string
+}
+
+export interface RuleReply extends RuleWording {
+  tokens: number
+  costUsd: number
+}
+
 export interface ProposeReply {
   /** what the agent says it changed, in the UI language */
   summary: string
@@ -105,6 +129,10 @@ export interface AgentProvider {
   summarize(input: SummarizeInput): Promise<SummarizeReply>
   /** proposes memories from review comments and tickets */
   learn(input: LearnInput): Promise<LearnReply>
+  /** rewrites a Jira draft in the team's style; nothing is sent to Jira */
+  writeTicket(input: TicketInput): Promise<TicketReply>
+  /** writes the wording of one rule suggestion; nothing is written to disk */
+  writeRule(input: RuleInput): Promise<RuleReply>
   /** drops the cached chat agent for a PR, e.g. when its worktree moved to a new commit */
   resetChat?(prKey: string): void
   dispose?(): void
@@ -135,6 +163,12 @@ export class UnavailableAgentProvider implements AgentProvider {
     throw new AgentUnavailableError()
   }
   async learn(): Promise<LearnReply> {
+    throw new AgentUnavailableError()
+  }
+  async writeTicket(): Promise<TicketReply> {
+    throw new AgentUnavailableError()
+  }
+  async writeRule(): Promise<RuleReply> {
     throw new AgentUnavailableError()
   }
 }

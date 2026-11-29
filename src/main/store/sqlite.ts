@@ -51,6 +51,14 @@ export class SqliteStore implements Store {
       | undefined
     return row ? (JSON.parse(row.json) as Assessment) : undefined
   }
+  latestAssessments(repoId: string): Assessment[] {
+    // pr_key is "workspace/slug#id"; GLOB keeps "_" and "%" in slugs literal
+    const pattern = `${repoId.replace(/[[\]*?]/g, '[$&]')}#*`
+    const rows = this.db
+      .prepare('SELECT a.json FROM assessments a WHERE a.pr_key GLOB ? AND a.id = (SELECT MAX(id) FROM assessments b WHERE b.pr_key = a.pr_key) ORDER BY a.created_on DESC')
+      .all(pattern) as { json: string }[]
+    return rows.map((r) => JSON.parse(r.json) as Assessment)
+  }
   getChat(prKey: string): ChatMessage[] {
     const rows = this.db.prepare('SELECT json FROM chat WHERE pr_key = ? ORDER BY id').all(prKey) as { json: string }[]
     return rows.map((r) => JSON.parse(r.json) as ChatMessage)

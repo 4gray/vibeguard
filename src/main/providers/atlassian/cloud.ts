@@ -1,4 +1,4 @@
-import type { ConfluenceSource, JiraIssue, JiraStatusCategory } from '@shared/types'
+import type { ConfluenceSource, JiraCreated, JiraFieldInfo, JiraIssue, JiraProjectMeta, JiraStatusCategory } from '@shared/types'
 import { acceptanceFrom, adfToText, decisionFirst, storageToText } from '@shared/domain/atlassianText'
 import type { AtlassianProvider, ConfluencePage } from './types'
 
@@ -21,10 +21,20 @@ export interface AtlassianCloudOptions {
 export class AtlassianHttpError extends Error {
   constructor(
     readonly status: number,
-    readonly path: string
+    readonly path: string,
+    /** what Jira said was wrong, e.g. "Team: Team is required." */
+    readonly detail = ''
   ) {
     super(status === 401 || status === 403 ? 'atlassian-unauthorized' : `Atlassian ${status} for ${path}`)
   }
+}
+
+/** Jira's error body → one line: `errorMessages` plus `field: message` pairs. */
+export function jiraErrorText(body: unknown): string {
+  const b = obj(body)
+  const msgs = Array.isArray(b.errorMessages) ? b.errorMessages.map(str).filter(Boolean) : []
+  const fields = Object.entries(obj(b.errors)).map(([k, v]) => `${k}: ${str(v)}`)
+  return [...msgs, ...fields].join('; ').slice(0, 500)
 }
 
 /** "acme" → "https://acme.atlassian.net"; anything else keeps its host. */
@@ -69,8 +79,13 @@ export class CloudAtlassianProvider implements AtlassianProvider {
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
       }
     })
-    if (!res.ok) throw new AtlassianHttpError(res.status, path.split('?')[0] as string)
-    return (await res.json()) as T
+    if (!res.ok) {
+      const detail = body === undefined ? '' : jiraErrorText(await res.json().catch(() => null))
+      throw new AtlassianHttpError(res.status, path.split('?')[0] as string, detail)
+    }
+    // 204: Jira answers some writes (sprint moves) with no body
+    if (res.status === 204) return undefined as T
+    return (await res.json().catch(() => undefined)) as T
   }
 
   async whoAmI(): Promise<{ displayName: string; email?: string }> {
@@ -154,5 +169,72 @@ export class CloudAtlassianProvider implements AtlassianProvider {
       path = next ? (next.startsWith('/wiki') ? next : `/wiki${next}`) : null
     }
     return out
+  }
+
+  async createMeta(project: string, issueType?: string): Promise<JiraProjectMeta> {
+    const p = encodeURIComponent(project.trim().toUpperCase())
+    let types: Obj[]
+    try {
+      const r = obj(await this.call(`/rest/api/3/issue/createmeta/${p}/issuetypes?maxResults=100`))
+      types = list(r.issueTypes ?? r.values)
+    } catch (e) {
+      if (e instanceof AtlassianHttpError && (e.status === 404 || e.status === 400)) throw new Error('jira-project-unknown', { cause: e })
+      throw e
+    }
+    const usable = types.filter((t) => !t.subtask && str(t.name))
+    const want = issueType?.trim().toLowerCase()
+    const chosen = usable.find((t) => str(t.name).toLowerCase() === want) ?? usable.find((t) => !/epic/i.test(str(t.name))) ?? usable[0]
+    if (!chosen) throw new Error('jira-project-unknown')
+    const r = obj(await this.call(`/rest/api/3/issue/createmeta/${p}/issuetypes/${encodeURIComponent(str(chosen.id))}?maxResults=200`))
+    const raw = list(r.fields ?? r.values)
+    const fields = raw.map(fieldInfo).filter((f) => f.id)
+    const prio = raw.find((f) => str(f.fieldId ?? f.key) === 'priority')
+    return {
+      project: project.trim().toUpperCase(),
+      issueTypes: usable.map((t) => str(t.name)),
+      issueType: str(chosen.name),
+      fields,
+      priorities: prio ? list(prio.allowedValues).map((v) => str(v.name)).filter(Boolean) : []
+    }
+  }
+
+  async createIssue(fields: Record<string, unknown>): Promise<JiraCreated> {
+    const r = obj(await this.call('/rest/api/3/issue', { fields }))
+    const key = str(r.key)
+    if (!key) throw new Error('jira-create-failed')
+    return { key, url: `${this.base}/browse/${key}` }
+  }
+
+  async addRemoteLink(key: string, url: string, title: string): Promise<void> {
+    await this.call(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`, { object: { url, title: title.slice(0, 255) } })
+  }
+
+  async activeSprint(boardId: number): Promise<{ id: number; name: string } | null> {
+    const r = obj(await this.call(`/rest/agile/1.0/board/${boardId}/sprint?state=active&maxResults=5`))
+    const s = list(r.values)[0]
+    return s && Number(s.id) ? { id: Number(s.id), name: str(s.name) } : null
+  }
+
+  async addToSprint(sprintId: number, key: string): Promise<void> {
+    await this.call(`/rest/agile/1.0/sprint/${sprintId}/issue`, { issues: [key] })
+  }
+}
+
+const list = (v: unknown): Obj[] => (Array.isArray(v) ? v.map(obj) : [])
+
+/** One createmeta field → what the draft form can fill: text, number, a single option, or nothing. */
+function fieldInfo(f: Obj): JiraFieldInfo {
+  const schema = obj(f.schema)
+  const type = str(schema.type)
+  const options = list(f.allowedValues).map((v) => str(v.value) || str(v.name)).filter(Boolean)
+  const kind: JiraFieldInfo['kind'] =
+    type === 'option' && options.length ? 'option' : type === 'number' ? 'number' : type === 'string' || type === 'date' ? 'string' : 'unsupported'
+  return {
+    id: str(f.fieldId) || str(f.key),
+    name: str(f.name),
+    required: f.required === true,
+    kind,
+    ...(kind === 'option' ? { options } : {}),
+    ...(f.hasDefaultValue === true ? { hasDefault: true } : {})
   }
 }

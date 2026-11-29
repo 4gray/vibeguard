@@ -262,6 +262,10 @@ function Detail({ m, data }: { m: Memory; data: MemoryList }) {
   const s = evidenceSummary(m)
   const act = (patch: MemoryPatch) => update.mutate({ id: m.id, patch })
   const shown = all ? m.evidence : m.evidence.slice(0, 3)
+  const toRule = useMutation({
+    mutationFn: () => api.ruleFromMemory(m.id),
+    onSuccess: (r) => go({ screen: 'rules', repoId: r.repoId, id: r.id })
+  })
 
   const copyRule = async () => {
     const globs = m.globs?.length ? `globs: ${m.globs.join(', ')}\nalwaysApply: false` : 'alwaysApply: true'
@@ -382,9 +386,17 @@ function Detail({ m, data }: { m: Memory; data: MemoryList }) {
         <section className="share">
           <h4>{t.memory.shareTitle}</h4>
           <p>{t.memory.shareText}</p>
-          <button type="button" className="btn" onClick={() => void copyRule()}>
-            {copied ? t.memory.copied : t.memory.copyRule}
-          </button>
+          <div className="row">
+            {m.status === 'active' && (
+              <button type="button" className="btn" disabled={toRule.isPending} onClick={() => toRule.mutate()}>
+                {t.memory.toRule}
+              </button>
+            )}
+            <button type="button" className={m.status === 'active' ? 'btn ghost' : 'btn'} onClick={() => void copyRule()}>
+              {copied ? t.memory.copied : t.memory.copyRule}
+            </button>
+          </div>
+          {toRule.error && <p className="help err">{errorText(toRule.error)}</p>}
         </section>
       </div>
     </aside>

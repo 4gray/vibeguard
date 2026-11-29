@@ -200,3 +200,20 @@ describe('CursorAgentProvider.chat', () => {
     expect(sdk.calls.filter((c) => c.kind === 'send').at(-1)?.message).toMatch(/^You help the author[\s\S]*One more question$/)
   })
 })
+
+describe('CursorAgentProvider.writeTicket', () => {
+  const draft = { project: 'PAY', issueType: 'Task', summary: 'Cover cancel', description: 'No contract test.', acceptance: [] }
+
+  it('sends the draft once and reads the JSON reply', async () => {
+    const sdk = new MockCursorSdk({ script: { reply: () => 'Sure:\n{"summary": "Add a contract test for cancel", "description": "## Problem\\nNo test.", "acceptance": ["test/contract covers 409"]}' } })
+    const r = await new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() }).writeTicket({ draft, notes: ['PAY keeps a Definition of done'], model: 'composer-2.5', cwd: '/tmp' })
+    expect(r).toMatchObject({ summary: 'Add a contract test for cancel', description: '## Problem\nNo test.', acceptance: ['test/contract covers 409'] })
+    expect(r.tokens).toBeGreaterThan(0)
+    expect(sdk.calls.filter((c) => c.kind === 'close')).toHaveLength(1)
+  })
+
+  it('fails on a reply without JSON', async () => {
+    const sdk = new MockCursorSdk({ script: { reply: () => 'I cannot.' } })
+    await expect(new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: ids() }).writeTicket({ draft, notes: [], model: 'composer-2.5', cwd: '/tmp' })).rejects.toThrow('cursor-bad-output')
+  })
+})

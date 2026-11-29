@@ -21,7 +21,7 @@ VibeGuard is a desktop app (Electron) for the PRs you author and review. It coll
 - **Changes you review first**: in **Change** mode the agent edits a scratch copy of the PR head; you read the diff, pick files, ask for another revision, and apply it to your checkout as uncommitted edits.
 - **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
 
-Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox) and [phase 5](docs/PHASE5.md) (memory). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory) and [phase 6](docs/PHASE6.md) (rule suggestions). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ## Install
 

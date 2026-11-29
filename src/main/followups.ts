@@ -133,8 +133,8 @@ export class FollowUpBox {
     return next
   }
 
-  /** Records a "Do now" change or a handoff on the item. */
-  mark(id: string, fields: Partial<Pick<FollowUp, 'changeId' | 'handoff' | 'status'>>): FollowUp {
+  /** Records a "Do now" change, a handoff or a Jira ticket on the item. */
+  mark(id: string, fields: Partial<Pick<FollowUp, 'changeId' | 'handoff' | 'status' | 'jira'>>): FollowUp {
     const cur = this.get(id)
     const next: FollowUp = { ...cur, ...fields, updatedOn: new Date(this.now()).toISOString() }
     if (next.status !== 'later') delete next.later

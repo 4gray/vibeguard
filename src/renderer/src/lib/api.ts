@@ -90,6 +90,13 @@ export function useAssess() {
   })
 }
 
+export const ruleKeys = { list: (repoId: string) => ['rule-suggestions', repoId] as const }
+
+/** Rule suggestions of a repo: counted locally, so listing them is free. */
+export function useRuleSuggestions(repoId: string | undefined) {
+  return useQuery({ queryKey: ruleKeys.list(repoId ?? ''), queryFn: () => api.listRuleSuggestions(repoId as string), enabled: !!repoId })
+}
+
 /** Strips Electron's "Error invoking remote method 'vg:x': Error: " prefix and turns known codes into text. */
 export function errorText(e: unknown): string {
   const m = (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')
@@ -101,5 +108,8 @@ export function codeText(m: string): string {
   const codes = t.errors.codes as Record<string, string>
   const pre = /^(.+#\d+): (.+)$/.exec(m)
   if (pre) return `${pre[1]}: ${codes[pre[2] as string] ?? pre[2]}`
+  // "jira-missing: Team" → "Fill in: Team"
+  const withDetail = /^([a-z][a-z-]+): (.+)$/.exec(m)
+  if (withDetail && codes[withDetail[1] as string]) return `${codes[withDetail[1] as string]}: ${withDetail[2]}`
   return codes[m] ?? m
 }

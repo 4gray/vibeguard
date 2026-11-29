@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { CriticalPath, EvalTrigger, RepoSettings, RuleLayer, Severity } from '@shared/types'
+import type { CriticalPath, EvalTrigger, JiraCreateSettings, RepoSettings, RuleLayer, Severity } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { toHarnessYaml } from '@shared/domain/harness'
+import { projectFromPattern } from '@shared/domain/jiraDraft'
 import { t } from '../i18n'
-import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview } from '../lib/api'
+import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview, useRuleSuggestions } from '../lib/api'
 import { go } from '../lib/route'
 import { homeShort, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
@@ -24,9 +25,7 @@ export function SettingsRail({ current }: { current: string }) {
         <h6>{t.rail.repos}</h6>
         {!repos.length && <p className="quiet" style={{ margin: '0 10px' }}>{t.settings.noRepos}</p>}
         {repos.map((r) => (
-          <RailItem key={r.id} on={current === r.id} onClick={() => go({ screen: 'settings', repoId: r.id })}>
-            {r.slug}
-          </RailItem>
+          <RepoRailItems key={r.id} id={r.id} slug={r.slug} current={current} />
         ))}
         <RailItem className="add" on={current === 'add-repo'} onClick={() => go({ screen: 'add-repo' })}>
           {t.rail.addRepo}
@@ -63,6 +62,24 @@ export function SettingsRail({ current }: { current: string }) {
         </div>
       )}
     </nav>
+  )
+}
+
+/** A repo, and under the one in view its rule suggestions with the open count. */
+function RepoRailItems({ id, slug, current }: { id: string; slug: string; current: string }) {
+  const here = current === id || current === `rules:${id}`
+  const q = useRuleSuggestions(here ? id : undefined)
+  return (
+    <>
+      <RailItem on={current === id} onClick={() => go({ screen: 'settings', repoId: id })}>
+        {slug}
+      </RailItem>
+      {here && (
+        <RailItem className="sub" on={current === `rules:${id}`} onClick={() => go({ screen: 'rules', repoId: id })} count={q.data?.open ? String(q.data.open) : undefined}>
+          {t.rules.title}
+        </RailItem>
+      )}
+    </>
   )
 }
 
@@ -131,6 +148,21 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
   const regexOk = validRegex(s.jiraKeyPattern)
   const set = <K extends keyof RepoSettings>(k: K, v: RepoSettings[K]) => {
     setS((prev) => ({ ...prev, [k]: v }))
+    setStatus('')
+  }
+  const jc = s.jiraCreate ?? {}
+  const [labelsText, setLabelsText] = useState((jc.labels ?? []).join(', '))
+  /** empty values are dropped, and an empty block with them: an untouched repo saves as before */
+  const setCreate = (patch: Partial<JiraCreateSettings>) => {
+    setS((prev) => {
+      const next: JiraCreateSettings = { ...prev.jiraCreate, ...patch }
+      for (const k of Object.keys(next) as (keyof JiraCreateSettings)[]) {
+        const v = next[k]
+        if (v === undefined || v === '' || v === false || (Array.isArray(v) && !v.length)) delete next[k]
+      }
+      const { jiraCreate: _drop, ...rest } = prev
+      return Object.keys(next).length ? { ...rest, jiraCreate: next } : rest
+    })
     setStatus('')
   }
 
@@ -327,6 +359,65 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
                 />
               </div>
               <div className="help">{t.settings.jiraAcceptanceHelp}</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="sect">
+          <h2>{t.settings.jiraCreate}</h2>
+          <div className="grid2">
+            <div className="field">
+              <label htmlFor="jcproject">{t.settings.jiraProject}</label>
+              <div className="input mono">
+                <input
+                  id="jcproject"
+                  value={jc.project ?? ''}
+                  placeholder={projectFromPattern(s.jiraKeyPattern) ?? 'PAY'}
+                  onChange={(e) => setCreate({ project: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="help">{t.settings.jiraProjectHelp}</div>
+            </div>
+            <div className="field">
+              <label htmlFor="jcboard">{t.settings.jiraBoard}</label>
+              <div className="input mono">
+                <input
+                  id="jcboard"
+                  inputMode="numeric"
+                  value={jc.boardId ?? ''}
+                  placeholder="12"
+                  onChange={(e) => {
+                    const n = Number(e.target.value.replace(/\D/g, ''))
+                    setCreate({ boardId: n > 0 ? n : undefined, ...(n > 0 ? {} : { sprint: false }) })
+                  }}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="help">{t.settings.jiraBoardHelp}</div>
+            </div>
+            <div className="field">
+              <label htmlFor="jclabels">{t.settings.jiraLabels}</label>
+              <div className="input mono">
+                <input
+                  id="jclabels"
+                  value={labelsText}
+                  placeholder="from-review"
+                  onChange={(e) => {
+                    setLabelsText(e.target.value)
+                    setCreate({ labels: e.target.value.split(',').map((x) => x.trim().replace(/\s+/g, '-')).filter(Boolean) })
+                  }}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="help">{t.settings.jiraLabelsHelp}</div>
+            </div>
+            <div className="field">
+              <span className="label">{t.settings.jiraSprint}</span>
+              <div className="switch-line">
+                <Switch on={!!jc.sprint} disabled={!jc.boardId} label={t.settings.jiraSprint} onChange={(v) => setCreate({ sprint: v })} />
+                <span>{jc.boardId ? t.settings.jiraSprintOn(jc.boardId) : t.settings.jiraSprintNeedsBoard}</span>
+              </div>
             </div>
           </div>
         </div>

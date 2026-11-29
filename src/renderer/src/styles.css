@@ -200,6 +200,10 @@ table.rules { width: 100%; border-collapse: collapse; }
 .rules .src { color: var(--ink-3); font-size: 12px; margin-top: 1px; }
 .rules .ev { margin-top: 5px; color: var(--ink-2); }
 .rules tr.more td { color: var(--ink-3); border-bottom: 0; }
+.rules td.nr { width: 1%; white-space: nowrap; text-align: right; padding-right: 0; font-size: 12px; color: var(--ink-3); }
+.rules td.nr .nr-btn { color: var(--ink-3); text-decoration-color: var(--rule-strong); opacity: 0; }
+.rules tr:hover td.nr .nr-btn, .rules td.nr .nr-btn:focus-visible { opacity: 1; }
+.rules td.nr .marked .linkish { color: var(--ink-2); }
 .rules tr.more button { background: none; border: 0; padding: 0; color: var(--ink-3); }
 .rules tr.more button:hover { color: var(--ink); }
 .ac { display: grid; grid-template-columns: 18px 1fr; gap: 4px; padding: 3px 0; color: var(--ink-2); }
@@ -798,6 +802,14 @@ blockquote.quote .by { display: block; margin-top: 2px; font-size: 12px; color: 
 .inline-form .input input { width: 100%; border: 0; background: none; outline: none; }
 .help.ok-note { color: var(--ink-2); }
 .handoff { border-top: 1px solid var(--rule); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.jira-draft { gap: 10px; }
+.jira-draft .jd-grid3 { display: grid; grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.jira-draft .jd-grid2 { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 10px; }
+.jira-draft .field label, .jira-draft .field .label { margin-bottom: 4px; }
+.jira-draft .input .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jira-draft .help { margin-top: 0; }
+.jira-draft .field .help { margin-top: 4px; }
+.jira-draft .switch-line { min-height: 24px; font-size: 12.5px; }
 pre.ho { margin: 0; padding: 12px; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; font: 11.5px/1.6 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 
 /* PR page: the Follow-ups block reuses the rules table rhythm */
@@ -847,6 +859,39 @@ table.rules.fu tr.link-row:hover .rowlink { text-decoration: underline; text-dec
 .msg.remembered .who2 svg.i { width: 12px; height: 12px; color: var(--ok); }
 .msg.remembered .mem-acts { margin-top: 3px; font-size: 12px; color: var(--ink-3); }
 .msg.remembered .mem-acts .linkish { text-decoration-color: var(--rule-strong); }
+
+/* ---------- rule suggestions ---------- */
+.rail .item.sub { padding-left: 22px; font-size: 12.5px; color: var(--ink-2); }
+.rail .item.sub.on { color: var(--ink); }
+.rsug .sub { max-width: 860px; }
+.rs-list { margin-top: 18px; max-width: 960px; border-top: 1px solid var(--rule); }
+.rs-row { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.rs-kind { font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding-top: 1px; }
+.rs-body { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rs-title { align-self: flex-start; background: none; border: 0; padding: 0; text-align: left; font-weight: 600; color: var(--ink); }
+.rs-title:hover { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.rs-facts { font-size: 12.5px; color: var(--ink-3); }
+.rs-summary { margin: 2px 0 0; color: var(--ink-2); }
+.rs-row .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.rs-row .help { margin-top: 0; }
+.rs-patch { border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; background: var(--sheet); }
+.rs-path { padding: 6px 10px; font-size: 11.5px; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.rs-diff { margin: 0; padding: 6px 0; font: 11.5px/1.65 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; }
+.rs-diff > div { padding: 0 10px 0 0; }
+.rs-diff .sg { display: inline-block; width: 22px; text-align: center; color: var(--ink-3); user-select: none; }
+.rs-diff .add { background: var(--add-wash); color: var(--ink); }
+.rs-diff .add .sg { color: var(--ok); }
+.rs-diff .del { background: var(--del-wash); }
+.rs-diff .del .sg { color: var(--fail); }
+.rs-text { margin: 0; padding: 10px 12px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; font-size: 12.5px; white-space: pre-wrap; color: var(--ink-2); }
+.rs-edit textarea { font: 11.5px/1.65 var(--mono); }
+.rs-done-h { margin: 28px 0 0; font-size: 14px; font-weight: 600; }
+.rs-row.done { padding: 9px 0; }
+.rs-row.done .rs-kind { font-weight: 500; color: var(--ink-3); }
+.rs-done-line { font-size: 12.5px; color: var(--ink-2); }
+.rs-done-title { color: var(--ink); }
+.rs-empty { margin-top: 18px; }
+.rs-foot { margin-top: 18px; max-width: 860px; }
 
 /* ---------- PR chat: conversations by source, threads under line and log questions ---------- */
 .chatpanel .chathead:has(+ .chatfilter) { border-bottom: 0; padding-bottom: 6px; margin-bottom: 0; }

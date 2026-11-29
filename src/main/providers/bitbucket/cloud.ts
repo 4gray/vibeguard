@@ -1,6 +1,7 @@
-import type { DiffStat, MergeChecks, Pipeline, PipelineStep, PrComment, PrRole, PrState, PullRequest, UserRef } from '@shared/types'
+import type { DiffStat, MergeChecks, Pipeline, PipelineStep, PrActivity, PrComment, PrRole, PrState, PullRequest, UserRef } from '@shared/types'
 import type { BitbucketProvider, RepoRef } from './types'
 import type {
+  RawActivity,
   RawBranchRestriction,
   RawComment,
   RawDiffStat,
@@ -12,6 +13,7 @@ import type {
 } from './raw'
 import {
   extractFailureExcerpt,
+  mapActivity,
   mapComment,
   mapDiffStat,
   mapPipeline,
@@ -151,6 +153,39 @@ export class CloudBitbucketProvider implements BitbucketProvider {
       hasConflicts: conflictedFiles.length > 0,
       conflictedFiles
     }
+  }
+
+  async listRepoPullRequests(repo: RepoRef, state: PrState, updatedSince: string): Promise<PullRequest[]> {
+    const q = encodeURIComponent(`state="${state}" AND updated_on > ${updatedSince}`)
+    const fields = encodeURIComponent('+values.participants')
+    const raw = await this.all<RawPullRequest>(
+      `${repoPath(repo)}/pullrequests?q=${q}&state=${state}&fields=${fields}&pagelen=50&sort=-updated_on`
+    )
+    return raw.map((r) => mapPullRequest(r, repo.workspace, repo.slug))
+  }
+
+  async listActivity(repo: RepoRef, id: number): Promise<PrActivity[]> {
+    const raw = await this.all<RawActivity>(`${repoPath(repo)}/pullrequests/${id}/activity?pagelen=50`)
+    return raw.flatMap((a) => {
+      const m = mapActivity(a)
+      return m ? [m] : []
+    })
+  }
+
+  /** Pages back until the runs are older than `since`; a busy repo does not page through its whole history. */
+  async listRepoPipelines(repo: RepoRef, since: string): Promise<Pipeline[]> {
+    const web = `https://bitbucket.org/${encodeURIComponent(repo.workspace)}/${encodeURIComponent(repo.slug)}`
+    const cut = Date.parse(since)
+    const out: Pipeline[] = []
+    let next: string | undefined = `${repoPath(repo)}/pipelines/?sort=-created_on&pagelen=100`
+    for (let i = 0; next && i < this.maxPages; i++) {
+      const page: RawPage<RawPipeline> = await this.get<RawPage<RawPipeline>>(next)
+      const mapped = page.values.map((p) => mapPipeline(p, web))
+      out.push(...mapped.filter((p) => Date.parse(p.createdOn) >= cut))
+      if (mapped.some((p) => Date.parse(p.createdOn) < cut)) break
+      next = page.next
+    }
+    return out
   }
 
   // ---------- http ----------

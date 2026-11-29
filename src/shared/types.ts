@@ -86,6 +86,8 @@ export interface Pipeline {
   completedOn?: string
   /** the build on bitbucket.org */
   url?: string
+  /** branch it ran on; set by the repo-wide listing the metrics read */
+  branch?: string
   steps: PipelineStep[]
 }
 
@@ -869,3 +871,147 @@ export interface RuleSuggestion {
   dismissedAt?: string
   applied?: { at: string; paths: string[]; demo?: boolean }
 }
+
+// ---------- metrics ----------
+
+/** One entry of a PR's Bitbucket activity feed. */
+export type PrActivity =
+  | { kind: 'comment'; at: string; user: UserRef; comment: PrComment }
+  | { kind: 'approval'; at: string; user: UserRef }
+  | { kind: 'changes-requested'; at: string; user: UserRef }
+  /** state changes and pushes; `commit` is the source head after the update */
+  | { kind: 'update'; at: string; user: UserRef; state: PrState; commit?: string }
+
+/** A reviewer's part in one PR. */
+export interface FlowReviewer {
+  user: UserRef
+  /** first comment, approval or change request */
+  firstOn: string
+  approved: boolean
+  bot: boolean
+}
+
+/** One PR's way from open to merge, condensed from its activity: what the metrics count. */
+export interface PrFlow {
+  key: string
+  id: number
+  title: string
+  author: UserRef
+  state: PrState
+  branch: string
+  destination: string
+  createdOn: string
+  /** merged or declined; absent while open */
+  closedOn?: string
+  /** first comment, approval or change request by a person other than the author (bots do not count) */
+  firstReviewOn?: string
+  /** the last approval before the close */
+  lastApprovalOn?: string
+  lines: number
+  files: number
+  /** pushes to the source branch after the first review */
+  pushesAfterReview: number
+  reviewers: FlowReviewer[]
+  /** Bugbot notes with a severity */
+  bugbot: { severity: Severity; title: string; path?: string }[]
+}
+
+/** A pipeline run as the metrics keep it: no logs, steps only when they were read. */
+export interface PipelineRun {
+  id: string
+  build: number
+  branch: string
+  commit: string
+  status: PipelineStatus
+  createdOn: string
+  durationSec?: number
+  steps?: { name: string; status: PipelineStatus; durationSec?: number }[]
+}
+
+export type MetricsScope = 'mine' | 'team'
+export type KpiId = 'cycle' | 'firstReview' | 'merged' | 'size' | 'firstTry'
+
+/** A headline number and the same number for the period before. */
+export interface Kpi {
+  id: KpiId
+  /** hours (cycle, firstReview), PRs per week (merged), lines (size), share 0–1 (firstTry) */
+  value: number | null
+  previous: number | null
+  /** it moved the wrong way; shown in the warning colour */
+  worse: boolean
+}
+
+/** Hours each PR spent waiting for a first review, in review, and from the last approval to the merge. */
+export type Stages = [number, number, number]
+
+export interface TimetableRow {
+  key: string
+  id: number
+  title: string
+  closedOn: string
+  stages: Stages
+}
+
+export interface WeekPoint {
+  /** first day of the rolling seven-day window, YYYY-MM-DD */
+  start: string
+  merged: number
+  /** share of commits whose first pipeline run passed; null without runs */
+  firstTry: number | null
+}
+
+export interface RepoMetrics {
+  repoId: string
+  scope: MetricsScope
+  weeks: number
+  from: string
+  to: string
+  /** PRs closed in the period, in scope */
+  merged: number
+  kpis: Kpi[]
+  /** the last merged PRs, newest first */
+  timetable: TimetableRow[]
+  /** where the time went over the period; bigSlower: how much longer PRs over 400 lines wait for a first review */
+  insight: { stage: 0 | 1 | 2; share: number; bigSlower: number | null } | null
+  weekly: WeekPoint[]
+  sizes: { bucket: '<50' | '50-200' | '200-400' | '400-800' | '800+'; count: number }[]
+  /** the week the most failing step started to fail, when it was green before */
+  onset: { week: string; step: string } | null
+  flaky: { step: string; failed: number; rerunHelped: number; medianSec: number | null }[]
+  /** rules flagged (warn or fail) in the latest assessment of the period's PRs */
+  rules: { title: string; share: number; prs: number }[]
+  reviewers: { name: string; bot: boolean; reviews: number; medianFirstHours: number | null; approvals: number }[]
+  /** assessed PRs behind `rules` */
+  assessed: number
+  /** PRs read from Bitbucket so far, and when */
+  synced: { at: string | null; prs: number; runs: number; error?: string }
+}
+
+export type JourneyStopKind = 'opened' | 'pipeline-failed' | 'pipeline-passed' | 'review' | 'changes-requested' | 'push' | 'approval' | 'merged' | 'declined' | 'now'
+
+export interface JourneyStop {
+  at: string
+  kind: JourneyStopKind
+  /** who did it, or the step that failed */
+  who?: string
+  /** several pushes or reviews in a row fold into one stop */
+  count?: number
+}
+
+/** One PR's path: its stops, how it compares to the repo, and what the agent cost on it. */
+export interface PrJourney {
+  key: string
+  stops: JourneyStop[]
+  openHours: number
+  lines: number
+  rounds: number
+  runs: number
+  failedRuns: number
+  failedStep?: string
+  stages: Stages
+  /** repo medians from the synced history; null before the metrics have read any */
+  repo: { openHours: number; sizePercentile: number; rounds: number; stages: Stages; prs: number } | null
+  spend: { kind: SpendKind; runs: number; tokens: number; usd: number }[]
+}
+
+export type SpendKind = 'assess' | 'chat' | 'change' | 'other'

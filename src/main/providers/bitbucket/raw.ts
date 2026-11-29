@@ -89,3 +89,16 @@ export interface RawBranchRestriction {
   branch_match_kind?: 'glob' | 'branching_model'
   branch_type?: string
 }
+
+/** One entry of /pullrequests/{id}/activity: exactly one of update, approval, comment or changes_requested is set. */
+export interface RawActivity {
+  update?: {
+    date: string
+    author?: RawUser
+    state?: 'OPEN' | 'MERGED' | 'DECLINED' | 'SUPERSEDED'
+    source?: { commit?: { hash: string } }
+  }
+  approval?: { date: string; user: RawUser }
+  changes_requested?: { date: string; user: RawUser }
+  comment?: RawComment
+}

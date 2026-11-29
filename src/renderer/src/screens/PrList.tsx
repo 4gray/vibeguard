@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { PrFilter, PrListResult, PrRow, PrSort } from '@shared/ipc'
 import type { PrState, RepoSettings, Severity } from '@shared/types'
 import { t } from '../i18n'
-import { codeText, errorText, useAssess, usePrList, useRepos } from '../lib/api'
+import { codeText, errorText, useAssess, usePrList, useRecent, useRepos } from '../lib/api'
 import { useLive } from '../lib/events'
 import { go, sameFilter } from '../lib/route'
 import { clock, relative, thousands, usd } from '../lib/format'
 import { TitleBar } from '../components/TitleBar'
 import { GateTicks, Icon, RailItem, readinessText } from '../components/ui'
+import { RecentSection } from '../components/RecentSection'
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
 
@@ -283,6 +284,7 @@ function ListRail({ filter, data }: { filter: PrFilter; data: PrListResult | und
   const rail = data?.rail
   const to = (f: PrFilter) => () => go({ screen: 'list', filter: f })
   const on = (f: PrFilter) => sameFilter(f, filter)
+  const recent = useRecent().data
   return (
     <nav className="rail">
       <div className="scroll">
@@ -296,6 +298,7 @@ function ListRail({ filter, data }: { filter: PrFilter; data: PrListResult | und
         <RailItem on={on({ kind: 'blocking' })} onClick={to({ kind: 'blocking' })} count={rail?.blocking} countFail={!!rail?.blocking}>
           {t.rail.blocking}
         </RailItem>
+        <RecentSection recent={recent} />
         {!!rail?.repos.length && <h6>{t.rail.repos}</h6>}
         {rail?.repos.map((r) => (
           <RailItem key={r.id} on={on({ kind: 'repo', repoId: r.id })} onClick={to({ kind: 'repo', repoId: r.id })} count={r.count}>

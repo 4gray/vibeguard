@@ -565,3 +565,18 @@ svg.i.up { transform: rotate(180deg); }
 .sample mark { color: inherit; border-radius: 2px; padding: 0 1px; }
 .sample .del mark { background: var(--del-mark); }
 .sample .add mark { background: var(--add-mark); }
+
+/* PR description on the overview: the agent's summary in ink, the author's text quieter below */
+.block.desc { margin-bottom: 4px; }
+.desc + .block { margin-top: 24px; }
+.desc .md { max-width: 72ch; }
+.desc .dsum .md { color: var(--ink); }
+.desc .dsum .by { margin-top: 6px; color: var(--ink-3); font-size: 12px; }
+.desc .dsum .by .warn { font-weight: 500; }
+.desc .dtext .md { color: var(--ink-2); }
+.desc .dtext.after { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.desc .dtext.folded { max-height: 12.5em; overflow: hidden; mask-image: linear-gradient(to bottom, #000 60%, transparent); -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); }
+.desc .dacts { display: flex; gap: 14px; align-items: baseline; margin-top: 6px; color: var(--ink-3); font-size: 12px; }
+.desc .dacts .bad { font-size: 12px; }
+.md a { color: var(--sel); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, var(--sel) 40%, transparent); }
+.md a:hover { text-decoration-color: currentColor; }

@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
+import { api } from '../lib/api'
 
 /**
  * The small Markdown subset agents write: paragraphs, bullet and numbered lists, `###`
- * headings, fenced code, `inline code` and **bold**. Builds React elements, never HTML,
+ * headings, fenced code, `inline code`, **bold** and [links](https://…) (PR descriptions from
+ * Bitbucket use them; main only opens known hosts). Builds React elements, never HTML,
  * so agent text cannot inject markup.
  */
 export function Markdown({ text }: { text: string }) {
@@ -11,14 +13,30 @@ export function Markdown({ text }: { text: string }) {
 
 function inline(text: string, key = ''): ReactNode[] {
   const out: ReactNode[] = []
-  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/g
+  const re = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g
   let last = 0
   let i = 0
   for (const m of text.matchAll(re)) {
     const at = m.index ?? 0
-    if (at > last) out.push(text.slice(last, at))
+    if (at > last) out.push(unescape(text.slice(last, at)))
     const tok = m[0]
-    if (tok.startsWith('`')) {
+    if (tok.startsWith('[')) {
+      const split = tok.indexOf('](')
+      const url = tok.slice(split + 2, -1)
+      out.push(
+        <a
+          key={`${key}a${i++}`}
+          href={url}
+          title={url}
+          onClick={(e) => {
+            e.preventDefault()
+            void api.openExternal(url).catch(() => {})
+          }}
+        >
+          {unescape(tok.slice(1, split))}
+        </a>
+      )
+    } else if (tok.startsWith('`')) {
       out.push(
         <code key={`${key}c${i++}`} className="mono">
           {tok.slice(1, -1)}
@@ -29,8 +47,13 @@ function inline(text: string, key = ''): ReactNode[] {
     }
     last = at + tok.length
   }
-  if (last < text.length) out.push(text.slice(last))
+  if (last < text.length) out.push(unescape(text.slice(last)))
   return out
+}
+
+/** Bitbucket stores `\_`, `\*` and friends for literal punctuation. */
+function unescape(s: string): string {
+  return s.replace(/\\([\\`*_{}[\]()#+\-.!>])/g, '$1')
 }
 
 const BULLET = /^\s*[-*•]\s+/

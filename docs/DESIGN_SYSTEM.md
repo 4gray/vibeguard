@@ -143,10 +143,10 @@ Body text has `font-feature-settings: 'tnum' 1, 'ss01' 1`, so numbers line up li
 ## 9. Checking your work
 
 1. `pnpm design:check`, `pnpm typecheck`, `pnpm lint`, `pnpm test`.
-2. Look at the screen in **light and dark**, in **English and Russian** (Russian strings run longer), and at least in Midnight and Paper.
+2. Review the screen in **English** in **light and dark** mode, using at least Midnight and Paper.
    - With Electron: `pnpm build`, then `VG_APPEARANCE=midnight:dark VG_SCREENSHOTS=<dir> pnpm dev` captures the main screens.
    - Without Electron (cloud sandboxes): drive the renderer with Vite and Playwright, as earlier screenshot scripts in this repo's PRs do.
-3. Put before/after screenshots in the pull request.
+3. Put English before/after screenshots in the pull request. Capture another language only when the user requests it.
 
 ## 10. What the machine checks
 

@@ -32,7 +32,7 @@ Phase 1 built the deterministic harness (facts, readiness, risk, rules loader) w
 
 ## Screens
 - Connections: Cursor section with sign-in, test, disconnect, paste key, demo-with-Cursor switch (`docs/screenshots/5-cursor-connection.png`).
-- PR detail: "Open in Cursor" creates or updates the worktree and opens it (`open -a Cursor` on macOS, `cursor` CLI elsewhere); assessment errors in words; streamed chat (`docs/screenshots/6-pr-with-cursor.png`).
+- PR detail: "Open in Cursor" creates or updates the worktree and opens it (`open -a Cursor` on macOS, `cursor` CLI elsewhere); assessment errors in words; streamed chat (`docs/screenshots/2-pr-detail.png`).
 - Repo settings: model pickers list the account's catalog and warn when a saved model is not in it.
 
 ## Done when

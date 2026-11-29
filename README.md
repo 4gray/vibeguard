@@ -21,9 +21,9 @@ Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md
 
 ## Install
 
-Follow [Develop](#develop) to run VibeGuard locally. Packaged builds for Apple Silicon (`arm64`) and Intel (`x64`) are listed on [GitHub Releases](https://github.com/4gray/vibeguard/releases) when published. If a build is not notarized (no Apple secrets in the repo yet), open it once with System Settings → Privacy & Security → **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/VibeGuard.app`. See [docs/RELEASING.md](docs/RELEASING.md).
+Follow [Develop](#develop) to run VibeGuard locally. Packaged builds for Apple Silicon (`arm64`) and Intel (`x64`) are listed on [GitHub Releases](https://github.com/4gray/vibeguard/releases) when published. For a build without notarization, macOS offers **Open Anyway** in System Settings → Privacy & Security after the first attempt to open it.
 
-To cut a release: **Actions → Release → Run workflow** (optionally enter a version). It runs the checks, builds both DMGs and attaches them to a **draft** release; publish the draft when it looks right. With the Apple secrets set, the DMGs are signed and notarized: see [docs/RELEASING.md](docs/RELEASING.md).
+See [docs/RELEASING.md](docs/RELEASING.md) for local Developer ID signing, Apple notarization and the manual release workflow.
 
 ## Develop
 
@@ -38,7 +38,7 @@ Requires Node 22.13+ and pnpm 10 (`corepack enable`). The app opens in **demo mo
 | --- | --- |
 | `pnpm dev` | Run the app with hot reload |
 | `pnpm build` | Production build into `out/` |
-| `pnpm dist:mac` | Build unsigned DMGs (arm64 and x64) into `dist/` |
+| `pnpm dist:mac` | Build DMGs for arm64 and x64 into `dist/`, signed when a Developer ID is available |
 | `pnpm test` | Vitest: domain, rules loader, Bitbucket mapping, Cursor agent on a mock SDK, worktrees, end to end |
 | `pnpm typecheck` | `tsc` for main/preload and renderer (strict) |
 | `pnpm lint` | ESLint |
@@ -176,4 +176,4 @@ build/                 app icons (icns, ico, png) used by electron-builder
 - Assessment, chat and changes work with Cursor on a Teams plan; the edit tool staying inside the scratch copy is still to be confirmed ([docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here)).
 - The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket. Settings → Self-check shows where live responses differ.
 - Jira and Confluence have been tested on recorded shapes and fixtures only; the live check is in [docs/PHASE3.md](docs/PHASE3.md#live-check-on-the-work-mac).
-- Signing needs the Apple secrets in the repo ([docs/RELEASING.md](docs/RELEASING.md)). No auto-update: postponed while the repository is private.
+- Auto-update is postponed while the repository is private.

@@ -28,8 +28,7 @@ mac:
   target:
     - target: dmg
       arch: [arm64, x64]
-  # Signed and notarized by the Release workflow when the Apple secrets are set (docs/RELEASING.md).
-  # Without them the workflow signs ad-hoc (identity "-"); locally without a Developer ID in the keychain the build is unsigned.
+  # Developer ID signing uses the keychain. Release builds notarize the signed DMG after packaging.
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
@@ -37,6 +36,7 @@ mac:
   notarize: false
 dmg:
   title: ${productName} ${version}
+  sign: true
   writeUpdateInfo: false
 win:
   icon: build/icon.ico

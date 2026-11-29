@@ -1,12 +1,12 @@
 # Releasing VibeGuard
 
-**Actions → Release → Run workflow** (optionally enter a version). The workflow runs typecheck, lint and tests on macOS, builds DMGs for Apple Silicon and Intel and attaches them to a **draft** GitHub release. Publish the draft when it looks right.
+Use [the local build](#locally) for private repositories. With approval to run GitHub Actions, use **Actions → Release → Run workflow** and optionally enter a version. The workflow runs typecheck, lint, the design check and tests on macOS, then builds DMGs for Apple Silicon and Intel and attaches them to a draft release after verification.
 
 ## Signing and notarization
 
-Set the secrets below in the repository (Settings → Secrets and variables → Actions) and the next run signs the app with the Developer ID and notarizes it, so Gatekeeper opens it without a warning. The run's summary says which way the build was signed, and a "Verify signature" step checks the result with `codesign`, `stapler` and `spctl`.
+Set the secrets below in the repository (Settings → Secrets and variables → Actions). The workflow signs both the app and the DMG with Developer ID, submits each signed DMG to Apple, and staples the returned ticket. It runs `codesign`, `stapler` and `spctl` before uploading the images.
 
-With no Apple secrets at all, the app is only **ad-hoc signed**: it has a valid signature, so Apple Silicon does not call it damaged, but it is not notarized and macOS blocks the first launch (see below). With only some of the secrets set, the run fails, so a typo never ships an unnotarized build by accident.
+Missing signing or notarization credentials stop the workflow before packaging. An Apple rejection or failed Gatekeeper check stops it before the draft upload.
 
 Always needed:
 
@@ -31,7 +31,7 @@ or
 | `APPLE_ID` | Apple ID email of the developer account |
 | `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password from account.apple.com → Sign-In and Security |
 
-The certificate and the API key are per developer account, not per app: the same ones as in other apps of the same account work here. GitHub secrets cannot be read back, so copy them from the original files:
+The same Developer ID Application certificate and App Store Connect API key can be used for apps from the same developer team. GitHub Secrets exposes names only. Use the original files to set the values:
 
 ```bash
 base64 -i DeveloperIDApplication.p12 | tr -d '\n' | pbcopy
@@ -56,4 +56,20 @@ The app runs with the hardened runtime and `build/entitlements.mac.plist` (JIT f
 
 ## Locally
 
-`pnpm dist:mac` builds into `dist/`. With a Developer ID in your keychain electron-builder signs automatically; notarization runs only in the workflow.
+Run the release checks and build both signed DMGs into `dist/` using a Developer ID Application certificate already in your keychain.
+
+```bash
+pnpm typecheck && pnpm lint && pnpm design:check && pnpm test
+pnpm dist:mac -c.mac.forceCodeSigning=true
+```
+
+To notarize locally, store your App Store Connect team API key in a `notarytool` profile. Keep the `.p8` outside the repository.
+
+```bash
+xcrun notarytool store-credentials vibeguard \
+  --key /path/to/AuthKey_KEYID.p8 --key-id YOUR_KEY_ID --issuer YOUR_ISSUER_ID
+
+version=$(node -p "require('./package.json').version")
+bash scripts/notarize-dmg.sh "dist/VibeGuard-$version-arm64.dmg" --keychain-profile vibeguard
+bash scripts/notarize-dmg.sh "dist/VibeGuard-$version-x64.dmg" --keychain-profile vibeguard
+```

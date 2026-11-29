@@ -100,6 +100,21 @@ describe('CloudBitbucketProvider (recorded JSON)', () => {
       ['test:integration', 'failed', 220]
     ])
     expect(steps[2]?.failureExcerpt).toBe('RefundService › retries with same key\nexpected 1 refund, received 2')
+    expect(steps[0]).toMatchObject({ id: '{step-install}', startedOn: '2026-11-27T09:00:05.000Z', completedOn: '2026-11-27T09:00:53.000Z' })
+    expect(latest?.url).toBe('https://bitbucket.org/acme/payments-api/pipelines/results/1873')
+  })
+
+  it('reads a step log on demand, null when Bitbucket has none yet, and skips excerpts when asked', async () => {
+    const calls: { url: string; auth: string }[] = []
+    const p = provider(calls)
+    const log = await p.getStepLog(repo, '{5f1c-pipe-1873}', '{step-test}')
+    expect(log).toContain('expected 1 refund, received 2')
+    expect(calls.at(-1)?.url).toBe(`${API}/repositories/acme/payments-api/pipelines/%7B5f1c-pipe-1873%7D/steps/%7Bstep-test%7D/log`)
+    expect(await p.getStepLog(repo, '{5f1c-pipe-1873}', '{step-lint}')).toBeNull()
+    const before = calls.length
+    const steps = await p.listPipelineSteps(repo, '{5f1c-pipe-1873}', { excerpts: false })
+    expect(steps[2]?.failureExcerpt).toBeUndefined()
+    expect(calls.length - before).toBe(1)
   })
 
   it('derives merge checks from branch restrictions and conflict diffstat', async () => {

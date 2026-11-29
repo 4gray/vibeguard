@@ -28,6 +28,13 @@ export function duration(sec?: number): string {
   return t.time.minSec(Math.floor(sec / 60), sec % 60)
 }
 
+/** Compact duration for columns and headers: never wraps, reads at a glance. */
+export function dur(sec?: number): string {
+  if (sec == null) return ''
+  const n = Math.max(0, Math.round(sec))
+  return t.time.compact(Math.floor(n / 3600), Math.floor((n % 3600) / 60), n % 60)
+}
+
 export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' })
 }

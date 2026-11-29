@@ -535,6 +535,13 @@ table.code tr.noterow td, table.code tr.askrow td { padding: 8px 12px 10px 106px
 .ft-row input { margin: 0; flex: none; accent-color: var(--sel); }
 .ft-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: 0; padding: 2px 0; text-align: left; color: inherit; }
 .ft-name .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-name .fname { display: flex; min-width: 0; }
+.ft-name .fname .stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-name .fname .ext { flex: none; }
+.ft-row:focus { outline: none; }
+.ft-row:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px; }
+.ft-row.dir .counts { opacity: 0.7; }
+.ft-filter kbd { font: 500 11px var(--mono); color: var(--ink-3); padding: 0 5px; border: 1px solid var(--rule-strong); border-radius: 4px; line-height: 15px; }
 .ft-row.dir { color: var(--ink-3); }
 .ft-row.dir .ft-name { gap: 3px; }
 .ft-row.dir .ft-name:hover { color: var(--ink); }
@@ -542,10 +549,16 @@ table.code tr.noterow td, table.code tr.askrow td { padding: 8px 12px 10px 106px
 .ft-row.file .ft-name { padding-left: 15px; }
 .ft-row.file .ft-name:hover { color: var(--ink); }
 .ft-row.file .fs { width: 10px; }
-.ft-row .mono.gone { text-decoration: line-through; text-decoration-color: var(--rule-strong); }
+.ft-row .mono.gone, .ft-row .mono.gone .stem { text-decoration: line-through; text-decoration-color: var(--rule-strong); }
 .ft-row.on { background: var(--sheet); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
 .ft-row.on .mono { font-weight: 500; }
 .ft-row.off .ft-name, .ft-row.off .counts { opacity: 0.55; }
 .ft-row .counts { gap: 4px; font-size: 11px; }
 .ft-row .nc { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--sel); flex: none; }
 .ft-row .nc svg.i { width: 12px; height: 12px; }
+svg.i.up { transform: rotate(180deg); }
+.rail .item.to-top { align-items: center; margin-bottom: 8px; color: var(--ink-3); }
+.rail .item.to-top b { font-weight: 500; color: var(--ink-2); }
+.rail .item.to-top:hover { color: var(--ink); }
+.tabs .tabhint.to-top { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 0; color: var(--ink-2); font-size: 12px; }
+.tabs .tabhint.to-top:hover { color: var(--sel); }

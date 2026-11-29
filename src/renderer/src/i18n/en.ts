@@ -447,6 +447,8 @@ export const en: Strings = {
     overview: 'Overview',
     files: 'Files changed',
     hint: 'Click a line number or + to ask about lines',
+    summary: 'summary',
+    toSummary: 'Back to summary',
     demo: 'Demo: a recorded diff of this PR.',
     none: 'No diff: the PR head is not in the local clone yet, or the clone is not a git repository.',
     noClone: 'Set the local clone folder in the repository settings to see the diff here.'

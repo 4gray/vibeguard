@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { MemoryStore } from './store/memory'
 import { SqliteStore } from './store/sqlite'
 import type { Store } from './store/types'
 import { SecretVault } from './secrets'
+import { normalizeAppearance, palette, type Appearance } from '@shared/themes'
 
 async function openStore(): Promise<Store> {
   const dir = app.getPath('userData')
@@ -36,7 +37,21 @@ function openInCursor(path: string): Promise<void> {
 /** Runtime icon: window icon on Windows/Linux, Dock icon while running unpackaged on macOS. */
 const ICON_PATH = join(app.getAppPath(), 'resources/icon.png')
 
-function createWindow(): BrowserWindow {
+/** window background before the renderer paints, so switching never flashes the other scheme */
+function windowBackground(a: Appearance): string {
+  return palette(a, nativeTheme.shouldUseDarkColors).paper
+}
+
+function paintWindows(a: Appearance): void {
+  for (const w of BrowserWindow.getAllWindows()) w.setBackgroundColor(windowBackground(a))
+}
+
+function applyAppearance(a: Appearance): void {
+  nativeTheme.themeSource = a.mode
+  paintWindows(a)
+}
+
+function createWindow(appearance: Appearance): BrowserWindow {
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -44,7 +59,7 @@ function createWindow(): BrowserWindow {
     minHeight: 760,
     show: false,
     title: 'VibeGuard',
-    backgroundColor: '#f4f3ef',
+    backgroundColor: windowBackground(appearance),
     ...(process.platform !== 'darwin' ? { icon: ICON_PATH } : {}),
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 17 } }
@@ -70,18 +85,26 @@ function loadRenderer(win: BrowserWindow, hash = ''): Promise<void> {
   return win.loadFile(join(__dirname, '../renderer/index.html'), { hash })
 }
 
-/** Dev helper: VG_SCREENSHOTS=<dir> captures the three main screens and quits. */
+/** Dev helper: VG_SCREENSHOTS=<dir> captures the main screens and quits; VG_APPEARANCE=slate:dark picks the theme. */
 async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true })
-  const shots: [string, string][] = [
+  const detail = '/pr/' + encodeURIComponent('acme/payments-api#413')
+  // [file, route, script to run before the capture]
+  const shots: [string, string, string?][] = [
     ['1-pr-list', '/list'],
-    ['2-pr-detail', '/pr/' + encodeURIComponent('acme/payments-api#413')],
+    ['2-pr-detail', detail],
     ['3-repo-settings', '/settings/' + encodeURIComponent('acme/payments-api')],
-    ['4-connections', '/account']
+    ['4-connections', '/account'],
+    ['7-appearance', '/appearance'],
+    ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`]
   ]
-  for (const [name, hash] of shots) {
+  for (const [name, hash, script] of shots) {
     await loadRenderer(win, hash)
     await new Promise((r) => setTimeout(r, 1500))
+    if (script) {
+      await win.webContents.executeJavaScript(script)
+      await new Promise((r) => setTimeout(r, 800))
+    }
     const img = await win.webContents.capturePage()
     await writeFile(join(dir, `${name}.png`), img.toPNG())
   }
@@ -103,7 +126,8 @@ app.whenReady().then(async () => {
       return r.filePath
     },
     openExternal: (url) => shell.openExternal(url),
-    openInCursor: (path) => openInCursor(path)
+    openInCursor: (path) => openInCursor(path),
+    applyAppearance
   }
   const controller = new AppController({
     store,
@@ -124,9 +148,25 @@ app.whenReady().then(async () => {
     )
   }
 
-  const win = createWindow()
+  const appearance = controller.appearance()
+  nativeTheme.themeSource = appearance.mode
+  // the OS switched light/dark while the mode is "system"
+  nativeTheme.on('updated', () => paintWindows(controller.appearance()))
+  let win = createWindow(appearance)
   const shotsDir = process.env.VG_SCREENSHOTS
   if (shotsDir) {
+    if (process.env.VG_APPEARANCE) {
+      // the renderer reads the theme from localStorage at startup: store it, then open a fresh window
+      const [theme, mode] = process.env.VG_APPEARANCE.split(':')
+      const a = normalizeAppearance({ theme, mode })
+      await loadRenderer(win, '/list')
+      await win.webContents.executeJavaScript(`localStorage.setItem('vg.appearance', ${JSON.stringify(JSON.stringify(a))})`)
+      applyAppearance(a)
+      // open the new window first: closing the last one quits the app on Linux and Windows
+      const old = win
+      win = createWindow(a)
+      old.destroy()
+    }
     win.setSize(1440, 900)
     await captureScreens(win, shotsDir)
     app.quit()
@@ -135,7 +175,7 @@ app.whenReady().then(async () => {
   await loadRenderer(win, '/list')
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) void loadRenderer(createWindow(), '/list')
+    if (BrowserWindow.getAllWindows().length === 0) void loadRenderer(createWindow(controller.appearance()), '/list')
   })
   app.on('will-quit', () => store.close())
 })

@@ -6,8 +6,11 @@ import type {
   ChangeProposal,
   ChatMessage,
   ContextLink,
+  DescriptionSummary,
   JiraIssue,
   LineRef,
+  AssessNotice,
+  AssessStep,
   RepoRule,
   PrRole,
   PrState,
@@ -16,6 +19,7 @@ import type {
   RulesLoadResult,
   Stack,
   StepLog,
+  UiLanguage,
   Usage,
   VibeEvent
 } from '@shared/types'
@@ -32,7 +36,13 @@ import type { Store } from './store/types'
 import type { Workspace } from './worktree'
 import { AgentError } from './providers/agent/errors'
 import { rulesHash } from './providers/agent/assessPrompt'
+import { descriptionHash } from './providers/agent/summaryPrompt'
+import { tmpdir } from 'node:os'
 import { buildRow, compareByReadiness, compareByUpdated, matchesQuery, type PrSnapshot } from './view'
+import type { FollowUpBox } from './followups'
+import { followUpsFromBugbot, followUpsFromComments, type HandoffContext } from '@shared/domain/followups'
+import { matchesAny } from '@shared/domain/glob'
+import type { FollowUp } from '@shared/types'
 
 export interface PrServiceDeps {
   bitbucket: BitbucketProvider
@@ -46,8 +56,12 @@ export interface PrServiceDeps {
   /** PR worktrees; without it the agent gets no folder (fine for the fake) */
   workspaces?: WorkspaceProvider
   emit?: (e: VibeEvent) => void
+  /** language of the agent's answers; a description summary is kept per language */
+  language?: () => UiLanguage
   now?: () => number
   listTtlMs?: number
+  /** the Inbox; absent in tests that do not need it */
+  followUps?: FollowUpBox
 }
 
 export interface WorkspaceProvider {
@@ -69,6 +83,9 @@ export interface AssessResult {
 }
 
 const STATES: PrState[] = ['OPEN', 'MERGED', 'DECLINED']
+
+const RECENT_KEY = 'recentAssessments'
+const RECENT_LIMIT = 20
 
 interface Listing {
   at: number
@@ -98,6 +115,8 @@ export class PrService {
   /** PR heads auto-assess already tried, so a failing PR is not retried on every refresh */
   private autoTried = new Set<string>()
   private gitRepos = new Map<string, boolean>()
+  /** assessments running now, by PR key, so the PR screen can stop one */
+  private running = new Map<string, AbortController>()
 
   constructor(private readonly d: PrServiceDeps) {}
 
@@ -370,7 +389,18 @@ export class PrService {
       (c) => !c.deleted && !c.resolved && c.parentId === undefined && !isBugbotAuthor(c, bugbotAuthor)
     ).length
 
+    // review comments that defer work, and Bugbot findings that do not block, go to the Inbox
+    const box = this.d.followUps
+    if (box && pr.state === 'OPEN') {
+      const repoId = `${pr.workspace}/${pr.repo}`
+      box.ingest(repoId, pr, [
+        ...followUpsFromComments(snap.comments, (c) => isBugbotAuthor(c, bugbotAuthor)),
+        ...followUpsFromBugbot(extractBugbotNotes(snap.comments, bugbotAuthor), settings.bugbotBlocking)
+      ])
+    }
+
     const chat = this.d.snapshots.getChat(key)
+    const summary = this.d.snapshots.getJson<DescriptionSummary>(`descSummary:${key}`)
     const changes: Record<string, ChangeProposal> = {}
     for (const m of chat) {
       const c = m.changeId ? this.change(m.changeId) : undefined
@@ -390,11 +420,13 @@ export class PrService {
       stackRail,
       worktreePath: await this.agentFolder(pr, settings),
       chat,
+      descriptionSummary: summary ? { ...summary, stale: summary.hash !== descriptionHash(pr.description, this.lang()) } : null,
       changes,
       models: await this.d.agent.listModels().catch(() => []),
       settings,
       agentAvailable: this.d.agent.kind !== 'unavailable',
-      agentKind: this.d.agent.kind
+      agentKind: this.d.agent.kind,
+      followUps: box?.forPr(key) ?? []
     }
   }
 
@@ -471,23 +503,7 @@ export class PrService {
         }
         const usage = this.d.snapshots.getUsage(today(this.now()))
         if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
-        const snap = await this.snapshot(pr)
-        const { cwd, patch } = await this.workspace(pr, settings)
-        const jira = await this.jiraFor(pr, settings, true)
-        const raw = await this.d.agent.assess({
-          pr,
-          diff: snap.diff,
-          comments: snap.comments,
-          rules,
-          model: settings.reviewModel,
-          cwd,
-          patch,
-          jira
-        })
-        const a = withContext(raw, jira, rules)
-        if (skipped.length) a.skippedSources = skipped
-        this.d.snapshots.putAssessment(a)
-        this.d.snapshots.addUsage(today(this.now()), a.tokens, a.costUsd)
+        await this.runAssessment(pr, settings, rules, skipped)
         out.assessed.push(key)
       } catch (e) {
         out.errors.push(`${key}: ${message(e)}`)
@@ -495,6 +511,138 @@ export class PrService {
     }
     if (out.assessed.length) this.d.emit?.({ type: 'assessed', prKeys: out.assessed })
     return out
+  }
+
+  private lang(): UiLanguage {
+    return this.d.language?.() ?? 'en'
+  }
+
+  /**
+   * A short summary of the PR description, kept by PR. It is made again only when the
+   * description or the language changed (or `force`), so opening the PR again costs nothing.
+   */
+  async summarizeDescription(key: string, opts: { force?: boolean } = {}): Promise<DescriptionSummary> {
+    const pr = await this.findPr(key)
+    if (!pr.description.trim()) throw new AgentError('description-empty')
+    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const language = this.lang()
+    const hash = descriptionHash(pr.description, language)
+    const saved = this.d.snapshots.getJson<DescriptionSummary>(`descSummary:${key}`)
+    if (!opts.force && saved?.hash === hash) return saved
+    const usage = this.d.snapshots.getUsage(today(this.now()))
+    if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
+    const model = settings.chatModel
+    // the text is in the prompt: any folder will do, so no worktree is made for this
+    const reply = await this.d.agent.summarize({ pr, model, language, cwd: settings.localPath || tmpdir() })
+    const s: DescriptionSummary = {
+      hash,
+      language,
+      text: reply.text,
+      model,
+      createdOn: new Date(this.now()).toISOString(),
+      tokens: reply.tokens,
+      costUsd: reply.costUsd
+    }
+    this.d.snapshots.setJson(`descSummary:${key}`, s)
+    this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    return s
+  }
+
+  /** One assessment with live progress; the PR screen can stop it with `cancelAssess`. */
+  private async runAssessment(pr: PullRequest, settings: RepoSettings, rules: RepoRule[], skipped: string[]): Promise<void> {
+    const key = pr.key
+    if (this.running.has(key)) throw new AgentError('cursor-busy')
+    const ctrl = new AbortController()
+    this.running.set(key, ctrl)
+    const step = (s: AssessStep): void => this.d.emit?.({ type: 'assess-progress', prKey: key, at: this.now(), step: s })
+    try {
+      step({ kind: 'phase', phase: 'workspace' })
+      const snap = await this.snapshot(pr)
+      const { cwd, patch } = await this.workspace(pr, settings)
+      if (ctrl.signal.aborted) throw new AgentError('assess-cancelled')
+      step({ kind: 'phase', phase: 'jira' })
+      const jira = await this.jiraFor(pr, settings, true)
+      if (ctrl.signal.aborted) throw new AgentError('assess-cancelled')
+      step({ kind: 'phase', phase: 'agent' })
+      const day = today(this.now())
+      let created = ''
+      const raw = await this.d.agent.assess({
+        pr,
+        diff: snap.diff,
+        comments: snap.comments,
+        rules,
+        model: settings.reviewModel,
+        cwd,
+        patch,
+        jira,
+        signal: ctrl.signal,
+        onProgress: step,
+        onLateCost: (usd) => this.lateCost(key, created, day, usd)
+      })
+      step({ kind: 'phase', phase: 'saving' })
+      const a = withContext(raw, jira, rules)
+      created = a.createdOn
+      if (skipped.length) a.skippedSources = skipped
+      this.d.snapshots.putAssessment(a)
+      this.d.snapshots.addUsage(day, a.tokens, a.costUsd)
+      if (a.followUps?.length) {
+        this.d.followUps?.ingest(
+          settings.id,
+          pr,
+          a.followUps.map((draft) => ({ draft, origin: { kind: 'assessment', author: a.model, commit: a.commit } }))
+        )
+      }
+      step({ kind: 'end', outcome: 'done' })
+      this.notify(pr, { outcome: 'done', fail: a.rules.filter((r) => r.verdict === 'fail').length, warn: a.rules.filter((r) => r.verdict === 'warn').length, ...(a.summary ? { summary: a.summary } : {}) })
+    } catch (e) {
+      const cancelled = e instanceof AgentError && e.code === 'assess-cancelled'
+      step({ kind: 'end', outcome: cancelled ? 'cancelled' : 'error', ...(cancelled ? {} : { error: message(e) }) })
+      // a stop the user asked for needs no notice
+      if (!cancelled) this.notify(pr, { outcome: 'error', fail: 0, warn: 0, error: message(e) })
+      throw e
+    } finally {
+      this.running.delete(key)
+    }
+  }
+
+  /** Cursor billed an assessment after it was saved: put the cost on it and on that day's spend. */
+  private lateCost(key: string, createdOn: string, day: string, usd: number): void {
+    const a = this.assessment(key)
+    if (!a || a.createdOn !== createdOn || a.costReported) return
+    this.d.snapshots.putAssessment({ ...a, costUsd: usd, costReported: true })
+    this.d.snapshots.addUsage(day, 0, usd - a.costUsd)
+    this.d.emit?.({ type: 'assessed', prKeys: [key] })
+  }
+
+  private notify(pr: PullRequest, n: Pick<AssessNotice, 'outcome' | 'fail' | 'warn' | 'summary' | 'error'>): void {
+    const notice: AssessNotice = { prKey: pr.key, repo: pr.repo, id: pr.id, title: pr.title, at: new Date(this.now()).toISOString(), seen: false, ...n }
+    const list = [notice, ...this.recentAssessments().filter((x) => x.prKey !== pr.key)].slice(0, RECENT_LIMIT)
+    this.d.snapshots.setJson(RECENT_KEY, list)
+    this.d.emit?.({ type: 'assess-finished', notice })
+  }
+
+  /** Finished assessments, newest first, one per PR. */
+  recentAssessments(): AssessNotice[] {
+    return this.d.snapshots.getJson<AssessNotice[]>(RECENT_KEY) ?? []
+  }
+
+  markAssessmentsSeen(prKey?: string): AssessNotice[] {
+    const list = this.recentAssessments().map((x) => (!prKey || x.prKey === prKey ? { ...x, seen: true } : x))
+    this.d.snapshots.setJson(RECENT_KEY, list)
+    return list
+  }
+
+  /** Stops a running assessment of this PR; nothing is saved for it. */
+  cancelAssess(key: string): boolean {
+    const ctrl = this.running.get(key)
+    if (!ctrl) return false
+    ctrl.abort()
+    return true
+  }
+
+  /** PR keys with an assessment running now. */
+  assessing(): string[] {
+    return [...this.running.keys()]
   }
 
   // ---------- auto-assess ----------
@@ -689,7 +837,10 @@ export class PrService {
         costUsd: reply.costUsd
       })
       agentMsg.changeId = id
-      if (base) this.saveChange({ ...base, state: 'superseded' })
+      if (base) {
+        this.saveChange({ ...base, state: 'superseded' })
+        this.d.followUps?.changeRevised(base.id, id)
+      }
     } else if (!agentMsg.text) {
       agentMsg.text = '—'
     }
@@ -722,6 +873,7 @@ export class PrService {
     const target = await this.applyTarget(key)
     const on = new Date(this.now()).toISOString()
     if (!target.git || !target.path) {
+      this.d.followUps?.changeApplied(id)
       return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: null, path: target.path, demo: true } })
     }
     if (!target.onPrBranch) throw new AgentError('apply-wrong-branch', target.branch ?? '')
@@ -730,7 +882,41 @@ export class PrService {
         ? []
         : c.files.filter((f) => picked.includes(f.path)).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
     await (this.d.workspaces as WorkspaceProvider).applyToCheckout(target.path, c.patch, include)
+    this.d.followUps?.changeApplied(id)
     return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+  }
+
+  // ---------- follow-ups ----------
+
+  /** My open and merged PR keys: "Do now" needs an open PR, "Later, until merged" a merged one. */
+  async prStates(): Promise<{ open: Set<string>; merged: Set<string> }> {
+    const listing = await this.load()
+    const keys = (k: string) => new Set((listing.prs.get(k) ?? []).map((p) => p.key))
+    return { open: keys('author:OPEN'), merged: keys('author:MERGED') }
+  }
+
+  async prRef(key: string): Promise<{ key: string; id: number; state: PrState }> {
+    const pr = await this.findPr(key)
+    return { key: pr.key, id: pr.id, state: pr.state }
+  }
+
+  /** What a handoff needs: base branch, PR, and the rules for the files the follow-up names. */
+  async handoffContext(f: FollowUp): Promise<{ ctx: HandoffContext; clone: string }> {
+    const settings = this.settingsFor(f.repoId)
+    const pr = f.prKey ? await this.findPr(f.prKey).catch(() => null) : null
+    const { rules } = await this.rulesFor(settings)
+    const paths = f.where?.map((w) => w.path) ?? []
+    const applies = rules.filter((r) => {
+      if (r.level === 'company' || r.level === 'team') return false
+      if (r.alwaysApply) return true
+      return !!r.globs?.length && paths.some((p) => matchesAny(p, r.globs as string[]))
+    })
+    const ctx: HandoffContext = {
+      repo: settings.slug,
+      ...(pr ? { base: pr.state === 'OPEN' ? pr.sourceBranch : pr.destinationBranch, prId: pr.id, prTitle: pr.title } : {}),
+      rules: applies.slice(0, 8).map((r) => `${r.title} (${r.source.path})`)
+    }
+    return { ctx, clone: settings.localPath }
   }
 
   async discardChange(key: string, id: string): Promise<ChangeProposal> {

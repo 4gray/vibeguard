@@ -14,6 +14,7 @@ import type {
   Reviewer,
   UserRef
 } from '@shared/types'
+import { DEMO_DESCRIPTIONS } from './descriptions'
 
 export interface DemoPr {
   role: PrRole
@@ -287,7 +288,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
       repo: 'payments-api',
       id: 413,
       title: 'Refund service and idempotency',
-      description: 'PAY-1202. Step 2 of plans/refunds-v2.md: the service, idempotency by key, the RefundCreated event.',
+      description: DEMO_DESCRIPTIONS['payments-api#413'],
       source: 'refunds/2-service',
       destination: 'refunds/1-model',
       updatedMin: 60,
@@ -328,7 +329,11 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
         comment(now, ANNA, 'RefundFailed should extend DomainError', 50, {
           inline: { path: 'src/refunds/refund.errors.ts', line: 12 }
         }),
-        comment(now, ANNA, 'Fixed the amount type', 58, { resolved: true })
+        comment(now, ANNA, 'Fixed the amount type', 58, { resolved: true }),
+        comment(now, ANNA, "Fine for now, but let's add a contract test for POST /refunds/:id/cancel in a follow-up.", 48, {
+          inline: { path: 'src/refunds/refund.controller.ts', line: 22 },
+          resolved: true
+        })
       ],
       pipelines: [
         pipeline(
@@ -363,7 +368,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
       repo: 'payments-api',
       id: 414,
       title: 'REST endpoints for refunds',
-      description: 'PAY-1203. Step 3 of plans/refunds-v2.md.',
+      description: DEMO_DESCRIPTIONS['payments-api#414'],
       source: 'refunds/3-api',
       destination: 'refunds/2-service',
       updatedMin: 40,
@@ -405,7 +410,7 @@ export function buildDemoDataset(now = Date.now()): DemoPr[] {
       repo: 'web-checkout',
       id: 866,
       title: 'Currency rounding in the order summary',
-      description: 'WEB-861',
+      description: DEMO_DESCRIPTIONS['web-checkout#866'],
       source: 'fix/rounding',
       destination: 'main',
       updatedMin: 3 * 24 * 60,

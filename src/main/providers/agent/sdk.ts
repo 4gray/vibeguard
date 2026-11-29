@@ -21,7 +21,12 @@ export interface SdkUser {
 }
 
 export interface SdkTokenUsage {
+  /** includes cache reads; `reasoningTokens` are a part of output */
   totalTokens: number
+  inputTokens?: number
+  outputTokens?: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
 }
 
 export interface SdkRunResult {
@@ -31,10 +36,25 @@ export interface SdkRunResult {
   usage?: SdkTokenUsage
 }
 
-/** A message from `run.stream()`; only assistant text matters to us. */
+/**
+ * A message from `run.stream()`, flattened over the SDK's union: `assistant` (text),
+ * `thinking` (reasoning text), `tool_call` (name, args, status), `usage`, `status`.
+ */
 export interface SdkStreamMessage {
   type: string
   message?: { content?: Array<{ type: string; text?: string }> }
+  text?: string
+  call_id?: string
+  name?: string
+  status?: string
+  args?: unknown
+  usage?: SdkTokenUsage
+}
+
+export interface SdkAgentUsage {
+  usage: SdkTokenUsage
+  /** absent while Cursor has not reported it; billing lands some time after the run */
+  cost?: { rawCostCents: number; chargedCents: number }
 }
 
 export interface SdkRun {
@@ -48,7 +68,7 @@ export interface SdkAgent {
   readonly agentId: string
   send(message: string, options?: { model?: { id: string } }): Promise<SdkRun>
   close(): void
-  getUsage(): Promise<{ usage: SdkTokenUsage; cost?: { rawCostCents: number; chargedCents: number } }>
+  getUsage(): Promise<SdkAgentUsage>
 }
 
 export type SdkToolName = 'read' | 'grep' | 'glob' | 'ls' | 'readLints' | 'shell' | 'edit' | 'delete'
@@ -80,6 +100,8 @@ export interface CursorSdk {
   readonly kind: 'real' | 'mock'
   createAgent(options: SdkAgentOptions): Promise<SdkAgent>
   resumeAgent(agentId: string, options: SdkAgentOptions): Promise<SdkAgent>
+  /** usage of an agent by id, also after it was closed (cost arrives late) */
+  agentUsage(agentId: string, apiKey: string): Promise<SdkAgentUsage>
   listModels(apiKey: string): Promise<SdkModel[]>
   me(apiKey: string): Promise<SdkUser>
   login(options: SdkLoginOptions): Promise<SdkLoginResult>
@@ -116,24 +138,36 @@ export async function loadCursorSdk(mode = process.env.VG_CURSOR_SDK): Promise<C
             status: r.status,
             ...(r.result !== undefined ? { result: r.result } : {}),
             ...(r.error ? { error: { message: r.error.message, ...(r.error.code ? { code: r.error.code } : {}) } } : {}),
-            ...(r.usage ? { usage: { totalTokens: r.usage.totalTokens } } : {})
+            ...(r.usage ? { usage: tokenUsage(r.usage) } : {})
           }
         },
         cancel: () => run.cancel()
       }
     },
     close: () => a.close(),
-    getUsage: async () => {
-      const u = await a.getUsage()
-      return { usage: { totalTokens: u.usage.totalTokens }, ...(u.cost ? { cost: u.cost } : {}) }
-    }
+    getUsage: async () => agentUsage(await a.getUsage())
   })
   return {
     kind: 'real',
     createAgent: async (o) => wrap(await Agent.create(toOptions(o))),
     resumeAgent: async (id, o) => wrap(await Agent.resume(id, toOptions(o))),
+    agentUsage: async (id, apiKey) => agentUsage(await Agent.getUsage(id, { apiKey })),
     listModels: async (apiKey) => (await Cursor.models.list({ apiKey })).map((m) => ({ id: m.id, displayName: m.displayName })),
     me: (apiKey) => Cursor.me({ apiKey }),
     login: (o) => Cursor.auth.login(o)
   }
+}
+
+function tokenUsage(u: SdkTokenUsage): SdkTokenUsage {
+  return {
+    totalTokens: u.totalTokens,
+    ...(u.inputTokens !== undefined ? { inputTokens: u.inputTokens } : {}),
+    ...(u.outputTokens !== undefined ? { outputTokens: u.outputTokens } : {}),
+    ...(u.cacheReadTokens !== undefined ? { cacheReadTokens: u.cacheReadTokens } : {}),
+    ...(u.cacheWriteTokens !== undefined ? { cacheWriteTokens: u.cacheWriteTokens } : {})
+  }
+}
+
+function agentUsage(u: { usage: SdkTokenUsage; cost?: { rawCostCents: number; chargedCents: number } }): SdkAgentUsage {
+  return { usage: tokenUsage(u.usage), ...(u.cost ? { cost: { rawCostCents: u.cost.rawCostCents, chargedCents: u.cost.chargedCents } } : {}) }
 }

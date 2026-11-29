@@ -1,25 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
-import type { ContextLink, Gate, Readiness, RiskFactor, RuleResult } from '@shared/types'
+import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readiness, RecentPr, RiskFactor, RuleResult } from '@shared/types'
+import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
-import { api, codeText, errorText, useAccount, useAssess, usePr, usePrList } from '../lib/api'
+import { api, codeText, errorText, keys, useAccount, useAssess, usePr, usePrList, useRecent, useSummarize } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
 import { ago, dur, homeShort, points, sha7, shortPath, thousands, usd } from '../lib/format'
 import { Crumb, TitleBar } from '../components/TitleBar'
-import { gateClass, Icon, RailItem, readinessShort, readinessText } from '../components/ui'
+import { gateClass, Icon, Priority, RailItem, readinessShort, readinessText } from '../components/ui'
 import { ChangeCard } from './Change'
 import { Markdown } from '../components/Markdown'
 import { countByPath, DiffFileView, linesLabel, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
+import { RecentSection } from '../components/RecentSection'
+import { InboxItem } from '../components/InboxItem'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 import { buildTimeNote, openStep, PipelineSteps } from '../components/Pipeline'
+import { AssessProgress } from '../components/AssessProgress'
+import { useAssessFeed } from '../lib/assessLive'
 
 export function PrDetailScreen({ prKey }: { prKey: string }) {
   const q = usePr(prKey)
   const list = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })
+  const qcSeen = useQueryClient()
+  // opening a PR reads its "assessment finished" notice
+  useEffect(() => {
+    void api
+      .markAssessmentsSeen(prKey)
+      .then((l) => qcSeen.setQueryData(['recent-assessments'], l))
+      .catch(() => {})
+  }, [prKey, qcSeen])
   const d = q.data
   const [chatModel, setChatModel] = useState<string | null>(null)
   const model = chatModel ?? d?.settings.chatModel ?? ''
@@ -35,6 +48,13 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const inView = useFileInView(paths, prFileAnchor, '.prbody.scrolling')
   const noteCounts = useMemo(() => countByPath(d ? notesFrom(d.chat, (r) => !r.changeId && !r.log) : []), [d])
   const tree = tab === 'files' && !!files?.length
+  const recent = useRecent().data
+  const qc = useQueryClient()
+  const opened = d?.pr.key
+  // main records the view when it serves the PR; the rail list follows
+  useEffect(() => {
+    if (opened) void qc.invalidateQueries({ queryKey: keys.recent })
+  }, [opened, qc])
 
   // ⌘↑ back to the summary from anywhere in the diff
   useEffect(() => {
@@ -76,7 +96,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
           {d && <RailMeter d={d} />}
         </nav>
       ) : (
-        <DetailRail current={prKey} list={list.data} detail={d} />
+        <DetailRail current={prKey} list={list.data} detail={d} recent={recent} />
       )}
       <main className={`main prmain chat-${layout.mode}`} style={{ '--chat-w': `${layout.width}px` } as CSSProperties}>
         {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
@@ -103,6 +123,7 @@ function OpenInCursor({ d }: { d: PrDetail }) {
       title={noClone ? t.detail.cursorNoClone : status || d.worktreePath}
       onClick={() => open.mutate()}
     >
+      <Icon name="code" />
       {open.isPending ? t.detail.cursorOpening : t.detail.openInCursor}
       {open.error && <span className="bad"> !</span>}
     </button>
@@ -411,19 +432,23 @@ function Verdict({ d }: { d: PrDetail }) {
   const risk = d.row.risk
   const a = d.assessment
   const assess = useAssess()
+  const running = useAssessFeed(d.row.key)?.running ?? false
+  const busy = assess.isPending || running
   return (
     <div className="verdict">
       <div>
         <h2>{headline(r)}</h2>
         <p>{a?.summary ?? t.detail.noSummary}</p>
-        <div className="gl">
+        {/* one gate per line: name and state never wrap, and the ticks match the PR list */}
+        <ul className="gl">
           {r.gates.map((g) => (
-            <div key={g.id} className={gateClass(g.state)}>
+            <li key={g.id} className={gateClass(g.state)}>
+              <i aria-hidden />
               <b>{t.gates.names[g.id]}</b>
-              {gateDetail(g)}
-            </div>
+              <span className="gd">{gateDetail(g)}</span>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
       <div>
         <div className="riskline">
@@ -440,7 +465,11 @@ function Verdict({ d }: { d: PrDetail }) {
             <>
               {t.detail.by} <b>{a.model}</b>
               {d.agentKind === 'fake' && <> ({t.detail.agentFake})</>} {t.detail.byRules(a.rules.length)} · {t.detail.commit} <span className="mono">{sha7(a.commit)}</span> ·{' '}
-              {t.detail.tokens(thousands(a.tokens))} · {usd(a.costUsd)}
+              <span title={a.usage ? t.detail.tokenParts(thousands(a.usage.input), thousands(a.usage.cacheRead), thousands(a.usage.output)) : undefined}>
+                {t.detail.tokens(thousands(a.tokens))}
+              </span>
+              {a.toolCalls ? <> · {t.detail.toolCalls(a.toolCalls)}</> : null} ·{' '}
+              {a.costReported === false ? <span title={t.detail.costUnknownHint}>{t.detail.costUnknown}</span> : usd(a.costUsd)}
               {d.row.assessmentStale && <> · {t.detail.staleAssessment(sha7(a.commit))}</>} ·{' '}
             </>
           ) : (
@@ -449,16 +478,17 @@ function Verdict({ d }: { d: PrDetail }) {
           <button
             type="button"
             className="linkish"
-            disabled={!d.agentAvailable || assess.isPending}
+            disabled={!d.agentAvailable || busy}
             title={d.agentAvailable ? undefined : t.errors.agentUnavailable}
             onClick={() => assess.mutate({ keys: [d.row.key], force: true })}
           >
-            {assess.isPending ? t.detail.assessing : a ? t.detail.reassess : t.detail.assess}
+            {busy ? t.detail.assessing : a ? t.detail.reassess : t.detail.assess}
           </button>
           {assess.data?.errors.length ? <span className="bad"> · {codeText(assess.data.errors[0]?.replace(/^.+#\d+: /, '') ?? '')}</span> : null}
           {assess.error ? <span className="bad"> · {errorText(assess.error)}</span> : null}
         </div>
       </div>
+      <AssessProgress prKey={d.row.key} />
     </div>
   )
 }
@@ -603,6 +633,78 @@ function FactsColumn({ d }: { d: PrDetail }) {
   )
 }
 
+/** Descriptions taller than this start folded. */
+const DESCRIPTION_FOLD = 520
+const SUMMARY_MIN_CHARS = 280
+
+/**
+ * The author's description from Bitbucket, and a short agent summary of it that is saved by
+ * description: made once on request, shown again for free, marked when the text changed since.
+ */
+function Description({ d }: { d: PrDetail }) {
+  const text = d.pr.description.trim()
+  const s = d.descriptionSummary
+  const summarize = useSummarize(d.row.key)
+  const long = text.length > DESCRIPTION_FOLD
+  // with a summary on top the full text can wait behind "show all"
+  const [open, setOpen] = useState(false)
+  const folded = long && !open
+  const offer = text.length >= SUMMARY_MIN_CHARS && d.agentAvailable
+  const model = d.settings.chatModel
+  return (
+    <div className="block desc">
+      <h3>
+        {t.detail.description}
+        <small>{t.detail.descriptionBy(d.pr.author.displayName)}</small>
+      </h3>
+      {!text && <p className="placeholder">{t.detail.descriptionEmpty}</p>}
+      {s && (
+        <div className="dsum">
+          <Markdown text={s.text} />
+          <div className="by">
+            {t.detail.summaryBy(s.model)} · {ago(s.createdOn)}
+            {s.stale && <span className="warn"> · {t.detail.summaryStale}</span>}
+            {offer && (
+              <>
+                {' · '}
+                <button type="button" className="linkish" disabled={summarize.isPending} onClick={() => summarize.mutate(!s.stale)}>
+                  {summarize.isPending ? t.detail.summarizing : t.detail.summaryUpdate}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {text && (
+        <div className={`dtext${s ? ' after' : ''}${folded ? ' folded' : ''}`}>
+          <Markdown text={text} />
+        </div>
+      )}
+      {(long || (!s && offer) || summarize.error) && (
+        <div className="dacts">
+          {long && (
+            <button type="button" className="linkish" onClick={() => setOpen(!open)}>
+              {open ? t.detail.showLess : t.detail.showAll}
+            </button>
+          )}
+          {!s && offer && (
+            <button
+              type="button"
+              className="linkish"
+              disabled={summarize.isPending}
+              title={t.detail.summarizeHint(model)}
+              onClick={() => summarize.mutate(false)}
+            >
+              {summarize.isPending ? t.detail.summarizing : t.detail.summarize}
+            </button>
+          )}
+          {summarize.error && <span className="bad">{errorText(summarize.error)}</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const VERDICT_ORDER: Record<RuleResult['verdict'], number> = { fail: 0, warn: 1, pass: 2 }
 
 function RulesColumn({ d }: { d: PrDetail }) {
@@ -611,11 +713,13 @@ function RulesColumn({ d }: { d: PrDetail }) {
   if (!a) {
     return (
       <div className="col">
+        <Description d={d} />
         <div className="block">
           <h3>{t.detail.rules}</h3>
           <p className="placeholder">{t.detail.noAssessmentRules}</p>
         </div>
         <Acceptance d={d} />
+        <FollowUpsBlock d={d} />
       </div>
     )
   }
@@ -626,6 +730,7 @@ function RulesColumn({ d }: { d: PrDetail }) {
   const hidden = rules.length - visible.length
   return (
     <div className="col">
+      <Description d={d} />
       <div className="block">
         <h3>
           {t.detail.rules}
@@ -647,6 +752,7 @@ function RulesColumn({ d }: { d: PrDetail }) {
                       r.source
                     )}
                   </div>
+                  {r.outOfScope && <div className="src">{t.detail.outOfScope}</div>}
                   {r.evidence && <div className="ev mono">{r.evidence}</div>}
                 </td>
               </tr>
@@ -670,6 +776,55 @@ function RulesColumn({ d }: { d: PrDetail }) {
         ))}
       </div>
       <Acceptance d={d} />
+      <FollowUpsBlock d={d} />
+    </div>
+  )
+}
+
+const OPEN_FU: FollowUpStatus[] = ['new', 'queued', 'later', 'handed-off']
+
+/** What was deferred from this PR: agent findings, reviewer "in a follow-up", non-blocking Bugbot notes. */
+function FollowUpsBlock({ d }: { d: PrDetail }) {
+  const open = d.followUps.filter((f) => OPEN_FU.includes(f.status))
+  return (
+    <div className="block">
+      <h3>
+        {t.followUps.prSection}
+        <small>{open.length ? t.followUps.prSectionNote(open.length) : ''}</small>
+      </h3>
+      {!open.length && <p className="placeholder">{t.followUps.prSectionEmpty}</p>}
+      {!!open.length && (
+        <table className="rules fu">
+          <tbody>
+            {open.map((f) => (
+              <tr key={f.id} className="link-row" onClick={() => go({ screen: 'inbox', status: f.status, id: f.id })}>
+                <td className="v">
+                  <Priority p={f.priority} />
+                </td>
+                <td>
+                  <button type="button" className="rowlink" onClick={(e) => { e.stopPropagation(); go({ screen: 'inbox', status: f.status, id: f.id }) }}>
+                    {f.title}
+                  </button>
+                  <div className="src">
+                    {t.followUps.categories[f.category]} ·{' '}
+                    {f.origin.kind === 'comment' && f.origin.author ? `${f.origin.author}, ${t.followUps.origin.comment}` : t.followUps.origin[f.origin.kind]}
+                    {f.where?.[0] && (
+                      <>
+                        {' · '}
+                        <span className="mono">
+                          {f.where[0].path.split('/').pop()}
+                          {f.where[0].line ? `:${f.where[0].line}` : ''}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </td>
+                <td className="st">{f.status === 'new' ? t.followUps.inInbox : t.followUps.statusOne[f.status]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }
@@ -891,6 +1046,9 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
                   ))}
                 </div>
               )}
+              {m.id === lastAgent && !!m.next?.length && (
+                <NextLines d={d} m={m} busy={busy || !d.agentAvailable} onAsk={(q) => submit(q, 'ask')} onDo={(q) => submit(q, 'change')} />
+              )}
             </div>
           )
         })}
@@ -903,7 +1061,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
               <div className="who2">
                 <b>{t.detail.agent}</b> · {model} · {propose.isPending ? t.change.making : t.detail.thinking}
               </div>
-              {streamed && <Markdown text={streamed} />}
+              {streamed && <Markdown text={withoutNextBlock(streamed)} />}
               {propose.isPending && <div className="working" aria-hidden="true" />}
             </div>
           </>
@@ -966,9 +1124,88 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
   )
 }
 
+/** The ```next block arrives at the end of a streamed answer; it becomes the Next lines, not text. */
+function withoutNextBlock(text: string): string {
+  const i = text.indexOf('```next')
+  return i < 0 ? text : text.slice(0, i).trimEnd()
+}
+
+/**
+ * Up to three suggestions under the latest answer. A question is asked on click; a task can be
+ * done now (Change mode) or saved to the Inbox with the priority and category the agent proposed.
+ */
+function NextLines({ d, m, busy, onAsk, onDo }: { d: PrDetail; m: ChatMessage; busy: boolean; onAsk: (q: string) => void; onDo: (q: string) => void }) {
+  const qc = useQueryClient()
+  const saved = useMemo(
+    () => new Set(d.followUps.filter((f) => f.origin.messageId === m.id).map((f) => normalizeTitle(f.title))),
+    [d.followUps, m.id]
+  )
+  const save = useMutation({
+    mutationFn: (n: NextStep) =>
+      api.addFollowUp({
+        repoId: d.row.repoId,
+        prKey: d.row.key,
+        title: n.text,
+        category: n.category ?? 'refactor',
+        priority: n.priority ?? 2,
+        origin: { kind: 'chat', ...(m.model ? { author: m.model } : {}), messageId: m.id }
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['pr', d.row.key] })
+      void qc.invalidateQueries({ queryKey: ['followups'] })
+    }
+  })
+  return (
+    <div className="next" role="group" aria-label={t.followUps.next}>
+      <div className="lbl">{t.followUps.next}</div>
+      {m.next?.map((n) => {
+        if (n.kind === 'question') {
+          return (
+            <button key={n.text} type="button" className="it ask" disabled={busy} onClick={() => onAsk(n.text)}>
+              <Icon name="next" />
+              <span className="txt">{n.text}</span>
+              <span className="meta">{t.followUps.question}</span>
+            </button>
+          )
+        }
+        const isSaved = saved.has(normalizeTitle(n.text)) || (save.isSuccess && save.variables?.text === n.text)
+        const meta = `${PRIORITY_LABEL[n.priority ?? 2]} · ${t.followUps.categories[n.category ?? 'refactor']}`
+        return (
+          <div key={n.text} className="it task">
+            <Icon name="next" />
+            <span className="txt">{n.text}</span>
+            <span className="meta">{isSaved ? t.followUps.keptIt : meta}</span>
+            <span className="acts2">
+              <button type="button" className="linkish" disabled={busy} onClick={() => onDo(n.text)}>
+                {t.followUps.doNow}
+              </button>
+              {!isSaved && (
+                <button type="button" className="linkish" disabled={save.isPending} onClick={() => save.mutate(n)}>
+                  {t.followUps.keepIt} · {meta}
+                </button>
+              )}
+            </span>
+          </div>
+        )
+      })}
+      {save.error && <p className="bad">{errorText(save.error)}</p>}
+    </div>
+  )
+}
+
 // ---------- rail ----------
 
-function DetailRail({ current, list, detail }: { current: string; list: PrListResult | undefined; detail: PrDetail | undefined }) {
+function DetailRail({
+  current,
+  list,
+  detail,
+  recent
+}: {
+  current: string
+  list: PrListResult | undefined
+  detail: PrDetail | undefined
+  recent: RecentPr[] | undefined
+}) {
   const jira = detail?.jira
   const epicKey = detail?.assessment?.epic?.key ?? jira?.epic?.key
   // before an assessment the ticket alone still gives the PR its context
@@ -985,6 +1222,7 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
   return (
     <nav className="rail">
       <div className="scroll">
+        <InboxItem />
         <h6>{t.rail.myPrs}</h6>
         {list?.mineOpen.map((p) => {
           const s = readinessShort(p.readiness)
@@ -994,6 +1232,7 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
             </RailItem>
           )
         })}
+        <RecentSection recent={recent} current={current} skip={list?.mineOpen.map((p) => p.key) ?? []} />
         {!!context.length && <h6>{t.rail.prContext}</h6>}
         {context.map((c) => (
           <RailItem
@@ -1004,8 +1243,12 @@ function DetailRail({ current, list, detail }: { current: string; list: PrListRe
                 ? { onClick: () => void api.openExternal(c.url as string) }
                 : {})}
             {...(c.meta ? { count: c.meta } : {})}
+            {...(c.url && c.kind !== 'epic' ? { title: c.url } : {})}
           >
-            {c.label}
+            <span>
+              {c.label}
+              {c.url && c.kind !== 'epic' && <Icon name="ext" className="hov" />}
+            </span>
           </RailItem>
         ))}
       </div>

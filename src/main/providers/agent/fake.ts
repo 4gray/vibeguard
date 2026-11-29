@@ -1,8 +1,10 @@
 import type { Assessment } from '@shared/types'
-import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply } from './types'
+import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply, SummarizeInput, SummarizeReply } from './types'
 import { CANNED_ASSESSMENTS } from '../../demo/assessments'
 import { DEMO_MODELS } from '../../demo/data'
 import { CANNED_CHANGES } from '../../demo/changes'
+import { CANNED_SUMMARIES } from '../../demo/descriptions'
+import { AgentError } from './errors'
 
 /** Canned answers for demo mode. Deterministic apart from timestamps and ids. */
 export class FakeAgentProvider implements AgentProvider {
@@ -16,7 +18,7 @@ export class FakeAgentProvider implements AgentProvider {
   }
 
   async assess(input: AssessInput): Promise<Assessment> {
-    await this.wait()
+    await this.script(input)
     const ref = `${input.pr.repo}#${input.pr.id}`
     const canned = CANNED_ASSESSMENTS[ref]
     const base = {
@@ -83,7 +85,52 @@ export class FakeAgentProvider implements AgentProvider {
     return { summary: input.revises ? (canned.revised ?? canned.summary) : canned.summary, tokens: 18_000, costUsd: 0.02 }
   }
 
+  /** Plays what a real run streams, so the demo shows the progress panel too. */
+  private async script(input: AssessInput): Promise<void> {
+    const step = input.onProgress
+    const stop = (): void => {
+      if (input.signal?.aborted) throw new AgentError('assess-cancelled')
+    }
+    step?.({ kind: 'start', model: input.model, rules: input.rules.length, outOfScope: 0 })
+    step?.({ kind: 'thinking', text: 'Demo mode: reading the diff against the repository rules. ' })
+    let tokens = 0
+    for (const [n, f] of input.diff.files.slice(0, 3).entries()) {
+      stop()
+      step?.({ kind: 'tool', id: `demo-${n}`, name: 'read', target: f.path, status: 'running' })
+      await this.wait()
+      step?.({ kind: 'tool', id: `demo-${n}`, name: 'read', target: f.path, status: 'completed' })
+      tokens += 3_100
+      step?.({ kind: 'tokens', total: tokens })
+    }
+    stop()
+    step?.({ kind: 'thinking', text: 'Every rule checked; writing the verdicts.' })
+    step?.({ kind: 'answer', chars: 400 })
+    await this.wait()
+    stop()
+  }
+
   private wait(): Promise<void> {
     return this.delayMs ? new Promise((r) => setTimeout(r, this.delayMs)) : Promise.resolve()
   }
+
+  async summarize(input: SummarizeInput): Promise<SummarizeReply> {
+    await this.wait()
+    const canned = CANNED_SUMMARIES[`${input.pr.repo}#${input.pr.id}`]
+    return { text: canned?.[input.language] ?? firstSentences(input.pr.description), tokens: 900, costUsd: 0.0008 }
+  }
+}
+
+/** Without a canned summary: the first sentences of the description, as bullets. */
+function firstSentences(text: string): string {
+  const plain = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/^\s*#+\s+.*$/gm, ' ')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const sentences = plain.match(/[^.!?]+[.!?]+/g) ?? [plain]
+  return sentences
+    .slice(0, 3)
+    .map((x) => `- ${x.trim()}`)
+    .join('\n')
 }

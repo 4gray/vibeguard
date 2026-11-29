@@ -1,6 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { VibeEvent } from '@shared/types'
+import { markRunning, pushAssessStep } from './assessLive'
+import { go } from './route'
+import { toastAssessment } from '../components/AssessNotices'
 
 /** Live state pushed from main: streamed chat text, the auto-assess queue, the login URL. */
 interface LiveState {
@@ -40,6 +43,13 @@ export function clearLoginUrl(): void {
 /** Mount once at the root: turns main-process events into live state and query refreshes. */
 export function useVibeEvents(): void {
   const qc = useQueryClient()
+  useEffect(() => {
+    // an assessment may already run (auto-assess, or the window reloaded): show it as running
+    void window.vibe
+      .assessing()
+      .then((keys) => markRunning(keys, Date.now()))
+      .catch(() => {})
+  }, [])
   useEffect(
     () =>
       window.vibeEvents.on((e: VibeEvent) => {
@@ -50,12 +60,23 @@ export function useVibeEvents(): void {
           case 'assessed':
             void qc.invalidateQueries({ queryKey: ['prs'] })
             for (const k of e.prKeys) void qc.invalidateQueries({ queryKey: ['pr', k] })
+            void qc.invalidateQueries({ queryKey: ['followups'] })
             break
           case 'auto-assess':
             set({ autoAssess: { running: e.running, queued: e.queued } })
             break
           case 'login-url':
             set({ loginUrl: e.url })
+            break
+          case 'assess-progress':
+            pushAssessStep(e.prKey, e.step, e.at)
+            break
+          case 'assess-finished':
+            toastAssessment(e.notice)
+            void qc.invalidateQueries({ queryKey: ['recent-assessments'] })
+            break
+          case 'open-pr':
+            go({ screen: 'pr', key: e.prKey })
             break
         }
       }),

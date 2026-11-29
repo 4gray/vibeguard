@@ -21,7 +21,7 @@ VibeGuard is a desktop app (Electron) for the PRs you author and review. It coll
 - **Changes you review first**: in **Change** mode the agent edits a scratch copy of the PR head; you read the diff, pick files, ask for another revision, and apply it to your checkout as uncommitted edits.
 - **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
 
-Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging) and [phase 3](docs/PHASE3.md) (Jira and Confluence). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence) and [phase 4](docs/PHASE4.md) (follow-ups and the Inbox). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ## Install
 
@@ -102,6 +102,14 @@ Switch the chat composer to **Change** (or click **Make this change** under the 
 **Ask about lines.** In any diff (a proposed change, or the PR's own **Files changed** tab) click a line number or the **+** in the gutter, drag or shift-click for a range, and type a question. **Ask** answers under those lines and in the chat; **Change this** has the agent rewrite just those lines (a new revision when it is a proposed change). The agent gets the file, the line numbers and the selected diff as context.
 
 Changes count toward the daily budget like assessments and chat. In demo mode, #413, #866 and #97 have canned changes, and Apply only marks them as applied.
+
+## Follow-ups and the Inbox
+
+Things worth doing that a PR does **not** need to merge go to the **Inbox** (top of the rail): findings from the assessment, the *Next* lines under the agent's latest chat answer (hover for **Do now** or **Save**), review comments that defer work ("in a follow-up", "separate PR", "nit", "в отдельном PR"…) and Bugbot notes the repo does not block on. Each has a priority (P0–P3) and a category.
+
+For each item: **Do now** (a change in a scratch copy of the PR branch, reviewed like any other; applying it marks the item done), **Prepare handoff** (Markdown with the files, matching rules and done-when checks; copy it or save it to `plans/`), **Open in Cursor** (opens the worktree, handoff on the clipboard), **Later** (until a date or until the PR merges) or **Dismiss**. A dismissed item does not come back when the agent finds it again. Details: [docs/PHASE4.md](docs/PHASE4.md).
+
+![Inbox](docs/screenshots/9-inbox.png)
 
 ## How readiness and risk work
 

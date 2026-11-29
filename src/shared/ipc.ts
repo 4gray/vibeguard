@@ -51,7 +51,8 @@ import type {
   HealthScanMode,
   MetricsScope,
   PrJourney,
-  RepoMetrics
+  RepoMetrics,
+  SelfCheckReport
 } from './types'
 
 export type PrFilter =
@@ -395,6 +396,15 @@ export interface VibeApi {
   /** hides a suggestion; later scans do not bring it back */
   dismissHealthSuggestion(repoId: string, id: string): Promise<HealthReport>
 
+  /** the live checks from the phase briefs; `agentRun` adds one tiny paid Cursor run */
+  runSelfCheck(opts?: { agentRun?: boolean }): Promise<SelfCheckReport>
+  lastSelfCheck(): Promise<SelfCheckReport | null>
+  selfCheckRunning(): Promise<boolean>
+  /** the Markdown report through a save dialog */
+  saveSelfCheckReport(markdown: string): Promise<{ path: string } | null>
+  /** false when there is no clipboard (tests) */
+  copyText(text: string): Promise<boolean>
+
   openExternal(url: string): Promise<void>
 }
 
@@ -472,6 +482,11 @@ export const API_METHODS = [
   'scanHealth',
   'cancelHealthScan',
   'dismissHealthSuggestion',
+  'runSelfCheck',
+  'lastSelfCheck',
+  'selfCheckRunning',
+  'saveSelfCheckReport',
+  'copyText',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

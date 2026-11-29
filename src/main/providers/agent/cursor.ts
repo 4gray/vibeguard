@@ -1,8 +1,17 @@
-import type { Assessment, ChatMessage, UiLanguage } from '@shared/types'
+import type { AssessStep, Assessment, ChatMessage, RuleResult, TokenBreakdown, UiLanguage } from '@shared/types'
 import type { AgentProvider, AssessInput, ChatInput, ChatReply, ProposeInput, ProposeReply } from './types'
-import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkToolName } from './sdk'
+import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkStreamMessage, SdkTokenUsage, SdkToolName } from './sdk'
 import { AgentError, classifyAgentError } from './errors'
-import { LANGUAGE_NAME, REPAIR_PROMPT, assessInstructions, buildAssessPrompt, parseAssessment, rulesHash } from './assessPrompt'
+import {
+  LANGUAGE_NAME,
+  REPAIR_PROMPT,
+  assessInstructions,
+  buildAssessPrompt,
+  outOfScopeResult,
+  parseAssessment,
+  rulesHash,
+  scopeRules
+} from './assessPrompt'
 
 /** Assessment and chat only read the worktree. */
 export const READ_ONLY_TOOLS: SdkToolName[] = ['read', 'grep', 'glob', 'ls']
@@ -47,7 +56,12 @@ export interface CursorAgentDeps {
   /** language for the agent's answers, follows the UI */
   language?: () => UiLanguage
   now?: () => number
+  /** when to ask Cursor again for an assessment's cost it had not reported yet; [] turns it off */
+  lateCostDelaysMs?: number[]
 }
+
+/** Cursor bills a run a little after it ends, so the cost is asked again after these delays. */
+export const LATE_COST_DELAYS_MS = [15_000, 60_000]
 
 interface EditSession {
   agent: SdkAgent
@@ -70,6 +84,7 @@ export class CursorAgentProvider implements AgentProvider {
   private chats = new Map<string, ChatSession>()
   private edits = new Map<string, EditSession>()
   private seq = 0
+  private timers = new Set<ReturnType<typeof setTimeout>>()
 
   constructor(private readonly d: CursorAgentDeps) {}
 
@@ -109,47 +124,82 @@ export class CursorAgentProvider implements AgentProvider {
 
   async assess(input: AssessInput): Promise<Assessment> {
     if (!input.cwd) throw new AgentError('no-local-clone')
+    if (input.signal?.aborted) throw new AgentError('assess-cancelled')
     const ref = `${input.pr.repo}#${input.pr.id}`
     let agent: SdkAgent | null = null
     try {
       agent = await this.d.sdk.createAgent(this.options(input.model, input.cwd, `VibeGuard · assess ${ref}`))
       const language = this.lang()
       const instructions = assessInstructions(language)
-      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: input.rules, patch: input.patch, jira: input.jira ?? null })
+      // rules scoped to files this PR does not touch cannot be broken by it: they are not sent
+      const { send, skip } = scopeRules(input.rules, input.diff.files.map((f) => f.path))
+      input.onProgress?.({ kind: 'start', model: input.model, rules: send.length, outOfScope: skip.length })
+      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: send, patch: input.patch, jira: input.jira ?? null })
       const criteria = input.jira?.acceptance ?? []
-      let result = await finished(await agent.send(`${instructions}\n\n${prompt}`))
-      let tokens = result.usage?.totalTokens ?? 0
+      const track = new RunTracker(input.cwd, input.onProgress, () => this.now())
+      let result = await follow(await agent.send(`${instructions}\n\n${prompt}`), track, input.signal)
       let parsed
       try {
-        parsed = parseAssessment(result.result ?? '', input.rules, language, criteria)
+        parsed = parseAssessment(result.result ?? '', send, language, criteria)
       } catch (e) {
         if (!(e instanceof AgentError) || e.code !== 'cursor-bad-output') throw e
         // one repair turn on the same conversation; the model still has the full context
-        result = await finished(await agent.send(`${instructions}\n\n${REPAIR_PROMPT}`))
-        tokens += result.usage?.totalTokens ?? 0
-        parsed = parseAssessment(result.result ?? '', input.rules, language, criteria)
+        input.onProgress?.({ kind: 'phase', phase: 'repair' })
+        result = await follow(await agent.send(`${instructions}\n\n${REPAIR_PROMPT}`), track, input.signal)
+        parsed = parseAssessment(result.result ?? '', send, language, criteria)
       }
       const usage = await agent.getUsage().catch(() => null)
+      const byId = new Map(send.map((r, n) => [r.id, parsed.rules[n] as RuleResult]))
+      const skipped = new Set(skip.map((r) => r.id))
+      const rules = input.rules.map((r) => (skipped.has(r.id) ? outOfScopeResult(r) : (byId.get(r.id) as RuleResult)))
+      const reported = hasCost(usage?.cost)
+      if (!reported && input.onLateCost) this.lateCost(agent.agentId, input.onLateCost)
+      const tokens = usage?.usage.totalTokens || track.tokens || (result.usage?.totalTokens ?? 0)
+      const breakdown = toBreakdown(usage?.usage) ?? track.breakdown()
       return {
         prKey: input.pr.key,
         commit: input.pr.headCommit,
         model: input.model,
         createdOn: new Date(this.now()).toISOString(),
         summary: parsed.summary,
-        rules: parsed.rules,
+        rules,
         acceptance: parsed.acceptance,
         riskFactors: parsed.riskFactors,
         context: [],
-        tokens: usage?.usage.totalTokens || tokens,
-        costUsd: (usage?.cost?.rawCostCents ?? 0) / 100,
+        tokens,
+        costUsd: reported ? (usage?.cost?.rawCostCents ?? 0) / 100 : 0,
+        costReported: reported,
+        ...(breakdown ? { usage: breakdown } : {}),
+        toolCalls: track.toolCalls,
+        rulesOutOfScope: skip.length,
         rulesHash: rulesHash(input.rules),
         ...(parsed.missingVerdicts ? { missingVerdicts: parsed.missingVerdicts } : {})
       }
     } catch (e) {
+      if (input.signal?.aborted) throw new AgentError('assess-cancelled')
       throw classifyAgentError(e)
     } finally {
       agent?.close()
     }
+  }
+
+  /** Asks Cursor again for an agent's cost after the run, until it reports one. */
+  private lateCost(agentId: string, report: (usd: number) => void): void {
+    const delays = [...(this.d.lateCostDelaysMs ?? LATE_COST_DELAYS_MS)]
+    const next = (): void => {
+      const ms = delays.shift()
+      if (ms === undefined) return
+      const timer = setTimeout(() => {
+        this.timers.delete(timer)
+        this.d.sdk
+          .agentUsage(agentId, this.d.apiKey)
+          .then((u) => (hasCost(u.cost) ? report((u.cost?.rawCostCents ?? 0) / 100) : next()))
+          .catch(() => next())
+      }, ms)
+      timer.unref?.()
+      this.timers.add(timer)
+    }
+    next()
   }
 
   private async session(input: ChatInput, cwd: string): Promise<{ s: ChatSession; fresh: boolean }> {
@@ -245,6 +295,8 @@ export class CursorAgentProvider implements AgentProvider {
   }
 
   dispose(): void {
+    for (const t of this.timers) clearTimeout(t)
+    this.timers.clear()
     for (const s of this.chats.values()) s.agent.close()
     for (const s of this.edits.values()) s.agent.close()
     this.chats.clear()
@@ -253,10 +305,144 @@ export class CursorAgentProvider implements AgentProvider {
 }
 
 async function finished(run: SdkRun): Promise<SdkRunResult> {
-  const r = await run.wait()
+  return checked(await run.wait())
+}
+
+function checked(r: SdkRunResult): SdkRunResult {
   if (r.status === 'finished') return r
   if (r.status === 'cancelled') throw new Error('cancelled')
   throw classifyAgentError(Object.assign(new Error(r.error?.message ?? 'run failed'), { code: r.error?.code }))
+}
+
+/** A cost Cursor actually reported: request-priced or not-yet-billed usage comes back as 0. */
+function hasCost(cost: { rawCostCents: number; chargedCents: number } | undefined): boolean {
+  return !!cost && (cost.rawCostCents > 0 || cost.chargedCents > 0)
+}
+
+function toBreakdown(u: SdkTokenUsage | undefined): TokenBreakdown | undefined {
+  if (!u || u.inputTokens === undefined) return undefined
+  return { input: u.inputTokens, output: u.outputTokens ?? 0, cacheRead: u.cacheReadTokens ?? 0, cacheWrite: u.cacheWriteTokens ?? 0 }
+}
+
+/** Runs to the end, streaming its steps to `track`; `signal` cancels it. */
+async function follow(run: SdkRun, track: RunTracker, signal?: AbortSignal): Promise<SdkRunResult> {
+  const stop = (): void => void run.cancel().catch(() => {})
+  signal?.addEventListener('abort', stop, { once: true })
+  try {
+    await track.consume(run)
+    const r = await run.wait()
+    if (signal?.aborted || r.status === 'cancelled') throw new AgentError('assess-cancelled')
+    return checked(r)
+  } finally {
+    signal?.removeEventListener('abort', stop)
+  }
+}
+
+/** The file, folder or pattern a tool call works on, relative to the worktree. */
+export function toolTarget(args: unknown, cwd: string): string | undefined {
+  if (!args || typeof args !== 'object') return undefined
+  const a = args as Record<string, unknown>
+  for (const k of ['path', 'file_path', 'filePath', 'target_file', 'targetFile', 'pattern', 'query', 'glob', 'glob_pattern', 'globPattern', 'directory', 'dir']) {
+    const v = a[k]
+    if (typeof v === 'string' && v.trim()) {
+      const rel = v.startsWith(cwd) ? v.slice(cwd.length).replace(/^[/\\]+/, '') || '.' : v
+      return rel.length > 140 ? `${rel.slice(0, 139)}…` : rel
+    }
+  }
+  return undefined
+}
+
+const THROTTLE_MS = 250
+
+/**
+ * Turns the SDK run stream into progress steps. Reasoning and answer text arrive in many small
+ * chunks: they are batched so the renderer gets a few updates a second, not hundreds.
+ */
+class RunTracker {
+  toolCalls = 0
+  tokens = 0
+  private seen = new Set<string>()
+  private turns: SdkTokenUsage[] = []
+  private thinking = ''
+  private answer = 0
+  private sentAnswer = 0
+  private flushedAt = 0
+
+  constructor(
+    private readonly cwd: string,
+    private readonly emit: ((s: AssessStep) => void) | undefined,
+    private readonly now: () => number
+  ) {}
+
+  async consume(run: SdkRun): Promise<void> {
+    try {
+      for await (const m of run.stream()) this.on(m)
+    } catch {
+      // the stream only feeds progress; wait() decides success
+    }
+    this.flush()
+  }
+
+  private on(m: SdkStreamMessage): void {
+    switch (m.type) {
+      case 'thinking':
+        if (m.text) this.thinking += m.text
+        break
+      case 'tool_call': {
+        const id = m.call_id ?? `t${this.seen.size}`
+        if (!this.seen.has(id)) {
+          this.seen.add(id)
+          this.toolCalls++
+        }
+        this.flush()
+        const status = m.status === 'completed' || m.status === 'error' ? m.status : 'running'
+        const target = toolTarget(m.args, this.cwd)
+        this.emit?.({ kind: 'tool', id, name: m.name ?? 'tool', ...(target ? { target } : {}), status })
+        return
+      }
+      case 'assistant':
+        for (const b of m.message?.content ?? []) if (b.type === 'text' && b.text) this.answer += b.text.length
+        break
+      case 'usage':
+        if (m.usage) {
+          this.turns.push(m.usage)
+          this.tokens += m.usage.totalTokens
+          this.flush()
+          this.emit?.({ kind: 'tokens', total: this.tokens })
+        }
+        return
+      default:
+        return
+    }
+    if (this.now() - this.flushedAt >= THROTTLE_MS) this.flush()
+  }
+
+  private flush(): void {
+    this.flushedAt = this.now()
+    if (this.thinking) {
+      this.emit?.({ kind: 'thinking', text: this.thinking })
+      this.thinking = ''
+    }
+    if (this.answer !== this.sentAnswer) {
+      this.sentAnswer = this.answer
+      this.emit?.({ kind: 'answer', chars: this.answer })
+    }
+  }
+
+  /** summed per-turn usage, for when getUsage() fails */
+  breakdown(): TokenBreakdown | undefined {
+    const withParts = this.turns.filter((u) => u.inputTokens !== undefined)
+    if (!withParts.length) return undefined
+    return withParts.reduce<TokenBreakdown>(
+      (acc, u) => ({
+        input: acc.input + (u.inputTokens ?? 0),
+        output: acc.output + (u.outputTokens ?? 0),
+        cacheRead: acc.cacheRead + (u.cacheReadTokens ?? 0),
+        cacheWrite: acc.cacheWrite + (u.cacheWriteTokens ?? 0)
+      }),
+      { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    )
+  }
 }
 
 /** Forwards assistant text from the run stream; the final text still comes from wait(). */

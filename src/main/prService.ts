@@ -8,6 +8,7 @@ import type {
   ContextLink,
   JiraIssue,
   LineRef,
+  AssessStep,
   RepoRule,
   PrRole,
   PrState,
@@ -97,6 +98,8 @@ export class PrService {
   /** PR heads auto-assess already tried, so a failing PR is not retried on every refresh */
   private autoTried = new Set<string>()
   private gitRepos = new Map<string, boolean>()
+  /** assessments running now, by PR key, so the PR screen can stop one */
+  private running = new Map<string, AbortController>()
 
   constructor(private readonly d: PrServiceDeps) {}
 
@@ -470,23 +473,7 @@ export class PrService {
         }
         const usage = this.d.snapshots.getUsage(today(this.now()))
         if (usage.usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
-        const snap = await this.snapshot(pr)
-        const { cwd, patch } = await this.workspace(pr, settings)
-        const jira = await this.jiraFor(pr, settings, true)
-        const raw = await this.d.agent.assess({
-          pr,
-          diff: snap.diff,
-          comments: snap.comments,
-          rules,
-          model: settings.reviewModel,
-          cwd,
-          patch,
-          jira
-        })
-        const a = withContext(raw, jira, rules)
-        if (skipped.length) a.skippedSources = skipped
-        this.d.snapshots.putAssessment(a)
-        this.d.snapshots.addUsage(today(this.now()), a.tokens, a.costUsd)
+        await this.runAssessment(pr, settings, rules, skipped)
         out.assessed.push(key)
       } catch (e) {
         out.errors.push(`${key}: ${message(e)}`)
@@ -494,6 +481,75 @@ export class PrService {
     }
     if (out.assessed.length) this.d.emit?.({ type: 'assessed', prKeys: out.assessed })
     return out
+  }
+
+  /** One assessment with live progress; the PR screen can stop it with `cancelAssess`. */
+  private async runAssessment(pr: PullRequest, settings: RepoSettings, rules: RepoRule[], skipped: string[]): Promise<void> {
+    const key = pr.key
+    if (this.running.has(key)) throw new AgentError('cursor-busy')
+    const ctrl = new AbortController()
+    this.running.set(key, ctrl)
+    const step = (s: AssessStep): void => this.d.emit?.({ type: 'assess-progress', prKey: key, at: this.now(), step: s })
+    try {
+      step({ kind: 'phase', phase: 'workspace' })
+      const snap = await this.snapshot(pr)
+      const { cwd, patch } = await this.workspace(pr, settings)
+      if (ctrl.signal.aborted) throw new AgentError('assess-cancelled')
+      step({ kind: 'phase', phase: 'jira' })
+      const jira = await this.jiraFor(pr, settings, true)
+      if (ctrl.signal.aborted) throw new AgentError('assess-cancelled')
+      step({ kind: 'phase', phase: 'agent' })
+      const day = today(this.now())
+      let created = ''
+      const raw = await this.d.agent.assess({
+        pr,
+        diff: snap.diff,
+        comments: snap.comments,
+        rules,
+        model: settings.reviewModel,
+        cwd,
+        patch,
+        jira,
+        signal: ctrl.signal,
+        onProgress: step,
+        onLateCost: (usd) => this.lateCost(key, created, day, usd)
+      })
+      step({ kind: 'phase', phase: 'saving' })
+      const a = withContext(raw, jira, rules)
+      created = a.createdOn
+      if (skipped.length) a.skippedSources = skipped
+      this.d.snapshots.putAssessment(a)
+      this.d.snapshots.addUsage(day, a.tokens, a.costUsd)
+      step({ kind: 'end', outcome: 'done' })
+    } catch (e) {
+      const cancelled = e instanceof AgentError && e.code === 'assess-cancelled'
+      step({ kind: 'end', outcome: cancelled ? 'cancelled' : 'error', ...(cancelled ? {} : { error: message(e) }) })
+      throw e
+    } finally {
+      this.running.delete(key)
+    }
+  }
+
+  /** Cursor billed an assessment after it was saved: put the cost on it and on that day's spend. */
+  private lateCost(key: string, createdOn: string, day: string, usd: number): void {
+    const a = this.assessment(key)
+    if (!a || a.createdOn !== createdOn || a.costReported) return
+    this.d.snapshots.putAssessment({ ...a, costUsd: usd, costReported: true })
+    this.d.snapshots.addUsage(day, 0, usd - a.costUsd)
+    this.d.emit?.({ type: 'assessed', prKeys: [key] })
+  }
+
+  /** Stops a running assessment of this PR; nothing is saved for it. */
+  cancelAssess(key: string): boolean {
+    const ctrl = this.running.get(key)
+    if (!ctrl) return false
+    ctrl.abort()
+    return true
+  }
+
+  /** PR keys with an assessment running now. */
+  assessing(): string[] {
+    return [...this.running.keys()]
   }
 
   // ---------- auto-assess ----------

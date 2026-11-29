@@ -1,6 +1,7 @@
 import type { ListArgs, PrDetail, PrFilter, PrGroup, PrListResult, PrRow, StackRailItem } from '@shared/ipc'
 import type {
   ApplyTarget,
+  SpendKind,
   Assessment,
   ChangeFile,
   ChangeProposal,
@@ -105,6 +106,17 @@ interface Listing {
   at: number
   prs: Map<string, PullRequest[]> // `${role}:${state}` → PRs across repos
   errors: string[]
+}
+
+export type SpendLedger = Partial<Record<SpendKind, { runs: number; tokens: number; usd: number }>>
+
+/** What the agent cost on one PR, by kind, for the PR's "Path" tab. `runs` 0 adds a late cost to the last run. */
+export function recordSpend(store: Store, prKey: string, kind: SpendKind, tokens: number, usd: number, runs = 1): void {
+  const key = `spend:${prKey}`
+  const ledger = store.getJson<SpendLedger>(key) ?? {}
+  const e = ledger[kind] ?? { runs: 0, tokens: 0, usd: 0 }
+  ledger[kind] = { runs: e.runs + runs, tokens: e.tokens + tokens, usd: Math.max(0, e.usd + usd) }
+  store.setJson(key, ledger)
 }
 
 export class BudgetExceededError extends AgentError {
@@ -360,6 +372,11 @@ export class PrService {
 
   // ---------- detail ----------
 
+  /** A PR by key: from the listing when it is there, else from Bitbucket. */
+  pullRequest(key: string): Promise<PullRequest> {
+    return this.findPr(key)
+  }
+
   private async findPr(key: string): Promise<PullRequest> {
     const listing = await this.load()
     for (const list of listing.prs.values()) {
@@ -564,6 +581,7 @@ export class PrService {
     }
     this.d.snapshots.setJson(`descSummary:${key}`, s)
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    recordSpend(this.d.snapshots, key, 'other', reply.tokens, reply.costUsd)
     return s
   }
 
@@ -606,6 +624,7 @@ export class PrService {
       if (skipped.length) a.skippedSources = skipped
       this.d.snapshots.putAssessment(a)
       this.d.snapshots.addUsage(day, a.tokens, a.costUsd)
+      recordSpend(this.d.snapshots, pr.key, 'assess', a.tokens, a.costUsd)
       if (a.followUps?.length) {
         this.d.followUps?.ingest(
           settings.id,
@@ -632,6 +651,7 @@ export class PrService {
     if (!a || a.createdOn !== createdOn || a.costReported) return
     this.d.snapshots.putAssessment({ ...a, costUsd: usd, costReported: true })
     this.d.snapshots.addUsage(day, 0, usd - a.costUsd)
+    recordSpend(this.d.snapshots, key, 'assess', 0, usd - a.costUsd, 0)
     this.d.emit?.({ type: 'assessed', prKeys: [key] })
   }
 
@@ -762,6 +782,7 @@ export class PrService {
     })
     this.d.snapshots.appendChat(key, [userMsg, root ? { ...reply.message, threadId: root.id } : reply.message])
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    recordSpend(this.d.snapshots, key, 'chat', reply.tokens, reply.costUsd)
     return this.d.snapshots.getChat(key)
   }
 
@@ -862,6 +883,7 @@ export class PrService {
       onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
     })
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
+    recordSpend(this.d.snapshots, key, 'change', reply.tokens, reply.costUsd)
     const patch = await this.d.workspaces.sandboxDiff(cwd)
     const files = parseUnifiedDiff(patch)
     const createdOn = new Date(this.now()).toISOString()

@@ -89,3 +89,17 @@ export function initials(name: string): string {
 export function homeShort(p: string): string {
   return p.replace(/^\/Users\/[^/]+/, '~').replace(/^\/home\/[^/]+/, '~')
 }
+
+/** Hours as "1 d 6 h", "7 h 40 min", "25 min": for spans of PR time. */
+export function span(hours: number): string {
+  const total = Math.max(0, Math.round(hours * 60))
+  const d = Math.floor(total / 1440)
+  const h = Math.floor((total % 1440) / 60)
+  const m = total % 60
+  return t.span(d, h, d ? 0 : m)
+}
+
+/** 0.714 → "71%" */
+export function pct(share: number): string {
+  return `${Math.round(share * 100)}%`
+}

@@ -1,5 +1,6 @@
-import type { DiffFile, DiffStat, Pipeline, PipelineStatus, PipelineStep, PrComment, PullRequest, Reviewer, UserRef } from '@shared/types'
+import type { DiffFile, DiffStat, Pipeline, PipelineStatus, PipelineStep, PrActivity, PrComment, PullRequest, Reviewer, UserRef } from '@shared/types'
 import type {
+  RawActivity,
   RawBranchRestriction,
   RawComment,
   RawDiffStat,
@@ -113,8 +114,27 @@ export function mapPipeline(p: RawPipeline, web?: string): Pipeline {
     createdOn: p.created_on,
     ...(p.completed_on ? { completedOn: p.completed_on } : {}),
     ...(web ? { url: `${web}/pipelines/results/${p.build_number}` } : {}),
+    ...(p.target.ref_name ? { branch: p.target.ref_name } : {}),
     steps: []
   }
+}
+
+const UNKNOWN: UserRef = { id: '', displayName: '' }
+
+/** null for entries VibeGuard does not count (e.g. an update without a date). */
+export function mapActivity(a: RawActivity): PrActivity | null {
+  if (a.approval) return { kind: 'approval', at: a.approval.date, user: mapUser(a.approval.user) }
+  if (a.changes_requested) return { kind: 'changes-requested', at: a.changes_requested.date, user: mapUser(a.changes_requested.user) }
+  if (a.comment) {
+    const comment = mapComment(a.comment)
+    return { kind: 'comment', at: comment.createdOn, user: comment.author, comment }
+  }
+  if (a.update?.date) {
+    const state = a.update.state === 'SUPERSEDED' ? 'DECLINED' : (a.update.state ?? 'OPEN')
+    const commit = a.update.source?.commit?.hash
+    return { kind: 'update', at: a.update.date, user: a.update.author ? mapUser(a.update.author) : UNKNOWN, state, ...(commit ? { commit } : {}) }
+  }
+  return null
 }
 
 export function mapStep(s: RawPipelineStep): PipelineStep {

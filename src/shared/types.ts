@@ -86,6 +86,8 @@ export interface Pipeline {
   completedOn?: string
   /** the build on bitbucket.org */
   url?: string
+  /** branch it ran on; set by the repo-wide listing the metrics read */
+  branch?: string
   steps: PipelineStep[]
 }
 
@@ -459,6 +461,8 @@ export type VibeEvent =
   | { type: 'assess-finished'; notice: AssessNotice }
   /** main asks the window to show a PR, e.g. after a click on a system notification */
   | { type: 'open-pr'; prKey: string }
+  /** a health scan read another file; `done` when it ended (the report is re-read then) */
+  | { type: 'health-progress'; repoId: string; read: number; files: number; tokens: number; target?: string; done?: boolean }
 
 /** One finished assessment, for the "recently assessed" list and notifications. */
 export interface AssessNotice {
@@ -665,7 +669,7 @@ export interface FollowUpDraft {
 }
 
 export interface FollowUpOrigin {
-  kind: 'assessment' | 'chat' | 'comment' | 'bugbot' | 'manual'
+  kind: 'assessment' | 'chat' | 'comment' | 'bugbot' | 'manual' | 'health'
   /** reviewer name for a comment, model for the agent */
   author?: string
   /** the reviewer's words, shortened */
@@ -868,4 +872,255 @@ export interface RuleSuggestion {
   status: RuleSuggestionStatus
   dismissedAt?: string
   applied?: { at: string; paths: string[]; demo?: boolean }
+}
+
+// ---------- metrics ----------
+
+/** One entry of a PR's Bitbucket activity feed. */
+export type PrActivity =
+  | { kind: 'comment'; at: string; user: UserRef; comment: PrComment }
+  | { kind: 'approval'; at: string; user: UserRef }
+  | { kind: 'changes-requested'; at: string; user: UserRef }
+  /** state changes and pushes; `commit` is the source head after the update */
+  | { kind: 'update'; at: string; user: UserRef; state: PrState; commit?: string }
+
+/** A reviewer's part in one PR. */
+export interface FlowReviewer {
+  user: UserRef
+  /** first comment, approval or change request */
+  firstOn: string
+  approved: boolean
+  bot: boolean
+}
+
+/** One PR's way from open to merge, condensed from its activity: what the metrics count. */
+export interface PrFlow {
+  key: string
+  id: number
+  title: string
+  author: UserRef
+  state: PrState
+  branch: string
+  destination: string
+  createdOn: string
+  /** merged or declined; absent while open */
+  closedOn?: string
+  /** first comment, approval or change request by a person other than the author (bots do not count) */
+  firstReviewOn?: string
+  /** the last approval before the close */
+  lastApprovalOn?: string
+  lines: number
+  files: number
+  /** pushes to the source branch after the first review */
+  pushesAfterReview: number
+  reviewers: FlowReviewer[]
+  /** Bugbot notes with a severity */
+  bugbot: { severity: Severity; title: string; path?: string }[]
+}
+
+/** A pipeline run as the metrics keep it: no logs, steps only when they were read. */
+export interface PipelineRun {
+  id: string
+  build: number
+  branch: string
+  commit: string
+  status: PipelineStatus
+  createdOn: string
+  durationSec?: number
+  steps?: { name: string; status: PipelineStatus; durationSec?: number }[]
+}
+
+export type MetricsScope = 'mine' | 'team'
+export type KpiId = 'cycle' | 'firstReview' | 'merged' | 'size' | 'firstTry'
+
+/** A headline number and the same number for the period before. */
+export interface Kpi {
+  id: KpiId
+  /** hours (cycle, firstReview), PRs per week (merged), lines (size), share 0–1 (firstTry) */
+  value: number | null
+  previous: number | null
+  /** it moved the wrong way; shown in the warning colour */
+  worse: boolean
+}
+
+/** Hours each PR spent waiting for a first review, in review, and from the last approval to the merge. */
+export type Stages = [number, number, number]
+
+export interface TimetableRow {
+  key: string
+  id: number
+  title: string
+  closedOn: string
+  stages: Stages
+}
+
+export interface WeekPoint {
+  /** first day of the rolling seven-day window, YYYY-MM-DD */
+  start: string
+  merged: number
+  /** share of commits whose first pipeline run passed; null without runs */
+  firstTry: number | null
+}
+
+export interface RepoMetrics {
+  repoId: string
+  scope: MetricsScope
+  weeks: number
+  from: string
+  to: string
+  /** PRs closed in the period, in scope */
+  merged: number
+  kpis: Kpi[]
+  /** the last merged PRs, newest first */
+  timetable: TimetableRow[]
+  /** where the time went over the period; bigSlower: how much longer PRs over 400 lines wait for a first review */
+  insight: { stage: 0 | 1 | 2; share: number; bigSlower: number | null } | null
+  weekly: WeekPoint[]
+  sizes: { bucket: '<50' | '50-200' | '200-400' | '400-800' | '800+'; count: number }[]
+  /** the week the most failing step started to fail, when it was green before */
+  onset: { week: string; step: string } | null
+  flaky: { step: string; failed: number; rerunHelped: number; medianSec: number | null }[]
+  /** rules flagged (warn or fail) in the latest assessment of the period's PRs */
+  rules: { title: string; share: number; prs: number }[]
+  reviewers: { name: string; bot: boolean; reviews: number; medianFirstHours: number | null; approvals: number }[]
+  /** assessed PRs behind `rules` */
+  assessed: number
+  /** PRs read from Bitbucket so far, and when */
+  synced: { at: string | null; prs: number; runs: number; error?: string }
+}
+
+export type JourneyStopKind = 'opened' | 'pipeline-failed' | 'pipeline-passed' | 'review' | 'changes-requested' | 'push' | 'approval' | 'merged' | 'declined' | 'now'
+
+export interface JourneyStop {
+  at: string
+  kind: JourneyStopKind
+  /** who did it, or the step that failed */
+  who?: string
+  /** several pushes or reviews in a row fold into one stop */
+  count?: number
+}
+
+/** One PR's path: its stops, how it compares to the repo, and what the agent cost on it. */
+export interface PrJourney {
+  key: string
+  stops: JourneyStop[]
+  openHours: number
+  lines: number
+  rounds: number
+  runs: number
+  failedRuns: number
+  failedStep?: string
+  stages: Stages
+  /** repo medians from the synced history; null before the metrics have read any */
+  repo: { openHours: number; sizePercentile: number; rounds: number; stages: Stages; prs: number } | null
+  spend: { kind: SpendKind; runs: number; tokens: number; usd: number }[]
+}
+
+export type SpendKind = 'assess' | 'chat' | 'change' | 'other'
+
+// ---------- repo health ----------
+
+export type HealthLens = 'bug' | 'security' | 'quick-win' | 'improvement'
+export const HEALTH_LENSES: readonly HealthLens[] = ['bug', 'security', 'quick-win', 'improvement']
+export type HealthSource = 'agent' | 'git' | 'pipelines' | 'bugbot' | 'jira' | 'rules'
+export type HealthLevel = 'high' | 'medium' | 'low'
+export type HealthEffort = 'hour' | 'day' | 'more'
+
+/** One thing a health check found. Goes to the Inbox as a follow-up with the same dedupe key. */
+export interface HealthFinding extends FollowUpDraft {
+  /** = dedupeKey; stable across checks */
+  id: string
+  lens: HealthLens
+  where: FollowUpWhere[]
+  done: string[]
+  effort: HealthEffort
+  impact: HealthLevel
+  confidence: HealthLevel
+  source: HealthSource
+  /** PRs, runs or issues behind it, one line */
+  evidence?: string
+  dedupeKey: string
+  /** when a check first saw it */
+  firstSeen: string
+  /** the follow-up it became, if any, and where that follow-up is now */
+  followUp?: { id: string; status: FollowUpStatus }
+}
+
+export type HealthCheckId = 'secrets' | 'env' | 'hotspots' | 'uncovered' | 'todos' | 'flaky' | 'bugbot' | 'jira'
+export const HEALTH_CHECKS: readonly HealthCheckId[] = ['secrets', 'env', 'hotspots', 'uncovered', 'todos', 'flaky', 'bugbot', 'jira']
+
+/** One free check: found something, found nothing, or could not run (no clone, no Jira). */
+export interface HealthCheck {
+  id: HealthCheckId
+  status: 'found' | 'clean' | 'skipped'
+  count: number
+  /** why it was skipped, or a figure to show (e.g. "3 Highest") */
+  note?: string
+}
+
+/** A file that changes often: commits in 90 days × its size, and whether a test sits next to it. */
+export interface Hotspot {
+  path: string
+  changes: number
+  lines: number
+  tested: boolean
+}
+
+export interface HealthReport {
+  repoId: string
+  checkedAt: string
+  /** main's commit the checks looked at; null without a clone */
+  head: string | null
+  findings: HealthFinding[]
+  checks: HealthCheck[]
+  hotspots: Hotspot[]
+  /** open P0 + P1 after each check, oldest first */
+  trend: { at: string; open: number }[]
+  /** follow-ups this check put into the Inbox by itself (P0–P1, medium confidence or more) */
+  autoInboxed: number
+  /** the last agent scan; null before the first */
+  scan: HealthScan | null
+  /** "Where to dig next": open suggestions from the agent */
+  deeper: HealthSuggestion[]
+  /** forecast before a run: the quick scan, and the files changed in main since the last scan */
+  estimate: { quick: { files: number; tokens: number }; changes: { files: number; tokens: number } | null }
+  /** the token ceiling of one scan */
+  capTokens: number
+  /** a scan runs now */
+  scanning: boolean
+}
+
+export type HealthScanMode = 'quick' | 'changes' | 'focus'
+
+export interface HealthScan {
+  id: string
+  at: string
+  mode: HealthScanMode
+  /** main's commit it read; null without git (demo) */
+  head: string | null
+  files: number
+  model: string
+  tokens: number
+  usd: number
+  /** stopped at the token ceiling and returned what it had */
+  capped: boolean
+  /** findings it reported (before dedupe) */
+  found: number
+  /** a suggested scan: its title */
+  focus?: string
+}
+
+export interface HealthSuggestion {
+  id: string
+  title: string
+  why: string
+  files: string[]
+  lens: HealthLens
+  /** 1: from a quick scan; 2: from a suggested scan (which suggests nothing more) */
+  depth: number
+  /** forecast tokens */
+  tokens: number
+  status: 'open' | 'done' | 'dismissed'
+  /** the scan that proposed it */
+  scanId: string
 }

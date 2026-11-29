@@ -45,7 +45,13 @@ import type {
   JiraFieldInfo,
   JiraProjectMeta,
   RulePatch,
-  RuleSuggestion
+  RuleSuggestion,
+  HealthLens,
+  HealthReport,
+  HealthScanMode,
+  MetricsScope,
+  PrJourney,
+  RepoMetrics
 } from './types'
 
 export type PrFilter =
@@ -375,6 +381,20 @@ export interface VibeApi {
   /** Markdown backup through a save dialog */
   exportMemories(): Promise<{ path: string } | null>
 
+  /** repo metrics from Bitbucket history, no agent; reads what is new since the last look */
+  getRepoMetrics(repoId: string, opts: { scope: MetricsScope; weeks: number; refresh?: boolean }): Promise<RepoMetrics>
+  /** one PR's stops, compared with the repo, and what the agent cost on it */
+  getPrJourney(key: string): Promise<PrJourney>
+  /** the free health checks (git, pipelines, Bugbot, Jira); cached for half an hour unless refreshed */
+  getHealth(repoId: string, opts?: { refresh?: boolean }): Promise<HealthReport>
+  /** puts chosen findings into the Inbox; ones already there are left alone */
+  healthToInbox(repoId: string, ids: string[]): Promise<HealthReport>
+  /** the agent scan: hot files, files changed since the last scan, or one "where to dig next" suggestion */
+  scanHealth(repoId: string, opts: { mode: HealthScanMode; suggestionId?: string; lenses?: HealthLens[] }): Promise<HealthReport>
+  cancelHealthScan(repoId: string): Promise<void>
+  /** hides a suggestion; later scans do not bring it back */
+  dismissHealthSuggestion(repoId: string, id: string): Promise<HealthReport>
+
   openExternal(url: string): Promise<void>
 }
 
@@ -445,6 +465,13 @@ export const API_METHODS = [
   'learnMemories',
   'setLearning',
   'exportMemories',
+  'getRepoMetrics',
+  'getPrJourney',
+  'getHealth',
+  'healthToInbox',
+  'scanHealth',
+  'cancelHealthScan',
+  'dismissHealthSuggestion',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

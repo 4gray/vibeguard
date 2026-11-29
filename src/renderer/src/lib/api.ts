@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ListArgs } from '@shared/ipc'
+import type { HealthLens, HealthScanMode, MetricsScope } from '@shared/types'
 import { t } from '../i18n'
 
 export const api = window.vibe
@@ -15,7 +16,10 @@ export const keys = {
   company: ['company-rules'] as const,
   recent: ['recent'] as const,
   followUps: ['followups'] as const,
-  memories: ['memories'] as const
+  memories: ['memories'] as const,
+  metrics: (repoId: string, scope: MetricsScope, weeks: number) => ['metrics', repoId, scope, weeks] as const,
+  journey: (key: string) => ['journey', key] as const,
+  health: (repoId: string) => ['health', repoId] as const
 }
 
 /** Memory; local and cheap, read by the rail for its "to review" count. */
@@ -72,6 +76,56 @@ export function useModels() {
 
 export function useUsageHistory(days = 14) {
   return useQuery({ queryKey: [...keys.usage, days], queryFn: () => api.getUsageHistory(days) })
+}
+
+/** Repo metrics: Bitbucket history, cached in main; no agent. */
+export function useRepoMetrics(repoId: string, scope: MetricsScope, weeks: number) {
+  return useQuery({
+    queryKey: keys.metrics(repoId, scope, weeks),
+    queryFn: () => api.getRepoMetrics(repoId, { scope, weeks }),
+    placeholderData: (prev) => prev,
+    staleTime: 5 * 60_000
+  })
+}
+
+/** Re-reads what is new in Bitbucket, then refreshes every view of that repo's metrics. */
+export function useRefreshMetrics(repoId: string, scope: MetricsScope, weeks: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.getRepoMetrics(repoId, { scope, weeks, refresh: true }),
+    onSuccess: (m) => {
+      qc.setQueryData(keys.metrics(repoId, scope, weeks), m)
+      void qc.invalidateQueries({ queryKey: ['metrics', repoId] })
+    }
+  })
+}
+
+/** The free health checks; main caches them for half an hour. */
+export function useHealth(repoId: string) {
+  return useQuery({ queryKey: keys.health(repoId), queryFn: () => api.getHealth(repoId), staleTime: 5 * 60_000 })
+}
+
+/** Check again, or send findings to the Inbox; both answer with the new report. */
+export function useHealthActions(repoId: string) {
+  const qc = useQueryClient()
+  const done = (r: Awaited<ReturnType<typeof api.getHealth>>) => {
+    qc.setQueryData(keys.health(repoId), r)
+    void qc.invalidateQueries({ queryKey: keys.followUps })
+  }
+  return {
+    recheck: useMutation({ mutationFn: () => api.getHealth(repoId, { refresh: true }), onSuccess: done }),
+    toInbox: useMutation({ mutationFn: (ids: string[]) => api.healthToInbox(repoId, ids), onSuccess: done }),
+    scan: useMutation({
+      mutationFn: (o: { mode: HealthScanMode; suggestionId?: string; lenses?: HealthLens[] }) => api.scanHealth(repoId, o),
+      onSuccess: done
+    }),
+    cancel: useMutation({ mutationFn: () => api.cancelHealthScan(repoId) }),
+    dismiss: useMutation({ mutationFn: (id: string) => api.dismissHealthSuggestion(repoId, id), onSuccess: done })
+  }
+}
+
+export function usePrJourney(key: string, enabled: boolean) {
+  return useQuery({ queryKey: keys.journey(key), queryFn: () => api.getPrJourney(key), enabled })
 }
 
 export function useRulesOverview(repoId: string) {

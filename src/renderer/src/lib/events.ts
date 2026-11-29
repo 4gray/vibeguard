@@ -10,9 +10,11 @@ interface LiveState {
   chat: Record<string, string>
   autoAssess: { running: boolean; queued: number }
   loginUrl: string | null
+  /** health scans running now, per repo */
+  health: Record<string, { read: number; files: number; tokens: number; target?: string }>
 }
 
-let state: LiveState = { chat: {}, autoAssess: { running: false, queued: 0 }, loginUrl: null }
+let state: LiveState = { chat: {}, autoAssess: { running: false, queued: 0 }, loginUrl: null, health: {} }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<LiveState>): void {
@@ -72,6 +74,16 @@ export function useVibeEvents(): void {
           case 'login-url':
             set({ loginUrl: e.url })
             break
+          case 'health-progress': {
+            const health = { ...state.health }
+            if (e.done) {
+              delete health[e.repoId]
+              void qc.invalidateQueries({ queryKey: ['health', e.repoId] })
+              void qc.invalidateQueries({ queryKey: ['followups'] })
+            } else health[e.repoId] = { read: e.read, files: e.files, tokens: e.tokens, ...(e.target ? { target: e.target } : {}) }
+            set({ health })
+            break
+          }
           case 'assess-progress':
             pushAssessStep(e.prKey, e.step, e.at)
             break

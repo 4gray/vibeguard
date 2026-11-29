@@ -9,6 +9,8 @@ export type Route =
   | { screen: 'change'; key: string; id: string }
   | { screen: 'log'; key: string; pipelineId: string; stepId: string; line?: number }
   | { screen: 'settings'; repoId: string }
+  | { screen: 'metrics'; repoId: string }
+  | { screen: 'health'; repoId: string }
   | { screen: 'rules'; repoId: string; id?: string }
   | { screen: 'add-repo' }
   | { screen: 'account' }
@@ -32,6 +34,10 @@ export function parseRoute(hash: string): Route {
       return parts[1] ? { screen: 'pr', key: parts[1] } : list({ kind: 'mine' })
     case 'settings':
       return { screen: 'settings', repoId: parts[1] ?? '' }
+    case 'repo':
+      if (parts[2] === 'metrics') return { screen: 'metrics', repoId: parts[1] ?? '' }
+      if (parts[2] === 'health') return { screen: 'health', repoId: parts[1] ?? '' }
+      return list({ kind: 'repo', repoId: parts[1] ?? '' })
     case 'rules':
       return parts[2] ? { screen: 'rules', repoId: parts[1] ?? '', id: parts[2] } : { screen: 'rules', repoId: parts[1] ?? '' }
     case 'add-repo':
@@ -79,6 +85,10 @@ export function href(r: Route): string {
       return `#/pr/${e(r.key)}/log/${e(r.pipelineId)}/${e(r.stepId)}${r.line ? `/${r.line}` : ''}`
     case 'settings':
       return `#/settings/${e(r.repoId)}`
+    case 'metrics':
+      return `#/repo/${e(r.repoId)}/metrics`
+    case 'health':
+      return `#/repo/${e(r.repoId)}/health`
     case 'rules':
       return `#/rules/${e(r.repoId)}${r.id ? `/${e(r.id)}` : ''}`
     case 'add-repo':

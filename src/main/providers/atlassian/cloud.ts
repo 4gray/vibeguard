@@ -88,6 +88,11 @@ export class CloudAtlassianProvider implements AtlassianProvider {
     return (await res.json().catch(() => undefined)) as T
   }
 
+  async countIssues(jql: string): Promise<number> {
+    const r = obj(await this.call('/rest/api/3/search/approximate-count', { jql }))
+    return typeof r.count === 'number' ? r.count : 0
+  }
+
   async whoAmI(): Promise<{ displayName: string; email?: string }> {
     const me = obj(await this.call('/rest/api/3/myself'))
     const email = str(me.emailAddress)

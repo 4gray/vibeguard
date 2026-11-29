@@ -25,7 +25,7 @@ Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md
 
 ## Install
 
-Download the DMG for your Mac (Apple Silicon `arm64` or Intel `x64`) from [Releases](https://github.com/4gray/vibeguard/releases). If a build is not signed (no Apple secrets in the repo yet), right-click the app → **Open** on first launch, or run `xattr -cr /Applications/VibeGuard.app`.
+Download the DMG for your Mac (Apple Silicon `arm64` or Intel `x64`) from [Releases](https://github.com/4gray/vibeguard/releases). If a build is not notarized (no Apple secrets in the repo yet), open it once with System Settings → Privacy & Security → **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/VibeGuard.app`. See [docs/RELEASING.md](docs/RELEASING.md).
 
 To cut a release: **Actions → Release → Run workflow** (optionally enter a version). It runs the checks, builds both DMGs and attaches them to a **draft** release; publish the draft when it looks right. With the Apple secrets set, the DMGs are signed and notarized: see [docs/RELEASING.md](docs/RELEASING.md).
 

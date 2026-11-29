@@ -47,11 +47,15 @@ Requires Node 22.13+ and pnpm 10 (`corepack enable`). The app opens in **demo mo
 | `pnpm typecheck` | `tsc` for main/preload and renderer (strict) |
 | `pnpm lint` | ESLint |
 | `VG_CURSOR_SDK=mock pnpm dev` | Use the scripted mock instead of `@cursor/sdk` (no Cursor account needed) |
-| `VG_SCREENSHOTS=docs/screenshots pnpm dev` | Capture the main screens to PNG and quit |
+| `VG_SCREENSHOTS=docs/screenshots pnpm dev` | Capture the main screens to PNG and quit; add `VG_APPEARANCE=slate:dark` to pick a theme |
 
 If SQLite fails to load after an Electron upgrade, run `pnpm rebuild:native`. Without it the app still runs, but nothing persists between launches.
 
-The UI is in English by default; switch to Russian in **Settings → Connections → Interface language**. The agent answers in the same language.
+The UI is in English by default; switch to Russian in **Settings → Appearance → Interface language**. The agent answers in the same language.
+
+The app follows the macOS light/dark setting. **Settings → Appearance** pins light or dark and picks one of four themes, each with a light and a dark side: Paper (default), Slate, Colour-blind friendly (blue and orange instead of green and red, diffs included) and High contrast. Palettes live in `src/shared/themes.ts`; `themes.test.ts` holds every palette to the same contrast floors for text and diffs.
+
+![Appearance](docs/screenshots/7-appearance.png)
 
 ## Demo mode
 

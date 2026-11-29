@@ -169,9 +169,22 @@ function defaultReply(message: string): string {
       summary: 'Mock Cursor: the repository rules hold and the diff shows no obvious risk.',
       rules: ids.map((id) => ({ id, verdict: 'pass' })),
       riskFactors: [],
-      acceptance: ac.map((id, i) => ({ id, met: i === 0, ...(i ? { note: 'mock: not found in the diff' } : {}) }))
+      acceptance: ac.map((id, i) => ({ id, met: i === 0, ...(i ? { note: 'mock: not found in the diff' } : {}) })),
+      followUps: [
+        {
+          title: 'Mock: cover the new error path with a test',
+          body: 'Mock Cursor: a follow-up the real agent would explain here.',
+          category: 'tests',
+          priority: 2,
+          where: ['src/refunds/refund.service.ts:40']
+        }
+      ]
     })
   }
   const asked = message.split('\n').filter(Boolean).pop() ?? ''
-  return `Mock Cursor standing in for the real agent. Your question "${asked.slice(0, 120)}" arrived; with a real Cursor key the selected model answers here.`
+  const next = [
+    { kind: 'question', text: 'Mock: what else should I check?' },
+    { kind: 'task', text: 'Mock: add a regression test', category: 'tests', priority: 2 }
+  ]
+  return `Mock Cursor standing in for the real agent. Your question "${asked.slice(0, 120)}" arrived; with a real Cursor key the selected model answers here.\n\n\`\`\`next\n${JSON.stringify(next)}\n\`\`\``
 }

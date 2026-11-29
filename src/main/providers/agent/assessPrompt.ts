@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { AcceptanceCriterion, AgentRiskFactor, JiraIssue, PrComment, PullRequest, RepoRule, RuleResult, DiffStat, UiLanguage } from '@shared/types'
 import { AgentError } from './errors'
+import { sanitizeDrafts, FOLLOW_UP_LIMITS } from '@shared/domain/followups'
+import type { FollowUpDraft } from '@shared/types'
 
 /** Caps that keep one assessment inside a predictable token budget. */
 export const LIMITS = {
@@ -105,15 +107,17 @@ export function buildAssessPrompt(i: AssessPromptInput): string {
     'Return JSON of exactly this shape:',
     '{"summary": "1–2 sentences: what matters for merging",',
     ' "rules": [{"id": "<rule id>", "verdict": "pass" | "warn" | "fail", "evidence": "file:line  snippet (for warn/fail)"}],',
-    ` "riskFactors": [{"points": <integer from -${LIMITS.riskPoints} to ${LIMITS.riskPoints}>, "text": "why this PR is riskier or safer"}]` +
-      (ac.length ? ',\n "acceptance": [{"id": "ac1", "met": true | false, "note": "what is missing (when not met)"}]}' : '}'),
+    ` "riskFactors": [{"points": <integer from -${LIMITS.riskPoints} to ${LIMITS.riskPoints}>, "text": "why this PR is riskier or safer"}],` +
+      (ac.length ? '\n "acceptance": [{"id": "ac1", "met": true | false, "note": "what is missing (when not met)"}],' : ''),
+    ' "followUps": [{"title": "imperative, under 80 characters", "body": "why it matters, 1–3 sentences", "category": "bugfix" | "optimization" | "refactor" | "tests" | "security" | "style" | "docs", "priority": 0 | 1 | 2 | 3, "where": ["path:line"], "done": ["check that says it is done"]}]}',
     '',
     '- A verdict for EVERY rule in the list; copy the id as is.',
     ...(ac.length ? ['- acceptance: one entry per criterion id. met only when this PR (or the code it builds on) clearly does it.'] : []),
     '- Company and team rules are general documents (ADRs, guidelines): pass when nothing in them applies to these changes.',
     '- pass: the rule holds or does not apply to these changes. warn: doubtful. fail: clearly broken by this PR.',
     '- warn and fail only with evidence from the diff.',
-    `- riskFactors: up to ${LIMITS.riskFactors} factors not already in the facts above (diff size, migrations and Bugbot are counted). An empty array is fine.`
+    `- riskFactors: up to ${LIMITS.riskFactors} factors not already in the facts above (diff size, migrations and Bugbot are counted). An empty array is fine.`,
+    `- followUps: up to ${FOLLOW_UP_LIMITS.perAssessment} things worth doing that this PR does NOT need to merge: bugs nearby, missing tests, slow code, unclear docs. Not rule violations (those are verdicts) and not what reviewers already asked for. Priority 0 = a production bug, 1 = soon, 2 = normal, 3 = some day. An empty array is fine and usual.`
   )
   return out.join('\n')
 }
@@ -134,7 +138,9 @@ const Output = z.object({
     .default([]),
   acceptance: z
     .array(z.object({ id: z.string(), met: z.boolean(), note: z.string().optional().nullable() }))
-    .default([])
+    .default([]),
+  // validated loosely: a bad follow-up is dropped, it never fails the assessment
+  followUps: z.array(z.unknown()).optional().nullable()
 })
 
 /** Pulls the JSON object out of a reply that may still wrap it in a ```json fence or a sentence. */
@@ -156,6 +162,7 @@ export interface ParsedAssessment {
   rules: RuleResult[]
   riskFactors: AgentRiskFactor[]
   acceptance: AcceptanceCriterion[]
+  followUps: FollowUpDraft[]
   missingVerdicts: number
 }
 
@@ -201,9 +208,10 @@ export function parseAssessment(text: string, rules: RepoRule[], language: UiLan
       const note = v.note?.trim()
       return { text: c, met: v.met, ...(note && !v.met ? { note: note.slice(0, LIMITS.note) } : {}) }
     }),
+    followUps: sanitizeDrafts(out.followUps ?? []),
     missingVerdicts: missing
   }
 }
 
 export const REPAIR_PROMPT =
-  'The previous reply did not parse as JSON of the schema. Return only the JSON object {"summary","rules","riskFactors","acceptance"} with no text around it.'
+  'The previous reply did not parse as JSON of the schema. Return only the JSON object {"summary","rules","riskFactors","acceptance","followUps"} with no text around it.'

@@ -1,0 +1,45 @@
+# Getting started with VibeGuard
+
+See [installation options](../README.md#install) for macOS downloads and source setup. For a build without notarization, see [Opening an ad-hoc signed build](RELEASING.md#opening-an-ad-hoc-signed-build).
+
+## Demo mode
+
+VibeGuard starts with sample pull requests, builds, reviews, and repository rules. Assessments and chat use scripted responses by default. Demo activity stays separate from connected repositories.
+
+Open Settings from the avatar at the bottom of the sidebar. Use **Settings → Connections → Demo mode** to switch to your own repositories.
+
+## Connect Bitbucket Cloud
+
+1. Create an [Atlassian API token with scopes](https://id.atlassian.com/manage-profile/security/api-tokens) for the **Bitbucket** app. Grant `read:repository:bitbucket`, `read:pullrequest:bitbucket`, `read:pipeline:bitbucket`, and `read:user:bitbucket`. The user scope identifies your account so VibeGuard can find your PRs.
+2. In **Settings → Connections**, turn off **Demo mode**. Enter your Atlassian account email, workspace, and token, then click **Save** and **Test**.
+3. Choose **Add repository** and enter the workspace, repository slug, and path to its local clone. VibeGuard reads `.agents/harness.yaml` from the clone when present.
+4. Open the repository to see your PRs. Use **Waiting for my review** to find PRs that list you as a reviewer.
+
+Reading Bitbucket branch restrictions requires repository admin access. When VibeGuard cannot read those restrictions, it assumes zero required approvals.
+
+## Connect Cursor
+
+1. In **Settings → Connections**, select **Sign in with Cursor** or paste an API key from **Cursor Dashboard → API Keys**. Browser sign-in creates a key named **VibeGuard** in the dashboard. Connections shows when the key expires.
+2. Click **Test** to check your connection and model catalog.
+3. To try Cursor with sample PRs, keep demo mode on, enable **Assess demo PRs with real Cursor**, and reassess a PR. This uses your Cursor plan.
+4. Pick models in each repository’s settings. Set the daily limit and check usage in **Settings → Models and budget**.
+
+Assessments and chat run through the [Cursor TypeScript SDK](https://cursor.com/docs/sdk/typescript). VibeGuard uses the PR’s Git worktree for review context. It caches assessments by head commit, rule set, and model and reassesses new commits within the daily budget. Cursor Free returns `plan_required` for SDK access.
+
+![Connections settings showing the Cursor sign-in option](screenshots/5-cursor-connection.png)
+
+## Connect Jira and Confluence
+
+In **Settings → Connections → Jira and Confluence**, enter your Atlassian site, account email, and an Atlassian API token without scopes. Click **Save** and **Test**. VibeGuard reads Jira issues linked to PRs and can load Confluence rule pages configured in **Settings → Company rules**.
+
+VibeGuard encrypts connection credentials with Electron `safeStorage` backed by the macOS Keychain and stores the encrypted values in its local SQLite database. Saving credentials requires encryption to be available.
+
+## Appearance
+
+The default is **Midnight** in dark mode, with an English interface. **Settings → Appearance** offers light, dark, and system modes, six themes, and a choice of English or Russian. The agent uses the selected interface language.
+
+![Appearance settings showing themes and light and dark modes](screenshots/7-appearance.png)
+
+## Diagnostics
+
+**Settings → Self-check** tests Bitbucket, Cursor, Jira, Confluence, and local clones. It also compares live Bitbucket responses with the fields VibeGuard reads. **Copy report** produces an English Markdown report that omits tokens, email addresses, and code. See the [self-check notes](PHASE8.md) for details.

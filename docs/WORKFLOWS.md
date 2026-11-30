@@ -49,3 +49,11 @@ Use **Health exclusions** in the repository settings to skip paths such as `loca
 ## Notifications
 
 VibeGuard checks for ready PRs, failed builds, change requests, comments, high-severity Bugbot notes, and new review requests while it runs. **Settings → Notifications** controls what appears and how often the app checks. The Dock badge counts PRs ready to merge. [Notification details](PHASE9.md)
+
+## Imported requirements
+
+Open **Inbox → Add material** and select a repository. Paste Jira keys or links from the connected Jira site, source text, or both. **Save and analyze** checks the material against the checkout and available pull requests. Saved imports keep source versions, findings, and your decisions. Use **Refresh and analyze** to see later Jira changes. In demo mode, try `DEMO-101 DEMO-102`.
+
+From a finding you can create an Inbox task, link an existing one, propose a Memory note, or record a decision. Use **Link requirements** in the import or PR to select the criteria to assess for that PR. When selected criteria change, reassess to see the current results.
+
+On macOS, use **Settings → Connections → Send to VibeGuard from Cursor** to copy the local MCP configuration. Add it in Cursor and ask the agent to add a task or analyze requirements for the open workspace. Set up the local clone in VibeGuard and turn off demo mode first. The tool starts VibeGuard if needed and returns a link to the saved task or import.

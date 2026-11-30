@@ -45,6 +45,7 @@ import type { FollowUpBox } from './followups'
 import { followUpsFromBugbot, followUpsFromComments, type HandoffContext } from '@shared/domain/followups'
 import { matchesAny } from '@shared/domain/glob'
 import { inThread, threadRoot } from '@shared/domain/chatThreads'
+import { linkedRequirements, requirementsHash } from './requirements'
 import type { FollowUp, Memory, MemoryEvidence } from '@shared/types'
 import type { MemoryBox, MemoryDraft } from './memory'
 import type { JiraDraftView, JiraIssueCreated, LearnRun } from '@shared/ipc'
@@ -249,7 +250,11 @@ export class PrService {
                 pipeline: null,
                 mergeChecks: { requiredApprovals: 0, hasConflicts: false, conflictedFiles: [] }
               }
-        return buildRow(snap, settings, stackOf.get(pr.key), this.assessment(pr.key))
+        const assessment = this.assessment(pr.key)
+        const row = buildRow(snap, settings, stackOf.get(pr.key), assessment)
+        const hash = requirementsHash(linkedRequirements(this.d.snapshots, pr.key))
+        if (assessment && (assessment.requirementsHash ?? '') !== hash) row.assessmentStale = true
+        return row
       })
     )
     return { rows, stacks }
@@ -374,6 +379,12 @@ export class PrService {
 
   // ---------- detail ----------
 
+  async openPullRequests(repoId: string): Promise<PullRequest[]> {
+    const { prs } = await this.load()
+    const open = [...(prs.get('author:OPEN') ?? []), ...(prs.get('reviewer:OPEN') ?? [])]
+    return [...new Map(open.filter((pr) => `${pr.workspace}/${pr.repo}` === repoId).map((pr) => [pr.key, pr])).values()]
+  }
+
   /** A PR by key: from the listing when it is there, else from Bitbucket. */
   pullRequest(key: string): Promise<PullRequest> {
     return this.findPr(key)
@@ -402,6 +413,7 @@ export class PrService {
     const snap = await this.snapshot(pr)
     const assessment = this.assessment(key)
     const jira = await this.jiraFor(pr, settings)
+    const requirements = linkedRequirements(this.d.snapshots, key)
 
     const stackRail: StackRailItem[] = []
     if (stack && stack.prKeys.length > 1) {
@@ -452,6 +464,10 @@ export class PrService {
       openDiscussions,
       reviewNotes: reviewNotes(snap.comments, bugbotAuthor, pr.author.id),
       assessment,
+      requirements,
+      requirementsStale: !!assessment && (
+        (assessment.requirementsHash ?? '') !== requirementsHash(requirements) || (requirements.length > 0 && assessment.commit !== pr.headCommit)
+      ),
       jira,
       stackRail,
       worktreePath: await this.agentFolder(pr, settings),
@@ -535,6 +551,7 @@ export class PrService {
           latest.commit === pr.headCommit &&
           latest.model === settings.reviewModel &&
           (latest.rulesHash === undefined || latest.rulesHash === rulesHash(rules)) &&
+          (latest.requirementsHash ?? '') === requirementsHash(linkedRequirements(this.d.snapshots, key)) &&
           (latest.memory?.hash ?? '') === (memories.length ? memoryHash(memories) : '')
         ) {
           out.cached.push(key)
@@ -606,7 +623,9 @@ export class PrService {
       step({ kind: 'phase', phase: 'agent' })
       const day = today(this.now())
       let created = ''
+      const requirements = linkedRequirements(this.d.snapshots, key)
       const raw = await this.d.agent.assess({
+        requirements,
         pr,
         diff: snap.diff,
         comments: snap.comments,
@@ -622,6 +641,7 @@ export class PrService {
       })
       step({ kind: 'phase', phase: 'saving' })
       const a = withContext(raw, jira, rules)
+      if (requirements.length) a.requirementsHash = requirementsHash(requirements)
       created = a.createdOn
       if (a.memory?.used.length) this.d.memory?.used(a.memory.used)
       if (skipped.length) a.skippedSources = skipped

@@ -1,8 +1,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { access, mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { API_METHODS, IPC_EVENT, IPC_PREFIX, type VibeApi } from '@shared/ipc'
+import { captureSocketPath, serveCapture } from './captureSocket'
 import { AppController, type Platform } from './app'
 import { MemoryStore } from './store/memory'
 import { SqliteStore } from './store/sqlite'
@@ -199,11 +200,44 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
   }
 }
 
-app.whenReady().then(async () => {
+const requestedProfile = app.commandLine.getSwitchValue('user-data-dir')
+if (requestedProfile && isAbsolute(requestedProfile)) app.setPath('userData', requestedProfile)
+const primary = app.requestSingleInstanceLock()
+let pendingCaptureUrl: string | undefined = process.argv.find((arg) => arg.startsWith('vibeguard://'))
+let openCaptureUrl: ((url: string) => void) | undefined
+const routeCapture = (url: string): void => {
+  if (openCaptureUrl) openCaptureUrl(url)
+  else pendingCaptureUrl = url
+}
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  routeCapture(url)
+})
+app.on('second-instance', (_event, args) => {
+  const url = args.find((arg) => arg.startsWith('vibeguard://'))
+  if (url) routeCapture(url)
+  else BrowserWindow.getAllWindows()[0]?.focus()
+})
+if (!primary) app.quit()
+
+if (primary) void app.whenReady().then(async () => {
   // packaged macOS builds take the icon from build/icon.icns in the bundle
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(ICON_PATH)
   const store = await openStore()
+  const profile = app.getPath('userData')
+  const socketPath = captureSocketPath(profile)
+  const captureSupported = process.platform === 'darwin' && app.isPackaged && !process.env.VG_SCREENSHOTS
   const platform: Platform = {
+    durableCapture: store instanceof SqliteStore,
+    captureConfig: () => captureSupported ? JSON.stringify({
+      mcpServers: {
+        vibeguard: {
+          type: 'stdio', command: process.execPath,
+          args: [join(__dirname, 'captureHelper.js'), socketPath, resolve(process.execPath, '../../..'), profile],
+          env: { ELECTRON_RUN_AS_NODE: '1' }
+        }
+      }
+    }, null, 2) : null,
     pickFolder: async () => {
       const r = await dialog.showOpenDialog({ properties: ['openDirectory'] })
       return r.canceled ? null : (r.filePaths[0] ?? null)
@@ -320,7 +354,31 @@ app.whenReady().then(async () => {
     app.quit()
     return
   }
-  await loadRenderer(win, '/list')
+  if (captureSupported) {
+    try {
+      const stopCapture = await serveCapture(socketPath, (input) => controller.capture(input))
+      app.on('will-quit', stopCapture)
+    } catch (error) {
+      console.error('[vibeguard] Local capture service:', error)
+    }
+  }
+  const initial = pendingCaptureUrl ? controller.captureRoute(pendingCaptureUrl) : null
+  pendingCaptureUrl = undefined
+  await loadRenderer(win, initial ?? '/list')
+  openCaptureUrl = (url) => {
+    const route = controller.captureRoute(url)
+    if (!route) return
+    const window = BrowserWindow.getAllWindows()[0]
+    if (!window) {
+      void loadRenderer(createWindow(controller.appearance()), route)
+      return
+    }
+    if (window.isMinimized()) window.restore()
+    window.show()
+    window.focus()
+    window.webContents.send(IPC_EVENT, { type: 'open-requirement-route', route })
+  }
+  if (pendingCaptureUrl) openCaptureUrl(pendingCaptureUrl)
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void loadRenderer(createWindow(controller.appearance()), '/list')

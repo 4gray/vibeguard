@@ -1,3 +1,4 @@
+import type { LinkedRequirement, RequirementDraft, RequirementSource } from '@shared/requirements'
 import type { AssessStep, Assessment, ChatMessage, DiffStat, JiraIssue, Memory, PrComment, PullRequest, RepoRule, UiLanguage } from '@shared/types'
 import type { LearnedDraft, LearnPromptInput } from '@shared/domain/memory'
 import type { TicketPromptInput, TicketRewrite } from '@shared/domain/jiraDraft'
@@ -24,6 +25,26 @@ export interface AssessInput {
   onLateCost?: (usd: number) => void
   /** accepted memories that apply to this PR; sent as notes, never as rules */
   memories?: Memory[]
+  requirements?: LinkedRequirement[]
+}
+
+export interface RequirementsInput {
+  cwd: string | null
+  fallbackCwd: string
+  sources: RequirementSource[]
+  prs: Pick<PullRequest, 'key' | 'title' | 'description'>[]
+  instruction: string
+  previous?: RequirementDraft
+  model: string
+  language: UiLanguage
+  signal: AbortSignal
+  onLateCost?: (usd: number) => void
+}
+
+export interface RequirementsReply {
+  items: RequirementDraft[]
+  tokens: number
+  costUsd: number
 }
 
 export interface ChatInput {
@@ -142,6 +163,7 @@ export interface ChatReply {
 /** The coding agent behind assessments and chat: FakeAgentProvider (demo) or CursorAgentProvider. */
 export interface AgentProvider {
   readonly kind: 'fake' | 'unavailable' | 'cursor'
+  analyzeRequirements(input: RequirementsInput): Promise<RequirementsReply>
   listModels(): Promise<string[]>
   assess(input: AssessInput): Promise<Assessment>
   chat(input: ChatInput): Promise<ChatReply>
@@ -171,6 +193,9 @@ export class AgentUnavailableError extends Error {
 /** Used when no Cursor key is saved: never invents results. */
 export class UnavailableAgentProvider implements AgentProvider {
   readonly kind = 'unavailable' as const
+  async analyzeRequirements(): Promise<RequirementsReply> {
+    throw new AgentUnavailableError()
+  }
   async listModels(): Promise<string[]> {
     return []
   }

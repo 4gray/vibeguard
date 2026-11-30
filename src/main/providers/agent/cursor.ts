@@ -1,3 +1,5 @@
+import { parseRequirements, requirementsPrompt } from './requirementsPrompt'
+import type { RequirementsInput, RequirementsReply } from './types'
 import type { AssessStep, Assessment, ChatMessage, RuleResult, TokenBreakdown, UiLanguage } from '@shared/types'
 import type { AgentProvider, AssessInput, ChatInput, ChatReply, HealthScanInput, HealthScanReply, LearnInput, LearnReply, ProposeInput, ProposeReply, RuleInput, RuleReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
 import type { CursorSdk, SdkAgent, SdkAgentOptions, SdkRun, SdkRunResult, SdkStreamMessage, SdkTokenUsage, SdkToolName } from './sdk'
@@ -107,6 +109,33 @@ export class CursorAgentProvider implements AgentProvider {
     return this.d.language?.() ?? 'en'
   }
 
+  async analyzeRequirements(input: RequirementsInput): Promise<RequirementsReply> {
+    let agent: SdkAgent | null = null
+    try {
+      input.signal.throwIfAborted()
+      const cwd = input.cwd ?? input.fallbackCwd
+      agent = await this.d.sdk.createAgent(this.options(
+        input.model, cwd, 'VibeGuard · requirements', input.cwd ? READ_ONLY_TOOLS : []
+      ))
+      input.signal.throwIfAborted()
+      const track = new RunTracker(cwd, undefined, () => this.now())
+      const result = await follow(await agent.send(requirementsPrompt(input)), track, input.signal)
+      const usage = await agent.getUsage().catch(() => null)
+      const reported = hasCost(usage?.cost)
+      if (!reported && input.onLateCost) this.lateCost(agent.agentId, input.onLateCost)
+      return {
+        items: parseRequirements(result.result ?? '', input),
+        tokens: usage?.usage.totalTokens || track.tokens || (result.usage?.totalTokens ?? 0),
+        costUsd: reported ? (usage?.cost?.rawCostCents ?? 0) / 100 : 0
+      }
+    } catch (error) {
+      if (input.signal.aborted) throw new AgentError('assess-cancelled')
+      throw classifyAgentError(error)
+    } finally {
+      agent?.close()
+    }
+  }
+
   listModels(): Promise<string[]> {
     if (!this.models) {
       this.models = this.d.sdk
@@ -146,19 +175,19 @@ export class CursorAgentProvider implements AgentProvider {
       // rules scoped to files this PR does not touch cannot be broken by it: they are not sent
       const { send, skip } = scopeRules(input.rules, input.diff.files.map((f) => f.path))
       input.onProgress?.({ kind: 'start', model: input.model, rules: send.length, outOfScope: skip.length })
-      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: send, patch: input.patch, jira: input.jira ?? null, memories })
+      const prompt = buildAssessPrompt({ pr: input.pr, diff: input.diff, comments: input.comments, rules: send, patch: input.patch, jira: input.jira ?? null, requirements: input.requirements, memories })
       const criteria = input.jira?.acceptance ?? []
       const track = new RunTracker(input.cwd, input.onProgress, () => this.now())
       let result = await follow(await agent.send(`${instructions}\n\n${prompt}`), track, input.signal)
       let parsed
       try {
-        parsed = parseAssessment(result.result ?? '', send, language, criteria)
+        parsed = parseAssessment(result.result ?? '', send, language, criteria, input.requirements)
       } catch (e) {
         if (!(e instanceof AgentError) || e.code !== 'cursor-bad-output') throw e
         // one repair turn on the same conversation; the model still has the full context
         input.onProgress?.({ kind: 'phase', phase: 'repair' })
         result = await follow(await agent.send(`${instructions}\n\n${REPAIR_PROMPT}`), track, input.signal)
-        parsed = parseAssessment(result.result ?? '', send, language, criteria)
+        parsed = parseAssessment(result.result ?? '', send, language, criteria, input.requirements)
       }
       const usage = await agent.getUsage().catch(() => null)
       const byId = new Map(send.map((r, n) => [r.id, parsed.rules[n] as RuleResult]))
@@ -176,6 +205,7 @@ export class CursorAgentProvider implements AgentProvider {
         summary: parsed.summary,
         rules,
         acceptance: parsed.acceptance,
+        ...(parsed.requirementChecks.length ? { requirementChecks: parsed.requirementChecks } : {}),
         riskFactors: parsed.riskFactors,
         context: [],
         tokens,
@@ -480,6 +510,7 @@ function toBreakdown(u: SdkTokenUsage | undefined): TokenBreakdown | undefined {
 async function follow(run: SdkRun, track: RunTracker, signal?: AbortSignal): Promise<SdkRunResult> {
   const stop = (): void => void run.cancel().catch(() => {})
   signal?.addEventListener('abort', stop, { once: true })
+  if (signal?.aborted) stop()
   try {
     await track.consume(run)
     const r = await run.wait()

@@ -2,6 +2,7 @@ import type { Assessment, ChatMessage, FollowUp, Memory, Usage } from '@shared/t
 
 /** Persistence for settings, snapshots and encrypted secrets. */
 export interface Store {
+  transaction<T>(write: () => T): T
   getJson<T>(key: string): T | undefined
   setJson(key: string, value: unknown): void
   putAssessment(a: Assessment): void

@@ -10,6 +10,20 @@ export class MemoryStore implements Store {
   private followUps = new Map<string, FollowUp>()
   private memories = new Map<string, Memory>()
 
+  transaction<T>(write: () => T): T {
+    const { json, followUps, memories, usage } = this
+    this.json = new Map(json)
+    this.followUps = new Map(followUps)
+    this.memories = new Map(memories)
+    this.usage = new Map(usage)
+    try {
+      return write()
+    } catch (error) {
+      Object.assign(this, { json, followUps, memories, usage })
+      throw error
+    }
+  }
+
   getJson<T>(key: string): T | undefined {
     const v = this.json.get(key)
     return v === undefined ? undefined : (JSON.parse(v) as T)

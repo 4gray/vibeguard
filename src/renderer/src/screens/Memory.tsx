@@ -219,7 +219,7 @@ function whereText(e: MemoryEvidence): string {
   return e.line ? `${file}:${e.line}` : file
 }
 
-function EvidenceItem({ e }: { e: MemoryEvidence }) {
+function EvidenceItem({ e, repoId }: { e: MemoryEvidence; repoId?: string | undefined }) {
   const where = whereText(e)
   return (
     <blockquote className="quote">
@@ -235,6 +235,9 @@ function EvidenceItem({ e }: { e: MemoryEvidence }) {
             </button>
           </>
         )}
+        {e.requirementImportId && (
+          <button type="button" className="linkish" onClick={() => go({ screen: 'imports', id: e.requirementImportId, ...(repoId ? { repoId } : {}) })}>{t.requirements.openImport}</button>
+        )}
         {where && <span className="mono"> · {where}</span>}
         {' · '}
         {ago(e.at)}
@@ -246,6 +249,7 @@ function EvidenceItem({ e }: { e: MemoryEvidence }) {
 function sourceLine(m: Memory): string {
   if (m.source === 'user') return t.memory.savedFromChat
   if (m.kind === 'preference') return t.memory.learnedFromDecisions
+  if (m.evidence.some((e) => e.kind === 'import')) return t.requirements.title
   if (m.evidence.every((e) => e.kind === 'jira')) return t.memory.learnedFromTickets
   return t.memory.learnedFromComments
 }
@@ -327,7 +331,7 @@ function Detail({ m, data }: { m: Memory; data: MemoryList }) {
           <div className="evidence">
             <h4>{t.memory.evidence}</h4>
             {shown.map((e, i) => (
-              <EvidenceItem key={`${e.prKey ?? ''}-${i}`} e={e} />
+              <EvidenceItem key={`${e.prKey ?? ''}-${i}`} e={e} repoId={m.repoId} />
             ))}
             {m.evidence.length > 3 && (
               <button type="button" className="linkish quiet-link" onClick={() => setAll(!all)}>

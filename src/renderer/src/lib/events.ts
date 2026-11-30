@@ -111,6 +111,13 @@ export function useVibeEvents(): void {
               void qc.invalidateQueries({ queryKey: ['self-check'] })
             } else if (e.result) set({ selfCheck: [...(state.selfCheck ?? []), e.result] })
             break
+          case 'requirements-changed':
+            void qc.invalidateQueries({ queryKey: ['requirement-imports'] })
+            void qc.invalidateQueries({ queryKey: ['followups'] })
+            break
+          case 'open-requirement-route':
+            window.location.hash = e.route
+            break
           case 'open-pr':
             go({ screen: 'pr', key: e.prKey })
             break

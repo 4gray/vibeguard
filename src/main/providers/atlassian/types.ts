@@ -13,7 +13,7 @@ export interface AtlassianProvider {
   readonly kind: 'cloud' | 'fixture' | 'none'
   whoAmI(): Promise<{ displayName: string; email?: string }>
   /** null when the issue does not exist or is not visible to this account */
-  getIssue(key: string, opts?: { acceptanceField?: string }): Promise<JiraIssue | null>
+  getIssue(key: string, opts?: { acceptanceField?: string; full?: boolean }): Promise<JiraIssue | null>
   listPages(src: ConfluenceSource): Promise<ConfluencePage[]>
   /** issue types of a project and the create fields of one of them (the wanted one, else the first usable) */
   createMeta(project: string, issueType?: string): Promise<JiraProjectMeta>

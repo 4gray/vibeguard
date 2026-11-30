@@ -99,9 +99,9 @@ export class CloudAtlassianProvider implements AtlassianProvider {
     return { displayName: str(me.displayName), ...(email ? { email } : {}) }
   }
 
-  async getIssue(key: string, opts: { acceptanceField?: string } = {}): Promise<JiraIssue | null> {
+  async getIssue(key: string, opts: { acceptanceField?: string; full?: boolean } = {}): Promise<JiraIssue | null> {
     const af = opts.acceptanceField?.trim()
-    const fields = ['summary', 'status', 'issuetype', 'description', 'parent', ...(af ? [af] : [])].join(',')
+    const fields = ['summary', 'status', 'issuetype', 'description', 'parent', ...(opts.full ? ['updated'] : []), ...(af ? [af] : [])].join(',')
     let raw: Obj
     try {
       raw = obj(await this.call(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${fields}`))
@@ -113,10 +113,12 @@ export class CloudAtlassianProvider implements AtlassianProvider {
     let acceptance: string[] = []
     if (af && f[af] != null) {
       const text = adfToText(f[af])
-      acceptance = acceptanceFrom(text)
-      if (!acceptance.length) acceptance = acceptanceFrom(`# Acceptance criteria\n${text}`)
+      const limit = opts.full ? Number.MAX_SAFE_INTEGER : undefined
+      acceptance = acceptanceFrom(text, limit)
+      if (!acceptance.length) acceptance = acceptanceFrom(`# Acceptance criteria\n${text}`, limit)
     }
-    if (!acceptance.length) acceptance = acceptanceFrom(adfToText(f.description))
+    const description = adfToText(f.description)
+    if (!acceptance.length) acceptance = acceptanceFrom(description, opts.full ? Number.MAX_SAFE_INTEGER : undefined)
     const status = obj(f.status)
     const issue: JiraIssue = {
       key: str(raw.key) || key,
@@ -126,6 +128,7 @@ export class CloudAtlassianProvider implements AtlassianProvider {
       statusCategory: category(status.statusCategory),
       type: str(obj(f.issuetype).name),
       acceptance,
+      ...(opts.full ? { description, updatedOn: str(f.updated) } : {}),
       fetchedAt: new Date().toISOString()
     }
     const parent = obj(f.parent)

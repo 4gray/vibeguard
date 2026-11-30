@@ -40,6 +40,36 @@ function controller(sdk = new MockCursorSdk()) {
 }
 
 describe('demo mode end to end', () => {
+  it('imports two tickets and assesses only the requirements selected for each PR', async () => {
+    const { api } = controller()
+    const repoId = 'acme/payments-api'
+    const initial = await api.createRequirementImport({ repoId, jira: 'DEMO-101 DEMO-102', text: '' })
+    const analyzed = await api.analyzeRequirements(initial.id)
+    const task = analyzed.items.find((item) => item.verdict === 'work')!
+    const conflict = analyzed.items.find((item) => item.verdict === 'conflict')!
+    expect(task.quotes.map((quote) => quote.sourceId)).toEqual(['DEMO-101', 'DEMO-102'])
+    expect(conflict.quotes).toHaveLength(2)
+    expect(analyzed.items.some((item) => item.verdict === 'implemented' && item.evidence[0]?.prKey)).toBe(true)
+    await api.decideRequirements(initial.id, [
+      { itemId: task.id, kind: 'task', text: task.text },
+      { itemId: conflict.id, kind: 'accepted', text: 'Confirm the selected retention policy' }
+    ])
+    const first = `${repoId}#412`
+    const second = `${repoId}#413`
+    await api.linkRequirements(first, initial.id, [task.id])
+    await api.linkRequirements(second, initial.id, [conflict.id])
+    expect((await api.getPr(first)).requirementsStale).toBe(true)
+    expect((await api.assess([first])).assessed).toEqual([first])
+    expect((await api.assess([first])).cached).toEqual([first])
+    const checked = await api.getPr(first)
+    expect(checked.requirementsStale).toBe(false)
+    expect(checked.assessment?.requirementChecks).toEqual([{ id: task.id, status: 'unknown' }])
+    expect((await api.getPr(second)).requirements?.map((item) => item.id)).toEqual([conflict.id])
+    await api.decideRequirements(initial.id, [{ itemId: task.id, kind: 'task', text: 'Reopen the latest draft after restart' }])
+    expect((await api.getPr(first)).requirementsStale).toBe(true)
+    expect((await api.listFollowUps()).items.filter((f) => f.origin.requirementImportId === initial.id)).toHaveLength(1)
+  })
+
   it('lists the mockup PRs grouped by stack', async () => {
     const { api } = controller()
     const r = await api.listPrs({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' })

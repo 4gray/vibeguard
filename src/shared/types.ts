@@ -1,3 +1,4 @@
+import type { RequirementCheck } from './requirements'
 // Domain types shared by main and renderer. No Electron or Node imports here.
 import type { WatchEvent } from './domain/watch'
 
@@ -180,6 +181,7 @@ export interface RuleResult {
 export interface AcceptanceCriterion {
   text: string
   met: boolean
+  unknown?: boolean
   note?: string
 }
 
@@ -219,6 +221,8 @@ export interface JiraIssue {
   acceptance: string[]
   epic?: JiraEpic
   fetchedAt: string
+  description?: string
+  updatedOn?: string
 }
 
 /** A Confluence space, optionally narrowed to pages with one label. */
@@ -255,6 +259,8 @@ export interface Assessment {
   rules: RuleResult[]
   jiraKey?: string
   acceptance: AcceptanceCriterion[]
+  requirementsHash?: string
+  requirementChecks?: RequirementCheck[]
   riskFactors: AgentRiskFactor[]
   context: ContextLink[]
   epic?: { key: string; title: string; done: number; total: number }
@@ -476,6 +482,8 @@ export type VibeEvent =
   /** an assessment finished or failed: in-app notice, and a system notification when the app is in the background */
   | { type: 'assess-finished'; notice: AssessNotice }
   /** main asks the window to show a PR, e.g. after a click on a system notification */
+  | { type: 'requirements-changed' }
+  | { type: 'open-requirement-route'; route: string }
   | { type: 'open-pr'; prKey: string }
   /** a health scan read another file; `done` when it ended (the report is re-read then) */
   | { type: 'health-progress'; repoId: string; read: number; files: number; tokens: number; target?: string; done?: boolean }
@@ -690,6 +698,7 @@ export interface FollowUpDraft {
 
 export interface FollowUpOrigin {
   kind: 'assessment' | 'chat' | 'comment' | 'bugbot' | 'manual' | 'health'
+  requirementImportId?: string
   /** reviewer name for a comment, model for the agent */
   author?: string
   /** the reviewer's words, shortened */
@@ -740,7 +749,8 @@ export type MemoryStatus = (typeof MEMORY_STATUSES)[number]
 
 /** Why the app believes a memory: a quote it can link back to. */
 export interface MemoryEvidence {
-  kind: 'comment' | 'chat' | 'decision' | 'jira'
+  kind: 'comment' | 'chat' | 'decision' | 'jira' | 'import'
+  requirementImportId?: string
   prKey?: string
   prId?: number
   author?: string

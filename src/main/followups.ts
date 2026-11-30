@@ -81,16 +81,17 @@ export class FollowUpBox {
   }
 
   /** Added by hand or saved from a chat "Next" line: goes straight to Queued (the user chose it). */
-  add(input: NewFollowUp, pr: { key: string; id: number } | null): FollowUp {
+  add(input: NewFollowUp, pr: { key: string; id: number } | null, sourceKey?: string): FollowUp {
     const draft: FollowUpDraft = {
       title: input.title,
       body: input.body ?? '',
       category: input.category,
       priority: input.priority,
+      ...(input.done?.length ? { done: input.done } : {}),
       ...(input.where?.length ? { where: input.where } : {})
     }
     if (!draft.title.trim()) throw new Error('followup-empty')
-    const key = followUpKey(input.repoId, draft)
+    const key = sourceKey ?? followUpKey(input.repoId, draft)
     const existing = this.d.store().listFollowUps().find((f) => f.dedupeKey === key)
     if (existing) {
       // saving the same thing twice re-opens it instead of duplicating it
@@ -98,7 +99,7 @@ export class FollowUpBox {
       return existing
     }
     const origin: FollowUpOrigin = input.origin ?? { kind: 'manual' }
-    const f = this.create(input.repoId, pr, draft, origin, 'queued')
+    const f = { ...this.create(input.repoId, pr, draft, origin, 'queued'), dedupeKey: key }
     this.d.store().putFollowUp(f)
     return f
   }

@@ -1,3 +1,4 @@
+import type { LinkedRequirement, RequirementAction, RequirementImport, RequirementImportInput } from './requirements'
 import type { Appearance } from './themes'
 import type { WatchEvent, WatchPrefs } from './domain/watch'
 import type {
@@ -148,6 +149,8 @@ export interface PrDetail {
   /** open root comments by people other than the author, newest last */
   reviewNotes: ReviewNote[]
   assessment: Assessment | null
+  requirements?: LinkedRequirement[]
+  requirementsStale?: boolean
   /** the PR's Jira issue, when Atlassian is connected (fixtures in demo) */
   jira: JiraIssue | null
   stackRail: StackRailItem[]
@@ -186,6 +189,7 @@ export interface NewFollowUp {
   body?: string
   category: FollowUpCategory
   priority: FollowUpPriority
+  done?: string[]
   where?: FollowUpWhere[]
   origin?: FollowUpOrigin
 }
@@ -364,6 +368,13 @@ export interface VibeApi {
   openWorktree(repoId: string, path: string, app: 'cursor' | 'finder'): Promise<void>
 
   // follow-ups (the Inbox)
+  listRequirementImports(repoId: string): Promise<RequirementImport[]>
+  createRequirementImport(input: RequirementImportInput): Promise<RequirementImport>
+  analyzeRequirements(id: string, options?: { itemId?: string; instruction?: string }): Promise<RequirementImport>
+  cancelRequirements(id: string): Promise<void>
+  decideRequirements(id: string, actions: RequirementAction[]): Promise<RequirementImport>
+  requirementPrs(repoId: string): Promise<{ key: string; title: string; jiraKey: string | null }[]>
+  linkRequirements(prKey: string, importId: string, itemIds: string[]): Promise<void>
   listFollowUps(): Promise<FollowUpList>
   addFollowUp(input: NewFollowUp): Promise<FollowUp>
   updateFollowUp(id: string, patch: FollowUpPatch): Promise<FollowUp>
@@ -435,6 +446,8 @@ export interface VibeApi {
   /** false when there is no clipboard (tests) */
   copyText(text: string): Promise<boolean>
 
+  openRequirementSource(importId: string, url: string): Promise<void>
+  getCursorCaptureConfig(): Promise<string | null>
   openExternal(url: string): Promise<void>
 }
 
@@ -486,6 +499,13 @@ export const API_METHODS = [
   'setLanguage',
   'setAppearance',
   'getUsageHistory',
+  'listRequirementImports',
+  'createRequirementImport',
+  'analyzeRequirements',
+  'cancelRequirements',
+  'decideRequirements',
+  'requirementPrs',
+  'linkRequirements',
   'listFollowUps',
   'addFollowUp',
   'updateFollowUp',
@@ -526,6 +546,8 @@ export const API_METHODS = [
   'selfCheckRunning',
   'saveSelfCheckReport',
   'copyText',
+  'openRequirementSource',
+  'getCursorCaptureConfig',
   'openExternal'
 ] as const satisfies readonly (keyof VibeApi)[]
 

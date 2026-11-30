@@ -1,3 +1,5 @@
+import { matchingJiraCriterion } from '@shared/requirements'
+import { importsKey, RequirementLinks, SourceLink } from './Requirements'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { PrDetail } from '@shared/ipc'
@@ -999,13 +1001,18 @@ function FollowUpsBlock({ d }: { d: PrDetail }) {
 
 /** The Jira ticket and its acceptance criteria: verdicts from the assessment, or the bare list before one. */
 function Acceptance({ d }: { d: PrDetail }) {
+  const r = t.requirements
   const a = d.assessment
   const jira = d.jira
   const key = jira?.key ?? a?.jiraKey ?? d.row.jiraKey ?? undefined
-  const checked = a && a.acceptance.length ? a.acceptance : null
-  const items = checked ?? (jira?.acceptance ?? []).map((text) => ({ text, met: false, note: undefined as string | undefined }))
-  const met = checked ? checked.filter((c) => c.met).length : 0
+  const checked = a?.acceptance.length ? a.acceptance : null
+  const items = checked ?? (jira?.acceptance ?? []).map((text) => ({ text, met: false, unknown: true, note: undefined }))
+  const criteria = items.map((item) => item.text)
+  const related = d.requirements ?? []
+  const extras = related.filter((item) => matchingJiraCriterion(item, criteria) < 0)
+  const met = checked?.filter((c) => c.met).length ?? 0
   const empty = !key ? t.detail.noTicket : !jira && !a?.acceptance.length && d.agentKind !== 'fake' ? t.detail.ticketUnread(key) : t.detail.noAcceptance
+  const [editing, setEditing] = useState(false)
   return (
     <div className="block">
       <h3>
@@ -1021,19 +1028,64 @@ function Acceptance({ d }: { d: PrDetail }) {
           </button>
         </div>
       )}
-      {!items.length && <p className="placeholder">{empty}</p>}
-      {items.map((c, i) => (
-        <div className={`ac${checked ? '' : ' unchecked'}`} key={i}>
-          {checked ? <Icon name={c.met ? 'check' : 'cross'} className={c.met ? 'okc' : 'bad'} /> : <span className="quiet" aria-hidden>–</span>}
-          <span>
-            {c.text}
-            {c.note && <span className="quiet"> — {c.note}</span>}
-          </span>
-        </div>
-      ))}
-      {!checked && items.length > 0 && <p className="placeholder" style={{ marginTop: 8 }}>{t.detail.acceptanceUnchecked}</p>}
+      {!items.length && !related.length && <p className="placeholder">{empty}</p>}
+      {items.map((c, i) => {
+        const linked = related.filter((item) => matchingJiraCriterion(item, criteria) === i)
+        const result = !d.requirementsStale ? a?.requirementChecks?.find((check) => linked.some((item) => item.id === check.id)) : undefined
+        return (
+          <div className={`ac${checked && !c.unknown ? '' : ' unchecked'}`} key={i}>
+            {checked && !c.unknown ? <Icon name={c.met ? 'check' : 'cross'} className={c.met ? 'okc' : 'bad'} /> : <span className="quiet" aria-hidden>–</span>}
+            <div>
+              {c.text}
+              {linked.length ? <p className="quiet">{result ? r.check[result.status] : r.notChecked}{result?.note && ` · ${result.note}`}</p>
+                : c.note && <span className="quiet"> — {c.note}</span>}
+              {linked.map((item) => <RequirementSources key={item.id} item={item} repoId={d.settings.id} />)}
+            </div>
+          </div>
+        )
+      })}
+      {!checked && items.length > 0 && <p className="placeholder">{t.detail.acceptanceUnchecked}</p>}
+      {!!extras.length && <section className="req-links">
+        <h4>{r.checked}</h4>
+        {extras.map((item) => {
+          const result = !d.requirementsStale ? a?.requirementChecks?.find((check) => check.id === item.id) : undefined
+          return <div className="req-source" key={item.id}>
+            <div>{item.text}</div>
+            <p className="quiet">{result ? r.check[result.status] : r.notChecked}{result?.note && ` · ${result.note}`}</p>
+            <RequirementSources item={item} repoId={d.settings.id} />
+          </div>
+        })}
+      </section>}
+      {d.requirementsStale && <p className="quiet">{r.stale}</p>}
+      {d.pr.state === 'OPEN' && <button type="button" className="btn" aria-expanded={editing} onClick={() => setEditing(!editing)}>{r.linkPr}</button>}
+      {editing && <ChooseRequirements repoId={d.settings.id} prKey={d.pr.key} />}
     </div>
   )
+}
+
+function RequirementSources({ item, repoId }: { item: NonNullable<PrDetail['requirements']>[number]; repoId: string }) {
+  return <div className="row">
+    {item.sources.filter((source) => !!source.url).map((source, index) => (
+      <SourceLink key={index} id={item.importId} url={source.url!} label={source.title} />
+    ))}
+    <button type="button" className="linkish" onClick={() => go({ screen: 'imports', id: item.importId, repoId })}>{t.requirements.openImport}</button>
+  </div>
+}
+
+function ChooseRequirements({ repoId, prKey }: { repoId: string; prKey: string }) {
+  const [id, select] = useState('')
+  const imports = useQuery({ queryKey: importsKey(repoId), queryFn: () => api.listRequirementImports(repoId) })
+  const batch = imports.data?.find((entry) => entry.id === id)
+  return <div className="req-links">
+    <label>{t.requirements.chooseImport}<select value={id} onChange={(e) => select(e.target.value)}>
+      <option value="">{t.requirements.choose}</option>
+      {imports.data?.map((entry) => <option key={entry.id} value={entry.id}>
+        {entry.jira || entry.text.trim().slice(0, 80) || t.requirements.sourceText}
+      </option>)}
+    </select></label>
+    {imports.error && <p className="err" role="alert">{errorText(imports.error)}</p>}
+    {batch && <RequirementLinks key={batch.id} batch={batch} prKey={prKey} />}
+  </div>
 }
 
 function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string; setModel: (m: string) => void; layout: ChatLayout }) {

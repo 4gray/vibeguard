@@ -2,12 +2,11 @@ import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { AccountState, RepoSettings } from '@shared/types'
-import { language, switchLanguage, t } from '../i18n'
+import { t } from '../i18n'
 import { api, errorText, keys, useAccount, useFollowUps, useLastSelfCheck, useMemories, useRecent, useRuleSuggestions } from '../lib/api'
 import { clock, homeShort, initials, sha7, usd } from '../lib/format'
 import { go, sameFilter, type Route } from '../lib/route'
 import { usePreference } from '../lib/shellPreferences'
-import { setAppearance, useAppearance } from '../lib/theme'
 import { Icon, readinessShort, Switch, type IconName } from './ui'
 import { Popover } from './Popover'
 
@@ -45,9 +44,10 @@ function connections(account: AccountState | undefined) {
 function NavItem({ label, icon, onClick, active, count, fail, sub }: {
   label: string; icon?: IconName; onClick: () => void; active?: boolean; count?: number | string | undefined; fail?: boolean; sub?: boolean
 }) {
+  const name = count === undefined ? label : `${label} · ${count}`
   return (
     <button type="button" className={'snav-item' + (active ? ' on' : '') + (sub ? ' sub' : '')} onClick={onClick}
-      aria-current={active ? 'page' : undefined} aria-label={label} title={label}>
+      aria-current={active ? 'page' : undefined} aria-label={name} title={name}>
       {icon && <Icon name={icon} />}
       <span className="snav-label">{label}</span>
       {count !== undefined && <span className={'snav-count' + (fail ? ' bad' : '')}>{count}</span>}
@@ -120,16 +120,8 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
       }}
       onBlurCapture={() => setTip(null)}
       onKeyDown={(event) => { if (event.key === 'Escape') setTip(null) }}>
-      {settings ? (
+      {settings && (
         <NavItem label={t.shell.home} icon="chevL" onClick={() => go(MY_PRS)} />
-      ) : (
-        <div className="snav-top">
-          <button className="home-mark" type="button" aria-label={t.shell.home} title={t.shell.home} onClick={() => go(MY_PRS)}>
-            <i /><i /><i /><i /><i />
-          </button>
-          {!collapsed && <button className="rail-refresh" type="button" aria-label={t.shell.refresh} title={refreshError ? errorText(refreshError) : t.shell.refresh}
-            disabled={refreshing} onClick={refresh}><Icon name="refresh" />{updated}</button>}
-        </div>
       )}
       <div className="snav-scroll">
         {settings ? (
@@ -173,6 +165,11 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
         </Group>}
       </div>
       <div className="snav-foot">
+        {!settings && <button className="snav-item nav-footer" type="button" aria-label={t.shell.refresh}
+          title={[t.shell.refresh, refreshError ? errorText(refreshError) : updated].filter(Boolean).join(' · ')}
+          disabled={refreshing} onClick={refresh}>
+          <Icon name="refresh" /><span className="snav-label">{t.shell.refresh}</span>
+        </button>}
         {settings && account ? <ConnectionStatus account={account} collapsed={collapsed} /> : <>
           {(repo?.localPath || repos.some((r) => r.localPath)) && <WorktreeMenu repo={repo} repos={repos} detail={detail} collapsed={collapsed} demo={!!account?.demoMode} />}
           {account && <AccountMenu account={account} repos={repos} collapsed={collapsed} usage={data?.usage} />}
@@ -212,7 +209,6 @@ function AccountMenu({ account, repos, collapsed, usage }: {
   account: AccountState; repos: RepoSettings[]; collapsed: boolean; usage: PrListResult['usage'] | undefined
 }) {
   const qc = useQueryClient()
-  const { appearance } = useAppearance()
   const demo = useMutation({
     mutationFn: (on: boolean) => api.setDemoMode(on),
     onSuccess: (next) => {
@@ -244,21 +240,7 @@ function AccountMenu({ account, repos, collapsed, usage }: {
             {link(t.selfCheck.rail, 'check', { screen: 'self-check' })}
           </div>
           <div className="pop-section">
-            <div className="pop-line"><span>{t.appearance.themes[appearance.theme].name}</span>
-              <div className="seg" role="radiogroup" aria-label={t.appearance.mode}>
-                {(['light', 'dark', 'system'] as const).map((mode) => <button key={mode} type="button" role="radio" aria-checked={appearance.mode === mode}
-                  className={appearance.mode === mode ? 'on' : ''} onClick={() => setAppearance({ ...appearance, mode }, api.setAppearance)}>{t.appearance.modes[mode]}</button>)}
-              </div>
-            </div>
-            <div className="pop-line"><span>{t.language.title}</span>
-              <div className="seg" role="radiogroup" aria-label={t.language.title}>
-                {(['en', 'ru'] as const).map((lang) => <button key={lang} type="button" role="radio" aria-checked={language === lang}
-                  className={language === lang ? 'on' : ''} title={t.language.names[lang]} onClick={() => language !== lang && void switchLanguage(lang, api.setLanguage)}>{lang.toUpperCase()}</button>)}
-              </div>
-            </div>
             {link(t.shell.allSettings, 'gear', { screen: 'account' }, '⌘,')}
-          </div>
-          <div className="pop-section">
             {link(t.shell.keys, 'key', { screen: 'shortcuts' }, '⌘/')}
             <div className="pop-line"><span>{t.shell.demo}</span><Switch on={account.demoMode} onChange={(on) => demo.mutate(on)} label={t.shell.demo} disabled={demo.isPending} /></div>
             {demo.error && <div className="bad" role="alert">{errorText(demo.error)}</div>}

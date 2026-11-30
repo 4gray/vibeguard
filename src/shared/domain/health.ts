@@ -18,7 +18,7 @@ import type {
 } from '../types'
 import { followUpKey } from './followups'
 import { flakySteps } from './metrics'
-import { matchesAny } from './glob'
+import { globToRegExp, matchesAny } from './glob'
 
 /** What the local clone says, read by main (git) or canned for the demo. */
 export interface RepoFacts {
@@ -31,7 +31,7 @@ export interface RepoFacts {
   /** env-like files tracked in git, with the last commit that touched them */
   envFiles: { path: string; commit: string; at: string }[]
   /** lines that look like a credential */
-  secrets: { path: string; line: number; kind: string }[]
+  secrets: { path: string; line: number; kind: string; fingerprint?: string }[]
   /** TODO / FIXME in hot files, with the day the line was written */
   todos: { path: string; line: number; text: string; at: string }[]
 }
@@ -47,6 +47,19 @@ export const UNCOVERED_CHURN = 6
 const DAY = 86_400_000
 const SKIP_HOT = /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|CHANGELOG\.md)$|\.(md|snap|lock|svg|png|jpg)$/i
 const TEST_FILE = /(^|\/)(__tests__|tests?)\/|\.(test|spec)\.[cm]?[jt]sx?$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$/
+
+/** An initial "=" treats the path literally. A trailing slash includes the whole folder. */
+export function healthPathExcluded(patterns: readonly string[] = []): (path: string) => boolean {
+  const matches = patterns.map((pattern) => {
+    if (pattern.startsWith('=')) {
+      const literal = pattern.slice(1)
+      return (path: string) => literal.endsWith('/') ? path.startsWith(literal) : path === literal
+    }
+    const glob = globToRegExp(pattern.endsWith('/') ? pattern + '**' : pattern)
+    return (path: string) => glob.test(path)
+  })
+  return (path) => matches.some((match) => match(path))
+}
 
 /** "env-like": .env, .env.production, secrets.env; not the .example / .sample / .template ones */
 export function isEnvFile(path: string): boolean {
@@ -158,12 +171,14 @@ export function freeChecks(i: FreeInput): FreeResult {
       confidence: HealthLevel
       source: HealthSource
       evidence?: string
+      fingerprint?: string
     }
   ) => {
     const where = f.where ?? []
     const draft = { title: f.title, body: f.body, category: f.category, priority: f.priority, where }
-    const key = followUpKey(i.repoId, draft)
-    out.push({ ...f, where, id: key, dedupeKey: key, ...(f.evidence ? { evidence: f.evidence } : {}) })
+    const { fingerprint, ...finding } = f
+    const key = fingerprint ? `${i.repoId}|credential|${fingerprint}` : followUpKey(i.repoId, draft)
+    out.push({ ...finding, where, id: key, dedupeKey: key, ...(fingerprint ? { canMarkFalsePositive: true } : {}) })
   }
   const checked = (id: HealthCheckId, count: number, note?: string) => checks.push({ id, status: count ? 'found' : 'clean', count, ...(note ? { note } : {}) })
   const skipped = (id: HealthCheckId, note: string) => checks.push({ id, status: 'skipped', count: 0, note })
@@ -173,20 +188,19 @@ export function freeChecks(i: FreeInput): FreeResult {
   if (!facts) {
     for (const id of ['secrets', 'env', 'hotspots', 'uncovered', 'todos'] as const) skipped(id, 'no-clone')
   } else {
-    // secrets: one finding per file, the first line named
-    const byFile = new Map<string, { line: number; kinds: Set<string> }>()
-    for (const s of facts.secrets) {
-      const e = byFile.get(s.path) ?? { line: s.line, kinds: new Set<string>() }
-      e.kinds.add(s.kind)
-      byFile.set(s.path, e)
+    const credentials = new Map<string, (typeof facts.secrets)[number]>()
+    for (const secret of facts.secrets) {
+      const key = secret.fingerprint ?? secret.path
+      if (!credentials.has(key)) credentials.set(key, secret)
     }
-    for (const [path, e] of byFile) {
+    for (const { path, line, kind, fingerprint } of credentials.values()) {
       add({
-        lens: 'security', category: 'security', priority: 0, title: T.secret.title(path), body: T.secret.body([...e.kinds].join(', ')),
-        where: [{ path, line: e.line }], done: T.secret.done, effort: 'hour', impact: 'high', confidence: 'medium', source: 'git'
+        lens: 'security', category: 'security', priority: 0, title: T.secret.title(path), body: T.secret.body(kind),
+        where: [{ path, line }], done: T.secret.done, effort: 'hour', impact: 'high', confidence: 'medium', source: 'git',
+        ...(fingerprint ? { fingerprint } : {})
       })
     }
-    checked('secrets', byFile.size)
+    checked('secrets', credentials.size)
 
     for (const env of facts.envFiles) {
       add({

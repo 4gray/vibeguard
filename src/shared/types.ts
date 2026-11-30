@@ -384,6 +384,8 @@ export interface RepoSettings {
   criticalPaths: CriticalPath[]
   migrationGlobs: string[]
   plansGlob: string
+  /** Local path exclusions for Health’s churn checks and agent scan selection. */
+  healthExclusions?: string[]
   /** learn memories from this repo's reviews (personal setting; default on) */
   learning?: boolean
   /** where "Ticket in Jira" creates issues; the project defaults to the Jira key pattern's prefix */
@@ -1058,6 +1060,7 @@ export interface HealthFinding extends FollowUpDraft {
   /** PRs, runs or issues behind it, one line */
   evidence?: string
   dedupeKey: string
+  canMarkFalsePositive?: boolean
   /** when a check first saw it */
   firstSeen: string
   /** the follow-up it became, if any, and where that follow-up is now */
@@ -1090,6 +1093,7 @@ export interface HealthReport {
   /** main's commit the checks looked at; null without a clone */
   head: string | null
   findings: HealthFinding[]
+  falsePositives: HealthFinding[]
   checks: HealthCheck[]
   hotspots: Hotspot[]
   /** open P0 + P1 after each check, oldest first */

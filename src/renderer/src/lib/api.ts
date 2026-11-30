@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ListArgs } from '@shared/ipc'
-import type { HealthLens, HealthScanMode, MetricsScope } from '@shared/types'
+import type { HealthLens, HealthScanMode, MetricsScope, RepoSettings } from '@shared/types'
 import { t } from '../i18n'
 
 export const api = window.vibe
@@ -119,6 +119,21 @@ export function useHealthActions(repoId: string) {
     void qc.invalidateQueries({ queryKey: keys.followUps })
   }
   return {
+    exclude: useMutation({
+      mutationFn: async (literal: string) => {
+        const repo = (await api.getRepos()).find((r) => r.id === repoId)
+        if (!repo) throw new Error('unknown-repo')
+        const healthExclusions = [...new Set([...(repo.healthExclusions ?? []), literal])]
+        const saved = await api.saveRepo({ ...repo, healthExclusions })
+        qc.setQueryData<RepoSettings[]>(keys.repos, (prev) => prev?.map((r) => r.id === repoId ? saved : r))
+        return api.getHealth(repoId)
+      },
+      onSuccess: done
+    }),
+    credential: useMutation({
+      mutationFn: ({ id, ignored }: { id: string; ignored: boolean }) => api.setHealthCredentialFalsePositive(repoId, id, ignored),
+      onSuccess: done
+    }),
     recheck: useMutation({ mutationFn: () => api.getHealth(repoId, { refresh: true }), onSuccess: done }),
     toInbox: useMutation({ mutationFn: (ids: string[]) => api.healthToInbox(repoId, ids), onSuccess: done }),
     scan: useMutation({

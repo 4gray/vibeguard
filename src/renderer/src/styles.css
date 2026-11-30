@@ -989,6 +989,8 @@ svg.ch .clickrow:hover text.pr { fill: var(--ink); }
 .ie .pick { outline: 2px solid var(--ink); outline-offset: 1px; }
 .hot .r { display: grid; grid-template-columns: minmax(0, 1fr) auto 64px 26px; gap: 8px; align-items: center; padding: 3px 0; font-size: 12px; }
 .hot .r .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hot .r button { text-align: left; }
+.hot-exclude { padding: 6px 0; overflow-wrap: anywhere; }
 .hot .r .warn { font-family: Geist, ui-sans-serif, sans-serif; font-weight: 500; }
 .hot .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--viz-2); }
 .hot .r .v { text-align: right; color: var(--ink-3); font-variant-numeric: tabular-nums; }
@@ -1005,6 +1007,7 @@ svg.ch .clickrow:hover text.pr { fill: var(--ink); }
 .scanline label.check { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
 .scanline.sub { padding-top: 4px; }
 .scanline.live b { color: var(--sel); }
+.health-false-positives { margin: 12px 28px; padding-top: 10px; border-top: 1px solid var(--rule); }
 .deeper { margin: 8px 28px 4px; padding: 12px 16px; background: var(--sheet); border-radius: 8px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
 .deeper h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; display: flex; gap: 10px; align-items: baseline; }
 .deeper h3 small { font-weight: 400; color: var(--ink-3); font-size: 12px; }

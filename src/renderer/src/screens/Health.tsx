@@ -27,7 +27,7 @@ export function HealthScreen({ repoId }: { repoId: string }) {
   const name = repo?.slug ?? repoId
   const r = q.data
   const [improve, setImprove] = useState(false)
-  const err = q.error ?? act.recheck.error ?? act.toInbox.error ?? act.scan.error ?? act.dismiss.error
+  const err = q.error ?? act.recheck.error ?? act.toInbox.error ?? act.scan.error ?? act.dismiss.error ?? act.exclude.error ?? act.credential.error
   return (
     <Shell
       crumb={<Crumb parts={[{ label: name, onClick: () => go({ screen: 'list', filter: { kind: 'repo', repoId } }) }, { label: t.repoTabs.health, bold: true }]} />}
@@ -162,6 +162,7 @@ function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions
   const [cell, setCell] = useState<Cell | null>(null)
   const [openP3, setOpenP3] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
+  const credential = (id: string, ignored: boolean) => act.credential.mutate({ id, ignored })
 
   const shown = useMemo(
     () =>
@@ -248,7 +249,9 @@ function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions
                     </tr>
                     {!folded &&
                       rows.map((f) => (
-                        <FindingRow key={f.id} f={f} open={open === f.id} onToggle={() => setOpen(open === f.id ? null : f.id)} busy={busy} send={() => send([f.id])} />
+                        <FindingRow key={f.id} f={f} open={open === f.id} onToggle={() => setOpen(open === f.id ? null : f.id)}
+                          busy={busy} send={() => send([f.id])} credentialBusy={act.credential.isPending}
+                          markFalsePositive={() => credential(f.id, true)} />
                       ))}
                   </Fragment>
                 )
@@ -262,6 +265,18 @@ function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions
               )}
             </tbody>
           </table>
+          {r.falsePositives.length > 0 && (
+            <details className="health-false-positives">
+              <summary>{t.health.falsePositives(r.falsePositives.length)}</summary>
+              {r.falsePositives.map((f) => (
+                <div key={f.id} className="dig">
+                  <span className="mono">{f.where[0]?.path}:{f.where[0]?.line}</span>
+                  <button type="button" className="btn ghost" disabled={act.credential.isPending}
+                    onClick={() => credential(f.id, false)}>{t.health.restoreCredential}</button>
+                </div>
+              ))}
+            </details>
+          )}
         </div>
         <aside className="haside">
           <section>
@@ -270,14 +285,14 @@ function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions
             </h3>
             <Grid findings={r.findings.filter((f) => !hideLow || f.confidence !== 'low')} cell={cell} onPick={(c) => setCell(cell && cell.impact === c.impact && cell.effort === c.effort ? null : c)} />
           </section>
-          {r.hotspots.length > 0 && (
-            <section>
-              <h3>
-                {t.health.hot} <small>{t.health.hotSub}</small>
-              </h3>
-              <Hotspots r={r} />
-            </section>
-          )}
+          <section>
+            <h3>
+              {t.health.hot} <small>{t.health.hotSub}</small>
+            </h3>
+            <Hotspots key={r.repoId} r={r} act={act} />
+            <button type="button" className="linkish"
+              onClick={() => go({ screen: 'settings', repoId: r.repoId, section: 'health' })}>{t.health.exclusions}</button>
+          </section>
           <section>
             <h3>{t.health.checks}</h3>
             <div className="freelist">
@@ -305,7 +320,10 @@ function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions
   )
 }
 
-function FindingRow({ f, open, onToggle, busy, send }: { f: HealthFinding; open: boolean; onToggle: () => void; busy: boolean; send: () => void }) {
+function FindingRow({ f, open, onToggle, busy, send, credentialBusy, markFalsePositive }: {
+  f: HealthFinding; open: boolean; onToggle: () => void; busy: boolean; send: () => void
+  credentialBusy: boolean; markFalsePositive: () => void
+}) {
   const where = f.where[0]
   const loc = where ? `${where.path}${where.line ? `:${where.line}` : ''}` : null
   return (
@@ -349,6 +367,10 @@ function FindingRow({ f, open, onToggle, busy, send }: { f: HealthFinding; open:
         <tr className="fdetail">
           <td colSpan={3}>
             <p className="selectable">{f.body}</p>
+            {f.canMarkFalsePositive && (
+              <button type="button" className="btn ghost" disabled={credentialBusy}
+                onClick={markFalsePositive}>{t.health.markFalsePositive}</button>
+            )}
             {f.done.length > 0 && (
               <>
                 <div className="quiet">{t.health.doneWhen}</div>
@@ -399,21 +421,40 @@ function Grid({ findings, cell, onPick }: { findings: HealthFinding[]; cell: Cel
   )
 }
 
-function Hotspots({ r }: { r: HealthReport }) {
+function Hotspots({ r, act }: { r: HealthReport; act: Actions }) {
+  const [selected, setSelected] = useState<string | null>(null)
   const top = r.hotspots.slice(0, 6)
   const max = Math.max(1, ...top.map((h) => h.changes))
+  if (!top.length) return <p className="quiet">{t.health.noHotFiles}</p>
   return (
     <div className="hot">
-      {top.map((h) => (
-        <div key={h.path} className="r" title={`${h.path} · ${t.health.commits(h.changes)} · ${h.lines}`}>
-          <span className="mono">
-            {h.path.split('/').pop()}
-          </span>
-          <span className={h.tested ? 'quiet' : 'warn'}>{h.tested ? '' : t.health.noTest}</span>
-          <span className="bar" style={{ width: `${(h.changes / max) * 100}%` }} />
-          <span className="v">{h.changes}</span>
-        </div>
-      ))}
+      {top.map((h) => {
+        const folder = h.path.slice(0, h.path.lastIndexOf('/') + 1)
+        const open = selected === h.path
+        const exclude = (path: string) => act.exclude.mutate(`=${path}`, { onSuccess: () => setSelected(null) })
+        return (
+          <Fragment key={h.path}>
+            <div className="r" title={`${h.path} · ${t.health.commits(h.changes)} · ${h.lines}`}>
+              <button type="button" className="linkish mono" aria-expanded={open} aria-label={h.path}
+                onClick={() => setSelected(open ? null : h.path)}>{h.path.split('/').pop()}</button>
+              <span className={h.tested ? 'quiet' : 'warn'}>{h.tested ? '' : t.health.noTest}</span>
+              <span className="bar" style={{ width: `${(h.changes / max) * 100}%` }} />
+              <span className="v">{h.changes}</span>
+            </div>
+            {open && (
+              <div className="hot-exclude">
+                <div className="mono">{h.path}</div>
+                <button type="button" className="btn ghost" disabled={act.exclude.isPending}
+                  onClick={() => exclude(h.path)}>{t.health.excludeFile}</button>
+                {folder && (
+                  <button type="button" className="btn ghost" disabled={act.exclude.isPending}
+                    title={folder} onClick={() => exclude(folder)}>{t.health.excludeFolder}</button>
+                )}
+              </div>
+            )}
+          </Fragment>
+        )
+      })}
     </div>
   )
 }

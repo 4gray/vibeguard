@@ -69,11 +69,11 @@ export class FollowUpBox {
     const store = this.d.store()
     const known = new Set(store.listFollowUps().map((f) => f.dedupeKey))
     const added: FollowUp[] = []
-    for (const { draft, origin } of found) {
-      const key = followUpKey(repoId, draft)
+    for (const { draft, origin, dedupeKey } of found) {
+      const key = dedupeKey ?? followUpKey(repoId, draft)
       if (known.has(key)) continue
       known.add(key)
-      const f = this.create(repoId, pr, draft, origin)
+      const f = { ...this.create(repoId, pr, draft, origin), dedupeKey: key }
       store.putFollowUp(f)
       added.push(f)
     }

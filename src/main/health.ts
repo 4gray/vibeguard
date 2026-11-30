@@ -11,9 +11,10 @@ import type {
   UiLanguage,
   VibeEvent
 } from '@shared/types'
-import { autoInbox, freeChecks, hotspotsOf, isTestFile, sortFindings, type FreeFinding, type RepoFacts } from '@shared/domain/health'
+import { autoInbox, freeChecks, healthPathExcluded, hotspotsOf, isTestFile, sortFindings, type FreeFinding, type RepoFacts } from '@shared/domain/health'
 import { DEFAULT_LENSES, DEFAULT_SCAN_CAP, estimateScan, MAX_DEEPER, MAX_DEPTH, QUICK_FILES, type ScanFinding } from '@shared/domain/healthScan'
 import { followUpKey, type FoundFollowUp } from '@shared/domain/followups'
+import { globToRegExp } from '@shared/domain/glob'
 import { defaultProject } from '@shared/domain/jiraDraft'
 import { normalise } from './rules/loader'
 import type { AgentProvider } from './providers/agent/types'
@@ -53,6 +54,9 @@ interface Stored {
   agentFindings?: Kept[]
   checks: HealthReport['checks']
   hotspots: HealthReport['hotspots']
+  exclusions?: string[]
+  /** Tracked paths eligible for suggested scans when exclusions are set. */
+  scanPaths?: string[]
   /** the quick scan's file list, read at the last check */
   quickFiles?: string[]
   /** files changed in main since the last scan */
@@ -63,6 +67,8 @@ interface Stored {
   deeper?: HealthSuggestion[]
   /** dismissed suggestion titles: a later scan does not bring them back */
   dismissed?: string[]
+  /** Confirmed credential finding IDs and the Inbox item dismissed by that action. */
+  falsePositives?: Record<string, string | null>
 }
 
 /** a check is redone when the tab opens after this */
@@ -106,9 +112,10 @@ export class HealthBox {
 
   report(repoId: string, opts: { refresh?: boolean } = {}): Promise<HealthReport> {
     const stored = this.load(repoId)
-    if (stored && !opts.refresh && this.now() - Date.parse(stored.checkedAt) < STALE_MS) return Promise.resolve(this.view(repoId, stored))
+    const exclusions = JSON.stringify(this.settings(repoId).healthExclusions ?? [])
+    if (stored && JSON.stringify(stored.exclusions ?? []) === exclusions && !opts.refresh && this.now() - Date.parse(stored.checkedAt) < STALE_MS) return Promise.resolve(this.view(repoId, stored))
     const busy = this.running.get(repoId)
-    if (busy) return busy
+    if (busy) return busy.then(() => this.report(repoId))
     const p = this.check(repoId, stored).finally(() => this.running.delete(repoId))
     this.running.set(repoId, p)
     return p
@@ -119,28 +126,39 @@ export class HealthBox {
     const now = this.now()
     const project = defaultProject(settings, null)
     const lastScan = prev?.scans?.[prev.scans.length - 1]
-    const [facts, rules, history, jira] = await Promise.all([
+    const [rawFacts, rules, history, jira] = await Promise.all([
       this.d.facts(settings).catch(() => null),
       this.d.rules(settings).catch(() => [] as RepoRule[]),
       this.d.metrics.data(repoId, HISTORY_WEEKS).catch(() => ({ flows: [], runs: [] })),
       this.jira(project)
     ])
     const changed = lastScan?.head ? await this.d.changedSince(settings, lastScan.head).catch(() => null) : null
+    const exclusions = settings.healthExclusions ?? []
+    const excluded = healthPathExcluded(exclusions)
+    const facts = rawFacts && exclusions.length
+      ? { ...rawFacts, churn: Object.fromEntries(Object.entries(rawFacts.churn).filter(([path]) => !excluded(path))) }
+      : rawFacts
+    const latest = this.load(repoId)
+    if (JSON.stringify(this.settings(repoId).healthExclusions ?? []) !== JSON.stringify(exclusions)) {
+      return this.check(repoId, latest)
+    }
     const r = freeChecks({ repoId, facts, rules, flows: history.flows, runs: history.runs, jira, language: this.d.language(), now })
-    const seen = new Map((prev?.findings ?? []).map((f) => [f.id, f.firstSeen]))
+    const seen = new Map((latest?.findings ?? []).map((f) => [f.id, f.firstSeen]))
     const at = new Date(now).toISOString()
     const findings = r.findings.map((f) => ({ ...f, firstSeen: seen.get(f.id) ?? at }))
-    const added = this.ingest(repoId, findings.filter(autoInbox))
+    const added = this.ingest(repoId, findings.filter((f) => !Object.hasOwn(latest?.falsePositives ?? {}, f.id) && autoInbox(f)))
     const stored: Stored = {
-      ...(prev ?? { trend: [], autoInboxed: 0 }),
+      ...(latest ?? { trend: [], autoInboxed: 0 }),
+      exclusions,
+      scanPaths: exclusions.length ? (facts?.files ?? []).map((f) => f.path).filter((path) => !excluded(path)) : [],
       checkedAt: at,
       head: facts?.head ?? null,
       findings,
       checks: r.checks,
       hotspots: r.hotspots,
       quickFiles: facts ? hotspotsOf(facts, QUICK_FILES).map((h) => h.path) : [],
-      changed: changed ? changed.filter((f) => !isTestFile(f)) : null,
-      autoInboxed: (prev?.autoInboxed ?? 0) + added
+      changed: changed ? changed.filter((f) => !isTestFile(f) && !excluded(f)) : null,
+      autoInboxed: (latest?.autoInboxed ?? 0) + added
     }
     this.pointTrend(repoId, stored)
     this.save(repoId, stored)
@@ -178,6 +196,8 @@ export class HealthBox {
       const fu = byKey.get(f.dedupeKey)
       return fu ? { ...f, followUp: { id: fu.id, status: fu.status } } : f
     })
+    const falsePositives = findings.filter((f) => Object.hasOwn(s.falsePositives ?? {}, f.id))
+    const active = findings.filter((f) => !Object.hasOwn(s.falsePositives ?? {}, f.id))
     const scans = s.scans ?? []
     const quick = s.quickFiles?.length ?? 0
     const changes = scans.length && s.changed ? s.changed.length : null
@@ -185,13 +205,18 @@ export class HealthBox {
       repoId,
       checkedAt: s.checkedAt,
       head: s.head,
-      findings: sortFindings(findings),
-      checks: s.checks,
+      findings: sortFindings(active),
+      falsePositives: sortFindings(falsePositives),
+      checks: s.checks.map((check) => {
+        if (check.id !== 'secrets' || !falsePositives.length) return check
+        const count = Math.max(0, check.count - falsePositives.length)
+        return { ...check, count, status: count ? 'found' : 'clean' }
+      }),
       hotspots: s.hotspots,
       trend: s.trend,
       autoInboxed: s.autoInboxed,
       scan: scans[scans.length - 1] ?? null,
-      deeper: (s.deeper ?? []).filter((d) => d.status === 'open'),
+      deeper: this.suggestions(s),
       estimate: {
         quick: { files: quick, tokens: estimateScan(quick, scans) },
         changes: changes === null ? null : { files: changes, tokens: changes ? estimateScan(changes, scans) : 0 }
@@ -201,12 +226,44 @@ export class HealthBox {
     }
   }
 
+  private suggestions(s: Stored): HealthSuggestion[] {
+    return (s.deeper ?? []).filter((d) => d.status === 'open').flatMap((d) => {
+      if (!s.exclusions?.length) return [d]
+      const patterns = d.files.map(globToRegExp)
+      const files = (s.scanPaths ?? []).filter((path) => d.files.includes(path) || patterns.some((pattern) => pattern.test(path)))
+      return files.length ? [{ ...d, files, tokens: estimateScan(files.length, s.scans ?? []) }] : []
+    })
+  }
+
   /** "To Inbox" on chosen findings; ones already there (or dismissed there) are left as they are. */
   toInbox(repoId: string, ids: string[]): HealthReport {
     const s = this.load(repoId)
     if (!s) throw new Error('health-not-checked')
     const want = new Set(ids)
-    this.ingest(repoId, [...(s.agentFindings ?? []), ...s.findings].filter((f) => want.has(f.id)))
+    this.ingest(repoId, this.view(repoId, s).findings.filter((f) => want.has(f.id)))
+    return this.view(repoId, s)
+  }
+
+  setCredentialFalsePositive(repoId: string, id: string, ignored: boolean): HealthReport {
+    const s = this.load(repoId)
+    if (!s) throw new Error('health-not-checked')
+    const finding = s.findings.find((f) => f.id === id && f.canMarkFalsePositive)
+    if (!finding) return this.view(repoId, s)
+    const falsePositives = s.falsePositives ??= {}
+    if (Object.hasOwn(falsePositives, id) === ignored) return this.view(repoId, s)
+
+    if (ignored) {
+      const item = this.d.followUps.all().find((f) => f.dedupeKey === id && OPEN.has(f.status))
+      if (item) this.d.followUps.update(item.id, { status: 'dismissed' })
+      falsePositives[id] = item?.id ?? null
+    } else {
+      const item = this.d.followUps.all().find((f) => f.id === falsePositives[id] && f.status === 'dismissed')
+      if (item) this.d.followUps.update(item.id, { status: 'new' })
+      delete falsePositives[id]
+      s.autoInboxed += this.ingest(repoId, [finding])
+    }
+    this.pointTrend(repoId, s)
+    this.save(repoId, s)
     return this.view(repoId, s)
   }
 
@@ -233,15 +290,13 @@ export class HealthBox {
    */
   async scan(repoId: string, opts: { mode: HealthScanMode; suggestionId?: string; lenses?: HealthLens[] }): Promise<HealthReport> {
     if (this.scans.has(repoId)) throw new AgentError('cursor-busy')
+    await this.report(repoId)
+    if (this.scans.has(repoId)) throw new AgentError('cursor-busy')
     const settings = this.settings(repoId)
     if (!settings.localPath) throw new AgentError('no-local-clone')
     if (this.d.store().getUsage(today(this.now())).usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
-    let s = this.load(repoId)
-    if (!s) {
-      await this.report(repoId)
-      s = this.load(repoId) as Stored
-    }
-    const suggestion = opts.mode === 'focus' ? s.deeper?.find((d) => d.id === opts.suggestionId && d.status === 'open') : undefined
+    const s = this.load(repoId) as Stored
+    const suggestion = opts.mode === 'focus' ? this.suggestions(s).find((d) => d.id === opts.suggestionId) : undefined
     if (opts.mode === 'focus' && !suggestion) throw new Error('health-suggestion-gone')
     const files = opts.mode === 'quick' ? (s.quickFiles ?? []) : opts.mode === 'changes' ? (s.changed ?? []) : (suggestion?.files ?? [])
     if (!files.length) throw new Error('health-nothing-to-scan')
@@ -260,6 +315,7 @@ export class HealthBox {
       const reply = await this.d.agent().scanHealth({
         repo: settings.slug,
         files,
+        ...(s.exclusions?.length ? { exclusions: s.exclusions } : {}),
         lenses,
         rules: rules.map((r) => ({ title: r.title, ...(r.globs?.length ? { globs: r.globs } : {}) })),
         known,
@@ -340,6 +396,7 @@ export class HealthBox {
 function toFollowUp(f: FreeFinding): FoundFollowUp {
   const body = f.evidence ? `${f.body}\n\n${f.evidence}` : f.body
   return {
+    dedupeKey: f.dedupeKey,
     draft: { title: f.title, body, category: f.category, priority: f.priority, ...(f.where.length ? { where: f.where } : {}), done: f.done },
     origin: { kind: 'health', author: f.source }
   }

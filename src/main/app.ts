@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
@@ -245,7 +246,14 @@ export class AppController {
     facts: async (s) => {
       // demo repos point into the app's fixtures, which are not clones: canned facts
       if (this.demoMode) return demoRepoFacts(s.id)
-      return s.localPath && (await this.worktrees.isGitRepo(s.localPath)) ? readRepoFacts(s.localPath) : null
+      if (!s.localPath || !(await this.worktrees.isGitRepo(s.localPath))) return null
+      const storeKey = `health-credential-key:${s.id}`
+      let credentialKey = this.d.store.getSecret(storeKey)
+      if (!credentialKey) {
+        credentialKey = randomBytes(32)
+        this.d.store.setSecret(storeKey, credentialKey)
+      }
+      return readRepoFacts(s.localPath, { credentialKey, ...(s.healthExclusions ? { exclusions: s.healthExclusions } : {}) })
     },
     changedSince: async (s, commit) => {
       if (this.demoMode) return s.slug === 'payments-api' ? [...DEMO_CHANGED_FILES] : []
@@ -920,6 +928,7 @@ export class AppController {
       healthToInbox: async (repoId, ids) => this.health.toInbox(repoId, ids),
       scanHealth: async (repoId, opts) => this.health.scan(repoId, opts),
       cancelHealthScan: async (repoId) => this.health.cancelScan(repoId),
+      setHealthCredentialFalsePositive: async (repoId, id, ignored) => this.health.setCredentialFalsePositive(repoId, id, ignored),
       dismissHealthSuggestion: async (repoId, id) => this.health.dismissSuggestion(repoId, id),
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)

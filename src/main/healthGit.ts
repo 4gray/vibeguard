@@ -1,10 +1,11 @@
 // Reads the facts for the free health checks from a local clone: plain git commands, no network,
 // nothing written. Every command is bounded so a large monorepo stays quick.
 import { execFile } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { hotspotsOf, isEnvFile, type RepoFacts } from '@shared/domain/health'
+import { healthPathExcluded, hotspotsOf, isEnvFile, type RepoFacts } from '@shared/domain/health'
 
 const run = promisify(execFile)
 
@@ -53,14 +54,17 @@ function hits(out: string): { path: string; line: number; text: string }[] {
     .filter((x): x is { path: string; line: number; text: string } => !!x)
 }
 
-export async function readRepoFacts(dir: string, opts: { git?: GitRunner; now?: number } = {}): Promise<RepoFacts> {
+export async function readRepoFacts(dir: string, opts: { git?: GitRunner; exclusions?: string[]; credentialKey?: Buffer } = {}): Promise<RepoFacts> {
   const git = opts.git ?? defaultGit
   const head = (await git(dir, ['rev-parse', 'HEAD'])).trim()
   const files = (await git(dir, ['ls-files', '-z'])).split('\0').filter(Boolean)
 
-  const churn: Record<string, number> = {}
-  const log = await git(dir, ['log', '--since=90.days.ago', '--no-merges', '--format=', '--name-only', 'HEAD'])
-  for (const p of log.split('\n')) if (p.trim()) churn[p.trim()] = (churn[p.trim()] ?? 0) + 1
+  const excluded = healthPathExcluded(opts.exclusions)
+  const churn: Record<string, number> = Object.create(null)
+  const log = await git(dir, ['log', '--since=90.days.ago', '--no-merges', '--format=', '--name-only', '-z', head])
+  for (const path of log.split('\0')) {
+    if (path && !excluded(path)) churn[path] = (churn[path] ?? 0) + 1
+  }
 
   // line counts only where it matters: the files that changed lately
   const changed = files.filter((f) => churn[f]).sort((a, b) => (churn[b] ?? 0) - (churn[a] ?? 0)).slice(0, MAX_FILES_WITH_LINES)
@@ -81,11 +85,23 @@ export async function readRepoFacts(dir: string, opts: { git?: GitRunner; now?: 
 
   const secrets: RepoFacts['secrets'] = []
   for (const p of SECRET_PATTERNS) {
-    const out = await grep(git, dir, [...(p.flags ?? []), '-E', '-e', p.re, 'HEAD', '--', '.', ...EXCLUDE]).catch(() => '')
-    // with a tree-ish, git grep prefixes "HEAD:"
-    for (const h of hits(out.replace(/^HEAD:/gm, ''))) {
-      if (/example|sample|dummy|fake|xxxx|<[^>]+>|process\.env|\$\{/i.test(h.text)) continue
-      secrets.push({ path: h.path, line: h.line, kind: p.kind })
+    const out = await grep(git, dir, ['-z', '-o', ...(p.flags ?? []), '-E', '-e', p.re, head, '--', '.', ...EXCLUDE]).catch(() => '')
+    const records = out.matchAll(/([^\0]+)\0(\d+)\0([^\n]*)\n/g)
+    const seen = new Set<string>()
+    for (const [, name, line, match] of records) {
+      if (!name || !match || /example|sample|dummy|fake|xxxx|<[^>]+>|process\.env|\$\{/i.test(match)) continue
+      const path = name.slice(head.length + 1)
+      // Match the same value once when both a provider-specific and a generic rule find it.
+      const value = p.kind === 'password or key' ? /["']([^"']+)["']$/.exec(match)?.[1] : match
+      // A private key match contains only its header, so it cannot distinguish two keys.
+      const fingerprint = opts.credentialKey && value && p.kind !== 'private key'
+        ? createHmac('sha256', opts.credentialKey).update(JSON.stringify([path, value])).digest('hex')
+        : null
+      const key = fingerprint ?? path
+      if (seen.has(key)) continue
+      seen.add(key)
+      secrets.push({ path, line: Number(line), kind: p.kind, ...(fingerprint ? { fingerprint } : {}) })
+      if (seen.size >= MAX_HITS) break
     }
   }
 
@@ -107,8 +123,8 @@ export async function readRepoFacts(dir: string, opts: { git?: GitRunner; now?: 
 /** Files changed between `commit` and HEAD that still exist; null when the commit is unknown here. */
 export async function changedSince(dir: string, commit: string, git: GitRunner = defaultGit): Promise<string[] | null> {
   try {
-    const out = await git(dir, ['diff', '--name-only', '--diff-filter=AMR', `${commit}..HEAD`])
-    return out.split('\n').map((l) => l.trim()).filter(Boolean)
+    const out = await git(dir, ['diff', '--name-only', '-z', '--diff-filter=AMR', `${commit}..HEAD`])
+    return out.split('\0').filter(Boolean)
   } catch {
     return null
   }

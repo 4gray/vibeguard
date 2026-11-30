@@ -49,7 +49,7 @@ function Screen() {
         />
       )
     case 'settings':
-      return <RepoSettingsScreen repoId={route.repoId} />
+      return <RepoSettingsScreen repoId={route.repoId} showHealth={route.section === 'health'} />
     case 'metrics':
       return <MetricsScreen key={route.repoId} repoId={route.repoId} />
     case 'health':

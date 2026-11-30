@@ -123,6 +123,17 @@ export interface BugbotNote {
   open: boolean
 }
 
+/** An open review comment by a person, one that can be fixed from the app. */
+export interface ReviewNote {
+  commentId: number
+  author: string
+  /** the comment as plain text, clipped */
+  text: string
+  path?: string
+  line?: number
+  replies: number
+}
+
 // ---------- rules ----------
 
 export type RuleLevel = 'company' | 'team' | 'repo'
@@ -438,6 +449,8 @@ export type AgentErrorCode =
   | 'change-empty'
   | 'change-not-found'
   | 'change-closed'
+  | 'change-in-progress'
+  | 'comment-not-found'
   | 'apply-wrong-branch'
   | 'apply-conflict'
   | 'description-empty'

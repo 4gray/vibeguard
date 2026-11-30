@@ -25,6 +25,7 @@ import type {
   VibeEvent
 } from '@shared/types'
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
+import { fixItems, fixLabel, fixPrompt, reviewNotes } from '@shared/domain/fix'
 import { commonBranchPrefix } from '@shared/domain/stack'
 import { parseUnifiedDiff } from '@shared/domain/diff'
 import { findJiraKey } from '@shared/domain/jira'
@@ -143,6 +144,7 @@ export class PrService {
   private gitRepos = new Map<string, boolean>()
   /** assessments running now, by PR key, so the PR screen can stop one */
   private running = new Map<string, AbortController>()
+  private readonly changing = new Set<string>()
   private learning = false
 
   constructor(private readonly d: PrServiceDeps) {}
@@ -448,6 +450,7 @@ export class PrService {
       mergeChecks: snap.mergeChecks,
       bugbotNotes: extractBugbotNotes(snap.comments, bugbotAuthor),
       openDiscussions,
+      reviewNotes: reviewNotes(snap.comments, bugbotAuthor, pr.author.id),
       assessment,
       jira,
       stackRail,
@@ -839,18 +842,46 @@ export class PrService {
     return c
   }
 
-  /**
-   * The agent edits a scratch copy of the PR head (never the user's files) and the diff it
-   * leaves becomes a proposal in the chat. `revises`: an "ask for changes" round that starts
-   * from that change and replaces it.
-   */
+  /** "Fix" on Bugbot notes or review comments: one change for all of them. */
+  async fixComments(key: string, commentIds: number[], model: string): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
+    const pr = await this.findPr(key)
+    const repo = { workspace: pr.workspace, slug: pr.repo }
+    const settings = this.settingsFor(`${repo.workspace}/${repo.slug}`)
+    const comments = await this.d.bitbucket.listComments(repo, pr.id)
+    const ids = [...new Set(commentIds)]
+    const items = fixItems(comments, ids, settings.bugbotAuthor)
+    if (!items.length || items.length !== ids.length) throw new AgentError('comment-not-found')
+    return this.proposeChange(key, fixLabel(items, this.d.language?.() ?? 'en'), model, undefined, undefined, undefined, fixPrompt(items))
+  }
+
+  /** Each PR shares one scratch copy. Keep it reserved until the proposal diff has been saved. */
   async proposeChange(
     key: string,
     request: string,
     model: string,
     revises?: string,
     ref?: LineRef,
-    threadId?: string
+    threadId?: string,
+    /** what the agent gets instead of `request`, which stays the short line the chat shows */
+    prompt?: string
+  ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
+    if (this.changing.has(key)) throw new AgentError('change-in-progress')
+    this.changing.add(key)
+    try {
+      return await this.runChange(key, request, model, revises, ref, threadId, prompt)
+    } finally {
+      this.changing.delete(key)
+    }
+  }
+
+  private async runChange(
+    key: string,
+    request: string,
+    model: string,
+    revises?: string,
+    ref?: LineRef,
+    threadId?: string,
+    prompt?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
@@ -876,7 +907,7 @@ export class PrService {
       pr,
       assessment: this.assessment(key),
       history,
-      request: root ? inThread(request, root) : withRef(request, ref, base),
+      request: prompt ?? (root ? inThread(request, root) : withRef(request, ref, base)),
       model,
       cwd,
       ...(base ? { revises: { id: base.id, request: base.request, summary: base.summary } } : {}),

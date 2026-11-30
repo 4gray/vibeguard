@@ -17,7 +17,7 @@ VibeGuard shows which pull requests are ready to merge, what is blocking them, a
 
 ![VibeGuard in demo mode showing pull request readiness, merge risk, and stacked changes](docs/screenshots/1-pr-list.png)
 
-Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory), [phase 6](docs/PHASE6.md) (rule suggestions), [phase 7](docs/PHASE7.md) (metrics and repo health), [phase 8](docs/PHASE8.md) (self-check) and [phase 9](docs/PHASE9.md) (notifications). What comes next: [ROADMAP.md](docs/ROADMAP.md). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
+Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory), [phase 6](docs/PHASE6.md) (rule suggestions), [phase 7](docs/PHASE7.md) (metrics and repo health), [phase 8](docs/PHASE8.md) (self-check) and [phase 9](docs/PHASE9.md) (notifications, Fix on notes). What comes next: [ROADMAP.md](docs/ROADMAP.md). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ## Install
 
@@ -96,6 +96,8 @@ Switch the chat composer to **Change** (or click **Make this change** under the 
 4. **Apply** writes the selected files into your local clone as uncommitted edits (plain `git apply`, nothing staged or committed). The clone must be on the PR branch or a GitButler workspace; if a file doesn’t apply cleanly nothing is written. **Copy patch** is always there.
 
 **Ask about lines.** In any diff (a proposed change, or the PR's own **Files changed** tab) click a line number or the **+** in the gutter, drag or shift-click for a range, and type a question. **Ask** answers under those lines and in the chat; **Change this** has the agent rewrite just those lines (a new revision when it is a proposed change). The agent gets the file, the line numbers and the selected diff as context.
+
+**Fix a note.** Each Bugbot note and each open comment by a reviewer has a **Fix** link, and there are **Fix all blocking** and **Fix all**. The agent uses the selected comments and their replies to prepare a change for review. Details: [docs/PHASE9.md](docs/PHASE9.md).
 
 Changes count toward the daily budget like assessments and chat. In demo mode, #413, #866 and #97 have canned changes, and Apply only marks them as applied.
 

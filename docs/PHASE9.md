@@ -35,3 +35,25 @@ While the app runs, it looks at my open PRs and the PRs waiting for my review ev
 1. Settings → Notifications → **Send a test notification**. Allow it if macOS asks.
 2. Leave the app in the background. Push to one of your PRs or ask a colleague to comment. Within the interval, a notification arrives and a click opens the PR.
 3. The Dock badge matches the number of Ready PRs in the list.
+
+## "Fix" on a Bugbot note or a reviewer comment
+The PR's notes are no longer plain text. Each one has a **Fix** link that starts the existing change flow with that note in the prompt.
+
+![Fix on review notes](screenshots/fix-notes.png)
+
+- **Where:** every Bugbot note has **Fix**, and the Bugbot block has **Fix all blocking** when more than one note blocks the merge (the severities set in the repo settings). The Review block now lists the open comments by people: not Bugbot, not mine, not resolved. Each has **Fix**, and the list has **Fix all**.
+- **What the agent gets:** the selected comments, their file and line, and direct replies in chronological order. Comment text is capped at 4,000 characters and reply text at 1,500 characters. It is told to change only what the comments ask for, and to change nothing (and say why) when a comment is wrong or already handled.
+- **What I see:** a short request in the chat and on the change, such as "Fix Bugbot note: The lock is released before the insert commits". Then the change screen opens, the same as **Make this change**: review, untick files, ask for a revision, Apply.
+- **Cost:** one change run, counted in the daily budget like any other. Fix is off when no agent is connected.
+- **Not yet:** answering "fixed" in the Bitbucket thread and resolving it. That comes with commit after Apply and the autopilot.
+
+![The change a Fix makes](screenshots/fix-change.png)
+
+### Code
+- `src/shared/domain/fix.ts`: `reviewNotes` (which comments count), `fixItems`, `fixPrompt` and `fixLabel`.
+- `PrService.fixComments` reads the comments fresh, builds the prompt and calls `proposeChange` with it; `proposeChange` takes the prompt as an optional last argument. The API is `fixComments(key, commentIds, model)`.
+- `PrDetail.reviewNotes` is new; the links are in `screens/PrDetail.tsx` (`useFix`, `FixLink`).
+
+### Live check on the work Mac
+1. Open one of your PRs with a Bugbot note and click **Fix** on it. The change screen opens with a diff for that note.
+2. On a PR with a colleague's comment, click **Fix** under the comment. The agent's summary mentions the comment.

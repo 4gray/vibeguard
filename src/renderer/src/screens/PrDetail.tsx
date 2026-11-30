@@ -245,6 +245,7 @@ const sessionFolds = new Map<string, Folds>()
 function Detail({ d, model, tab, setTab, diff, fileTree }: {
   d: PrDetail; model: string; tab: Tab; setTab: (t: Tab) => void; diff: DiffQuery; fileTree: ReactNode
 }) {
+  const fix = useFix(d, model)
   const [folds, setFolds] = useState<Folds>(() => sessionFolds.get(d.row.key) ?? {})
   const setFold = (id: FoldId, open: boolean) => {
     const next = { ...folds, [id]: open }
@@ -334,7 +335,7 @@ function Detail({ d, model, tab, setTab, diff, fileTree }: {
           ))}
       </div>
       {tab === 'overview' ? (
-        <Overview d={d} folds={folds} setFold={setFold} />
+        <Overview d={d} fix={fix} folds={folds} setFold={setFold} />
       ) : tab === 'path' ? (
         <div className="prpath">
           <JourneyTab prKey={d.row.key} />
@@ -574,7 +575,7 @@ function PrActions({ d }: { d: PrDetail }) {
   )
 }
 
-function Overview({ d, folds, setFold }: { d: PrDetail; folds: Folds; setFold: (id: FoldId, open: boolean) => void }) {
+function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Folds; setFold: (id: FoldId, open: boolean) => void }) {
   const pipeline = d.pipeline
   const open = d.bugbotNotes.filter((n) => n.open)
   const followUps = d.followUps.filter((f) => OPEN_FU.includes(f.status))
@@ -599,10 +600,10 @@ function Overview({ d, folds, setFold }: { d: PrDetail; folds: Folds; setFold: (
   return (
     <div className="overview-folds">
       {fold('pipeline', t.detail.pipeline, 'flow', pipeline?.steps.find((step) => step.status === 'failed')?.name ?? summary('pipeline'), pipeline && ['#' + pipeline.buildNumber, pipeline.durationSec ? dur(pipeline.durationSec) : ''].filter(Boolean).join(' · '), <PipelineFold d={d} />)}
-      {fold('bugbot', t.detail.bugbot, 'bug', summary('bugbot'), open.length ? t.detail.notes(open.length) : '', <BugbotFold d={d} />)}
+      {fold('bugbot', t.detail.bugbot, 'bug', summary('bugbot'), open.length ? t.detail.notes(open.length) : '', <BugbotFold d={d} fix={fix} />)}
       {fold('rules', t.detail.rules, 'rules', summary('rules'), d.assessment ? t.detail.byRules(d.assessment.rules.length) : '', <RulesFold d={d} />)}
       {fold('description', t.detail.description, 'doc', desc, d.pr.author.displayName, <Description d={d} />)}
-      {fold('review', t.detail.review, 'users', summary('review'), t.detail.needApprovals(d.mergeChecks.requiredApprovals), <ReviewsFold d={d} />)}
+      {fold('review', t.detail.review, 'users', summary('review'), t.detail.needApprovals(d.mergeChecks.requiredApprovals), <ReviewsFold d={d} fix={fix} />)}
       {fold('context', t.shell.context, 'link', d.jira?.summary, d.row.jiraKey, <ContextFold d={d} />)}
       {fold('follow-ups', t.followUps.prSection, 'next', followUps[0]?.title, followUps.length ? t.followUps.prSectionNote(followUps.length) : '', <FollowUpsBlock d={d} />)}
       {fold('merge', t.gates.names.merge, 'check', summary('merge'), null,
@@ -668,7 +669,8 @@ function BuildDetails({ pipeline }: { pipeline: NonNullable<PrDetail['pipeline']
   </>
 }
 
-function ReviewsFold({ d }: { d: PrDetail }) {
+function ReviewsFold({ d, fix }: { d: PrDetail; fix: Fix }) {
+  const notes = d.reviewNotes
   return (
     <div>
       {!d.pr.reviewers.length && <p className="placeholder">{t.detail.noReviewers}</p>}
@@ -680,25 +682,92 @@ function ReviewsFold({ d }: { d: PrDetail }) {
         </div>
       })}
       <div className="line"><span className="k">{t.detail.openDiscussions}</span><span>{d.openDiscussions}</span></div>
+      {notes.length > 0 && (
+        <section className="review-comments">
+          <div className="line">
+            <h3>{t.fix.comments}</h3>
+            {notes.length > 1 && <FixLink fix={fix} ids={notes.map((n) => n.commentId)} label={t.fix.all(notes.length)} />}
+          </div>
+          {notes.map((n) => (
+            <div className="review-comment" key={n.commentId}>
+              <div className="line">
+                <span>{n.author}</span>
+                {n.path && <span className="mono quiet">{shortPath(n.path)}{n.line ? `:${n.line}` : ''}</span>}
+              </div>
+              <p>{n.text}</p>
+              <div className="fix-actions">
+                {n.replies > 0 && <span>{t.fix.replies(n.replies)}</span>}
+                <FixLink fix={fix} ids={[n.commentId]} label={t.fix.one} />
+              </div>
+            </div>
+          ))}
+          {fix.error && notes.some((n) => fix.variables?.includes(n.commentId)) && <p className="bad" role="alert">{errorText(fix.error)}</p>}
+        </section>
+      )}
     </div>
   )
 }
 
-function BugbotFold({ d }: { d: PrDetail }) {
+function BugbotFold({ d, fix }: { d: PrDetail; fix: Fix }) {
   const open = d.bugbotNotes.filter((n) => n.open)
+  const blocking = open.filter((n) => n.severity && d.settings.bugbotBlocking.includes(n.severity))
   const gate = d.row.readiness.gates.find((g) => g.id === 'bugbot')?.detail
   return (
     <div>
       {gate?.gate === 'bugbot' && !gate.reviewed && <p className="placeholder">{t.detail.bugbotWaiting}</p>}
       {gate?.gate === 'bugbot' && gate.reviewed && !open.length && <p className="placeholder">{t.detail.bugbotClean}</p>}
+      {blocking.length > 1 && (
+        <div className="fix-actions">
+          <FixLink fix={fix} ids={blocking.map((n) => n.commentId)} label={t.fix.allBlocking(blocking.length)} />
+        </div>
+      )}
       {open.map((n) => (
         <div className="bugbot-finding" key={n.commentId}>
           <span>{n.title}</span>
           <span className="mono quiet">{n.path ? shortPath(n.path) + (n.line ? ':' + n.line : '') : ''}</span>
           <span className={n.severity && d.settings.bugbotBlocking.includes(n.severity) ? (n.severity === 'medium' ? 'warn' : 'bad') : 'quiet'}>{n.severity && t.shell.severity[n.severity]}</span>
+          <FixLink fix={fix} ids={[n.commentId]} label={t.fix.one} />
         </div>
       ))}
+      {fix.error && open.some((n) => fix.variables?.includes(n.commentId)) && <p className="bad" role="alert">{errorText(fix.error)}</p>}
     </div>
+  )
+}
+
+type Fix = ReturnType<typeof useFix>
+
+function useFix(d: PrDetail, model: string) {
+  const qc = useQueryClient()
+  const key = d.row.key
+  const mutation = useMutation({
+    mutationFn: (ids: number[]) => {
+      clearChatStream(key)
+      return api.fixComments(key, ids, model)
+    },
+    onSettled: () => {
+      clearChatStream(key)
+      void qc.invalidateQueries({ queryKey: ['pr', key] })
+      void qc.invalidateQueries({ queryKey: ['usage'] })
+    },
+    onSuccess: ({ change }) => {
+      if (change) go({ screen: 'change', key, id: change.id })
+    }
+  })
+  return { ...mutation, available: d.agentAvailable, model }
+}
+
+function FixLink({ fix, ids, label }: { fix: Fix; ids: number[]; label: string }) {
+  const pending = fix.isPending && fix.variables.length === ids.length && ids.every((id, i) => id === fix.variables[i])
+  return (
+    <button
+      type="button"
+      className="linkish fix-link"
+      disabled={!fix.available || fix.isPending}
+      title={fix.available ? t.fix.hint(fix.model) : t.fix.noAgent}
+      onClick={() => fix.mutate(ids)}
+    >
+      {pending ? t.fix.fixing : label}
+    </button>
   )
 }
 

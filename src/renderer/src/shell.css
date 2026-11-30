@@ -185,9 +185,16 @@
 .fold-summary { min-width: 0; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fold-body { margin: 0 5px 14px 40px; min-width: 0; }
 .fold-body h3 { margin: 0 0 6px; font-size: 13px; }
-.bugbot-finding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; align-items: baseline; gap: 8px; padding: 5px 0; }
+.bugbot-finding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto auto; align-items: baseline; gap: 8px; padding: 5px 0; }
 .bugbot-finding + .bugbot-finding { border-top: 1px solid var(--rule); }
-.bugbot-finding .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bugbot-finding .mono, .review-comment .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-comments { margin-top: 10px; }
+.review-comments h3 { margin: 0; }
+.review-comment { border-top: 1px solid var(--rule); padding: 5px 0; }
+.review-comment p { margin: 2px 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.fix-actions { display: flex; justify-content: flex-end; gap: 12px; }
+.fix-actions, .fix-link { font-size: 12px; color: var(--ink-3); }
+.fix-link:disabled { opacity: 0.5; }
 .fold-body .ev { overflow-wrap: anywhere; }
 .fold-body .rules td { padding-block: 7px; }
 .failure-step { margin-bottom: 8px; }

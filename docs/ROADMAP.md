@@ -13,7 +13,7 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 💡 idea, not scheduled
 | | Item | Size | Why |
 |---|---|---|---|
 | ✅ | **Background watcher and notifications:** "PR is Ready", "pipeline failed", "new comment or changes requested", "Bugbot found a high". Dock badge. A menu bar item is still open. | S–M | Today the only notification is for a finished assessment, and the list refreshes only while the window has focus. |
-| ⏳ | **"Fix" on a Bugbot note or a reviewer comment** starts the existing change flow with the note in the prompt. Also "Fix all blocking". | S | The notes are plain text now, even though the change flow can already fix them. |
+| ✅ | **"Fix" on a Bugbot note or a reviewer comment** starts the existing change flow with the note in the prompt. Also "Fix all blocking". | S | The notes are plain text now, even though the change flow can already fix them. |
 | ⏳ | **Commit (and push) after Apply,** with a message that links the note or follow-up. | S | Apply writes the patch into the clone and stops there. |
 | ✅ | **⌘K palette:** PRs, tickets, branches, screens and actions. | S | Faster than the rails once there are many repos. |
 | 💡 | **Small leftovers:** "Do now" on a merged PR (branch from the destination), a Cursor deeplink instead of the clipboard handoff if Cursor supports one, and refreshing PRODUCT.md. | S | Listed as "not in phase" in the earlier briefs. |

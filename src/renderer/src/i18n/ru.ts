@@ -13,6 +13,18 @@ export function plural(n: number, one: string, few: string, many: string): strin
 
 const blockers = (n: number) => `${n} ${plural(n, 'блокер', 'блокера', 'блокеров')}`
 
+export const updates = {
+  check: 'Проверить обновления…',
+  downloading: 'VibeGuard загружает обновление.',
+  current: (version: string) => `У вас последняя версия VibeGuard (${version}).`,
+  failed: 'Не удалось обновить VibeGuard. Попробуйте позже.',
+  ready: (version: string) => version ? `VibeGuard ${version} готов к установке.` : 'Обновление готово к установке.',
+  restartDetail: 'Перезапустите приложение сейчас или продолжайте работу. Обновление установится при следующем запуске VibeGuard.',
+  restart: 'Перезапустить и обновить',
+  later: 'Позже',
+  ok: 'ОК'
+}
+
 export const ru = {
   locale: 'ru-RU',
   app: 'VibeGuard',

@@ -1,4 +1,4 @@
-# Builds the macOS DMGs (Apple Silicon and Intel) and attaches them to a draft GitHub release.
+# Builds macOS DMGs and update ZIPs for Apple Silicon and Intel and attaches them to a draft release.
 # Run it by hand: Actions → Release → Run workflow. Publish the draft when it looks right.
 name: Release
 
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version, e.g. 0.2.0 (empty: version from package.json)'
+        description: 'Stable version, e.g. 0.2.0 (empty: version from package.json)'
         required: false
         type: string
 
@@ -49,6 +49,10 @@ jobs:
         run: |
           v="$INPUT_VERSION"
           if [ -z "$v" ]; then v=$(node -p "require('./package.json').version"); fi
+          if [[ ! "$v" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected a stable version, for example 0.2.0."
+            exit 1
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Signing secrets
@@ -126,7 +130,7 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: pnpm dist:mac "-c.extraMetadata.version=$VERSION" -c.mac.forceCodeSigning=true
 
-      - name: Verify app signatures and notarize DMGs
+      - name: Notarize DMGs and prepare verified update ZIPs
         env:
           NOTARY: ${{ steps.sign.outputs.notary }}
           VERSION: ${{ steps.v.outputs.version }}
@@ -137,39 +141,40 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          for app in dist/mac-arm64/VibeGuard.app dist/mac/VibeGuard.app; do
-            echo "::group::$app"
-            codesign --verify --deep --strict --verbose=2 "$app"
-            codesign -dv --verbose=2 "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Signature|Runtime)' || true
-            echo "::endgroup::"
-          done
           if [ "$NOTARY" = "api" ]; then
             credentials=(--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
           else
             credentials=(--apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID")
           fi
-          for arch in arm64 x64; do
-            bash scripts/notarize-dmg.sh "dist/VibeGuard-$VERSION-$arch.dmg" "${credentials[@]}"
-          done
+          bash scripts/prepare-mac-release.sh "$VERSION" "${credentials[@]}"
           {
             echo "### macOS signing"
-            echo "Developer ID signing, Apple notarization, and Gatekeeper verification passed for both DMGs."
+            echo "Developer ID signing, Apple notarization, and Gatekeeper verification passed for both DMGs and update ZIPs."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload DMGs to a draft release
+      - name: Upload DMGs and update ZIPs to a draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          files=("dist/VibeGuard-$VERSION-arm64.dmg" "dist/VibeGuard-$VERSION-x64.dmg")
+          tagged_commit=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f1)
+          if [ -n "$tagged_commit" ] && [ "$tagged_commit" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $tag points to another revision. Use a new version."
+            exit 1
+          fi
+          files=(
+            "dist/VibeGuard-$VERSION-arm64.dmg" "dist/VibeGuard-$VERSION-x64.dmg"
+            "dist/VibeGuard-$VERSION-mac-arm64.zip" "dist/VibeGuard-$VERSION-mac-x64.zip"
+          )
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             if [ "$draft" != true ]; then
               echo "::error::Release $tag is already published. Use a new version."
               exit 1
             fi
             gh release upload "$tag" "${files[@]}" --clobber
+            gh release edit "$tag" --target "$GITHUB_SHA"
           else
             gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "$VERSION" --draft
           fi
@@ -177,5 +182,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: VibeGuard-${{ steps.v.outputs.version }}-mac
-          path: dist/*.dmg
+          path: |
+            dist/VibeGuard-${{ steps.v.outputs.version }}-*.dmg
+            dist/VibeGuard-${{ steps.v.outputs.version }}-mac-*.zip
           retention-days: 14

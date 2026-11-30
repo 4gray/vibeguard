@@ -1,12 +1,24 @@
 // English strings, the default UI language. Same shape as ru.ts.
 import type { GateId, RiskLevel, SelfCheckCode, SelfCheckGroup, SelfCheckStatus, Severity } from '@shared/types'
 import type { WatchEvent, WatchKind } from '@shared/domain/watch'
-import type { Strings } from './ru'
+import type { Strings, updates as ruUpdates } from './ru'
 
 /** English plural: one (1), many (everything else). */
 const pl = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
 const blockers = (n: number) => `${n} ${pl(n, 'blocker', 'blockers')}`
+
+export const updates: typeof ruUpdates = {
+  check: 'Check for Updates…',
+  downloading: 'VibeGuard is downloading an update.',
+  current: (version: string) => `VibeGuard ${version} is up to date.`,
+  failed: 'VibeGuard couldn’t update. Please try again later.',
+  ready: (version: string) => version ? `VibeGuard ${version} is ready to install.` : 'An update is ready to install.',
+  restartDetail: 'Restart now to install it, or keep working and install it the next time you open VibeGuard.',
+  restart: 'Restart and Update',
+  later: 'Later',
+  ok: 'OK'
+}
 
 export const en: Strings = {
   locale: 'en-GB',

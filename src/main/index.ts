@@ -9,6 +9,7 @@ import { SqliteStore } from './store/sqlite'
 import type { Store } from './store/types'
 import { SecretVault } from './secrets'
 import { noticeText, watchMoreText, watchText } from './notify'
+import { setupMacUpdates } from './macUpdates'
 import type { WatchEvent } from '@shared/domain/watch'
 import { normalizeAppearance, palette, type Appearance } from '@shared/themes'
 
@@ -282,6 +283,13 @@ app.whenReady().then(async () => {
     note.show()
   }
   const api = controller.api()
+  let updateMenuLanguage: (() => void) | undefined
+  const setLanguage = api.setLanguage
+  api.setLanguage = async (language) => {
+    const account = await setLanguage(language)
+    updateMenuLanguage?.()
+    return account
+  }
   for (const name of API_METHODS) {
     ipcMain.handle(IPC_PREFIX + name, (_e, ...args: unknown[]) =>
       (api[name] as (...a: unknown[]) => Promise<unknown>)(...args)
@@ -318,6 +326,9 @@ app.whenReady().then(async () => {
     if (BrowserWindow.getAllWindows().length === 0) void loadRenderer(createWindow(controller.appearance()), '/list')
   })
   app.on('will-quit', () => store.close())
+  void setupMacUpdates(() => controller.language)
+    .then((refreshMenu) => { updateMenuLanguage = refreshMenu })
+    .catch((error: unknown) => console.error('[vibeguard] Update setup:', error))
 })
 
 app.on('window-all-closed', () => {

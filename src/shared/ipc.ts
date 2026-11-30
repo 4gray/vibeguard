@@ -169,6 +169,8 @@ export interface PrDetail {
 
 export interface FollowUpList {
   items: FollowUp[]
+  /** Current Health credential actions, keyed by Inbox item ID. */
+  credentialWarnings: Record<string, 'active' | 'false-positive'>
   counts: Record<FollowUpStatus, number>
   /** P0 items still open: the rail shows them in the fail colour */
   urgent: number

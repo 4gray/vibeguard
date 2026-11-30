@@ -821,6 +821,7 @@ export class AppController {
         const items = this.box.all()
         return {
           items,
+          credentialWarnings: this.health.credentialWarnings(items),
           counts: this.box.counts(),
           urgent: items.filter((f) => f.priority === 0 && (f.status === 'new' || f.status === 'queued')).length,
           repos: this.repos().map((r) => ({ id: r.id, slug: r.slug })),

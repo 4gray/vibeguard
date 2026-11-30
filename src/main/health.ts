@@ -244,11 +244,27 @@ export class HealthBox {
     return this.view(repoId, s)
   }
 
+  credentialWarnings(items: FollowUp[]): Record<string, 'active' | 'false-positive'> {
+    const reports = new Map<string, Stored | null>()
+    const warnings: Record<string, 'active' | 'false-positive'> = {}
+    for (const f of items) {
+      if (f.origin.kind !== 'health' || f.origin.author !== 'git') continue
+      if (!reports.has(f.repoId)) reports.set(f.repoId, this.load(f.repoId))
+      const report = reports.get(f.repoId)
+      if (Object.hasOwn(report?.falsePositives ?? {}, f.dedupeKey)) {
+        warnings[f.id] = 'false-positive'
+      } else if (report?.findings.some((finding) => finding.canMarkFalsePositive && finding.id === f.dedupeKey)) {
+        warnings[f.id] = 'active'
+      }
+    }
+    return warnings
+  }
+
   setCredentialFalsePositive(repoId: string, id: string, ignored: boolean): HealthReport {
     const s = this.load(repoId)
     if (!s) throw new Error('health-not-checked')
     const finding = s.findings.find((f) => f.id === id && f.canMarkFalsePositive)
-    if (!finding) return this.view(repoId, s)
+    if (ignored && !finding) throw new Error('health-credential-gone')
     const falsePositives = s.falsePositives ??= {}
     if (Object.hasOwn(falsePositives, id) === ignored) return this.view(repoId, s)
 
@@ -263,7 +279,7 @@ export class HealthBox {
       const item = previous && this.d.followUps.all().find((f) => f.id === previous.id && f.status === 'dismissed' && f.updatedOn === previous.dismissedOn)
       if (item) this.d.followUps.update(item.id, { status: previous.status, ...(previous.later ? { later: previous.later } : {}) })
       delete falsePositives[id]
-      s.autoInboxed += this.ingest(repoId, [finding])
+      if (finding) s.autoInboxed += this.ingest(repoId, [finding])
     }
     this.pointTrend(repoId, s)
     this.save(repoId, s)

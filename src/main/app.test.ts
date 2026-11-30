@@ -1080,9 +1080,17 @@ describe('health', () => {
     expect(credentials).toHaveLength(1)
     const credential = credentials[0]!
     expect(credential.followUp?.status).toBe('new')
+    const inbox = await api.listFollowUps()
+    const item = inbox.items.find((f) => f.id === credential.followUp?.id)!
+    expect(inbox.credentialWarnings).toEqual({ [item.id]: 'active' })
+    await api.updateFollowUp(item.id, { status: 'dismissed', dismissReason: 'Reviewed in Inbox' })
+    expect((await api.getHealth(repo.id)).falsePositives).toEqual([])
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('active')
+
     const later = { until: new Date(Date.now() + 86_400_000).toISOString() }
-    await api.updateFollowUp(credential.followUp!.id, { status: 'later', later })
-    const ignored = await api.setHealthCredentialFalsePositive(repo.id, credential.id, true)
+    await api.updateFollowUp(item.id, { status: 'later', later })
+    const ignored = await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, true)
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('false-positive')
     expect(ignored.falsePositives.map((f) => f.id)).toEqual([credential.id])
     expect(ignored.checks.find((c) => c.id === 'secrets')?.count).toBe(0)
     expect(ignored.falsePositives[0]?.followUp?.status).toBe('dismissed')
@@ -1092,10 +1100,21 @@ describe('health', () => {
     const after = await api.getHealth(repo.id, { refresh: true })
     expect(after.falsePositives[0]?.id).toBe(credential.id)
     expect(after.findings.filter((f) => f.canMarkFalsePositive).map((f) => f.followUp?.status)).toEqual(['new'])
-    const restored = await api.setHealthCredentialFalsePositive(repo.id, credential.id, false)
+    const restored = await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, false)
     expect(restored.falsePositives).toEqual([])
     expect(restored.findings.find((f) => f.id === credential.id)?.followUp?.status).toBe('later')
-    expect((await api.listFollowUps()).items.find((item) => item.id === credential.followUp?.id)?.later).toEqual(later)
+    expect((await api.listFollowUps()).items.find((f) => f.id === item.id)?.later).toEqual(later)
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('active')
+
+    await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, true)
+    writeFileSync(file, '{"token":"SyntheticValue0002"}\n')
+    git('commit', '-qam', 'remove the first synthetic value')
+    expect((await api.getHealth(repo.id, { refresh: true })).falsePositives).toEqual([])
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('false-positive')
+    await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, false)
+    const restoredHistory = await api.listFollowUps()
+    expect(restoredHistory.credentialWarnings[item.id]).toBeUndefined()
+    expect(restoredHistory.items.find((f) => f.id === item.id)).toMatchObject({ status: 'later', later })
   })
 
   it('runs the free checks on the demo repo and sends P0–P1 to the Inbox by itself', async () => {

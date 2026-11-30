@@ -44,7 +44,7 @@ After a PR merges or is declined, VibeGuard can propose short notes based on rev
 
 **Health** checks for tracked secrets, test gaps, uncovered paths, stale TODOs, flaky pipelines, recurring Bugbot findings, and open Jira bugs. An optional read-only agent scan has a 250,000-token ceiling. **Check changes** scans changes since the last main-branch snapshot. P0–P1 findings with at least medium confidence go to the Inbox. [Health and metrics details](PHASE7.md)
 
-Use **Health exclusions** in the repository settings to skip paths such as `locales/**` in Hot files, churn checks and agent scan selection. Open a Hot files row to exclude that file or its parent folder. The built-in credential check still scans committed files. Open a credential finding to mark a verified test value as a false positive, or use **False positives** to restore it.
+Use **Health exclusions** in the repository settings to skip paths such as `locales/**` in Hot files, churn checks and agent scan selection. Open a Hot files row to exclude that file or its parent folder. The built-in credential check still scans committed files. Mark a verified test value as a false positive from the Health finding or from **Dismiss** in the Inbox item. Restore the warning from **False positives** in Health or from the dismissed Inbox item.
 
 ## Notifications
 

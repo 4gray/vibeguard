@@ -228,3 +228,24 @@
   .prbody .prhead h1 { font-size: 19px; }
   .logscreen .logsplit { grid-template-columns: minmax(0, 1fr) minmax(220px, 39%); }
 }
+
+/* Cold reads reserve the shape of their content using the active palette's neutral ink. */
+.loading-status { color: var(--ink-3); font-size: 12px; }
+.skeleton-line { display: inline-block; max-width: 100%; vertical-align: middle; border-radius: 2px; background: color-mix(in srgb, var(--ink-3) 28%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-line { animation: skeleton-breathe 1.8s ease-in-out 180ms 2; }
+  @keyframes skeleton-breathe { 50% { opacity: .56; } }
+}
+.skeleton-inset { padding: 16px 28px; }
+.skeleton-record { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.skeleton-timetable { margin-top: 14px; }
+.skeleton-timetable > div { display: grid; grid-template-columns: minmax(0, 1fr) 72%; align-items: center; height: 24px; }
+.skeleton-plot { height: 136px; margin-top: 20px; border-block: 1px solid var(--rule); display: grid; align-items: center; }
+.skeleton-plot::after { content: ''; border-top: 1px solid var(--rule); }
+.skeleton-gate { padding: 10px 12px; min-height: 59px; }
+.skeleton-tabs { padding-block: 7px; color: var(--ink-2); }
+.skeleton-fold { display: grid; grid-template-columns: minmax(72px, 128px) minmax(0, 1fr) auto; align-items: center; min-height: 41px; gap: 6px; padding-inline: 40px 5px; }
+.skeleton-code { display: grid; gap: 11px; margin-top: 16px; }
+.skeleton-compose { min-height: 76px; padding: 12px; }
+.skeleton-fold:nth-child(3n + 2) .skeleton-line:first-of-type { max-width: 43%; }
+.skeleton-fold:nth-child(3n) .skeleton-line:first-of-type { max-width: 54%; }

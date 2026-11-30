@@ -5,6 +5,7 @@ import type { FollowUpList, FollowUpPatch } from '@shared/ipc'
 import type { FollowUp, FollowUpCategory, FollowUpPriority, FollowUpStatus } from '@shared/types'
 import { FOLLOW_UP_CATEGORIES, FOLLOW_UP_PRIORITIES } from '@shared/types'
 import { PRIORITY_LABEL } from '@shared/domain/followups'
+import { LoadingStatus, SkeletonRows } from '../components/Skeleton'
 import { t } from '../i18n'
 import { api, codeText, errorText, useFollowUps, useHealthActions, useRepos } from '../lib/api'
 import { go } from '../lib/route'
@@ -105,6 +106,7 @@ export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: strin
         {q.error && <div className="errline">{errorText(q.error)}</div>}
         <div className="inbox">
           <div className="tablewrap">
+            {q.isLoading && <div className="skeleton-inset"><LoadingStatus /><SkeletonRows /></div>}
             {items.length ? (
               <ItemTable items={items} selected={selected?.id ?? null} onPick={pick} />
             ) : (

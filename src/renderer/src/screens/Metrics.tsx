@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Kpi, MetricsScope, RepoMetrics, WeekPoint } from '@shared/types'
 import { METRICS_WEEKS, BIG_PR_LINES } from '@shared/domain/metrics'
+import { LoadingStatus, SkeletonLine } from '../components/Skeleton'
 import { t } from '../i18n'
 import { errorText, usePrList, useRefreshMetrics, useRepoMetrics, useRepos } from '../lib/api'
 import { go } from '../lib/route'
@@ -51,7 +52,7 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
               ))}
             </div>
             <span className="fill" />
-            <span>{t.metrics.compared(weeks)}</span>
+            {q.isPlaceholderData ? <LoadingStatus label={t.metrics.syncing} /> : <span>{t.metrics.compared(weeks)}</span>}
             <button type="button" className="btn ghost" disabled={refresh.isPending || q.isFetching} onClick={() => refresh.mutate()}>
               <Icon name="refresh" />
               {t.metrics.refresh}
@@ -59,14 +60,38 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
           </div>
           {q.error && <div className="errline">{errorText(q.error)}</div>}
           {m?.synced.error && <div className="errline" title={m.synced.error}>{t.metrics.syncFailed}</div>}
-          {!m ? (
-            <p className="mloading">{t.metrics.syncing}</p>
-          ) : (
-            <Board m={m} />
-          )}
+          {q.isLoading && <MetricsSkeleton />}
+          {m && <Board m={m} />}
         </div>
       </main>
     </Shell>
+  )
+}
+
+function MetricsSkeleton() {
+  return (
+    <>
+      <div className="kpi" aria-hidden="true">
+        {Object.values(t.metrics.kpi).map((label) => <div key={label}>
+          <div className="l">{label}</div>
+          <div className="v"><SkeletonLine width="2.2em" height={20} /></div>
+          <div className="dl"><SkeletonLine width="10ch" height={7} /></div>
+        </div>)}
+      </div>
+      <div className="panel">
+        <LoadingStatus label={t.metrics.syncing} />
+        <div aria-hidden="true" className="skeleton-timetable">
+          {['74%', '61%', '87%', '65%', '82%', '56%'].map((width) => <div key={width}>
+            <SkeletonLine width={width} /><SkeletonLine width="100%" height={5} />
+          </div>)}
+        </div>
+      </div>
+      <div className="row3" aria-hidden="true">
+        {[t.metrics.throughput, t.metrics.sizes, t.metrics.firstTry].map((label) => (
+          <div key={label}><h2>{label}</h2><div className="skeleton-plot" /></div>
+        ))}
+      </div>
+    </>
   )
 }
 

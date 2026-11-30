@@ -4,6 +4,7 @@ import type { CriticalPath, EvalTrigger, JiraCreateSettings, RepoSettings, RuleL
 import { SEVERITIES } from '@shared/types'
 import { toHarnessYaml } from '@shared/domain/harness'
 import { projectFromPattern } from '@shared/domain/jiraDraft'
+import { LoadingStatus, SkeletonLine } from '../components/Skeleton'
 import { t } from '../i18n'
 import { api, errorText, keys, useAccount, useModels, usePrList, useRepos, useRulesOverview } from '../lib/api'
 import { go } from '../lib/route'
@@ -32,10 +33,22 @@ export function RepoSettingsScreen({ repoId, showHealth }: { repoId: string; sho
       }
       {...(repo ? { models: { review: repo.reviewModel, chat: repo.chatModel } } : {})}
     >
-      <main className="main">{repo && <>
-        <div className="rhead"><RepoTabs repoId={repo.id} on="settings" /></div>
-        <RepoForm key={repo.id} initial={repo} showHealth={showHealth} />
-      </>}</main>
+      <main className="main">
+        {(repo || repoId) && <div className="rhead"><RepoTabs repoId={repo?.id ?? repoId} on="settings" /></div>}
+        {repos.error && <div className="errline">{errorText(repos.error)}</div>}
+        {repos.isLoading && <div className="settings"><div className="form">
+          <LoadingStatus />
+          <div className="sect" aria-hidden="true">
+            <h2>{t.settings.agent}</h2>
+            <div className="grid2">
+              {[t.settings.reviewModel, t.settings.chatModel, t.settings.trigger, t.settings.budget].map((label) => (
+                <div key={label} className="field"><span className="label">{label}</span><SkeletonLine width="100%" height={30} /></div>
+              ))}
+            </div>
+          </div>
+        </div></div>}
+        {repo && <RepoForm key={repo.id} initial={repo} showHealth={showHealth} />}
+      </main>
     </Shell>
   )
 }

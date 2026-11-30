@@ -489,9 +489,12 @@ function Verdict({ d, onGate }: { d: PrDetail; onGate: (id: Gate['id']) => void 
     <div className={'verdict pr-verdict' + (r.blockers ? ' blocking' : '')}>
       <div className="verdict-top">
         <div><h2>{headline(r)}</h2><p>{a?.summary ?? t.detail.noSummary}</p></div>
-        <div className="riskline">
-          <span className={'lvl ' + risk.level}>{t.risk.title(t.risk.levelLower[risk.level])}</span>
-          <span className="quiet">{t.risk.of100(risk.score)}</span>
+        <div className={'riskline ' + risk.level}>
+          <div className="risk-summary">
+            <span className="lvl">{t.risk.title(t.risk.levelLower[risk.level])}</span>
+            <span className="quiet">{t.risk.of100(risk.score)}</span>
+          </div>
+          <span className="risk-meter" aria-hidden="true"><span style={{ width: risk.score + '%' }} /></span>
           <button type="button" className="verdict-factors" aria-expanded={showFactors} onClick={() => setShowFactors(!showFactors)}>
             <Icon name={showFactors ? 'chev' : 'chevR'} />{t.shell.riskFactors(risk.factors.length)}
           </button>

@@ -151,7 +151,13 @@
 .prbody .pr-verdict { display: block; margin-top: 18px; border-top: 3px solid var(--rule); }
 .prbody .pr-verdict.blocking { border-top-color: var(--fail); }
 .pr-verdict .verdict-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 14px 20px 13px; }
-.pr-verdict .riskline { justify-content: flex-end; gap: 2px 5px; min-width: 104px; max-width: 45%; flex-wrap: wrap; text-align: right; flex: none; }
+.riskline { --risk-ink: var(--ink); display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 104px; max-width: 45%; text-align: right; }
+.riskline.medium { --risk-ink: var(--warn); }
+.riskline.high { --risk-ink: var(--fail); }
+.risk-summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 5px; }
+.risk-summary .lvl { color: var(--risk-ink); font-size: 17px; font-weight: 600; }
+.risk-meter { width: 100px; max-width: 100%; height: 4px; background: var(--rule); }
+.risk-meter > span { display: block; height: 100%; background: var(--risk-ink); }
 .verdict-factors { display: flex; align-items: center; justify-content: flex-end; gap: 3px; width: 100%; padding: 0; border: 0; background: none; color: var(--ink-3); font-size: 12px; }
 .verdict-factors:hover { color: var(--ink); }
 .pr-verdict .factors { margin: 0; padding-block: 9px; border-top: 1px solid var(--rule); }

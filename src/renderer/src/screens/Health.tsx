@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import type { HealthEffort, HealthFinding, HealthLens, HealthLevel, HealthReport } from '@shared/types'
 import { HEALTH_LENSES } from '@shared/types'
 import { autoInbox, isQuickWin } from '@shared/domain/health'
+import { LoadingStatus, SkeletonLine, SkeletonRows } from '../components/Skeleton'
 import { t } from '../i18n'
 import { errorText, usePrList, useHealth, useHealthActions, useRepos } from '../lib/api'
 import { go } from '../lib/route'
@@ -45,13 +46,54 @@ export function HealthScreen({ repoId }: { repoId: string }) {
           {r && <ScanButtons r={r} act={act} improve={improve} />}
         </div>
         {err && <div className="errline">{errorText(err)}</div>}
-        {!r ? (
-          <p className="mloading">{t.health.checking}</p>
-        ) : (
-          <Report r={r} act={act} improve={improve} setImprove={setImprove} />
-        )}
+        {q.isLoading && <HealthSkeleton />}
+        {r && <Report r={r} act={act} improve={improve} setImprove={setImprove} />}
       </main>
     </Shell>
+  )
+}
+
+function HealthSkeleton() {
+  return (
+    <>
+      <div className="scanline"><LoadingStatus label={t.health.checking} /></div>
+      <div className="scanline sub"><SkeletonLine width="32ch" height={7} /></div>
+      <div className="lens" aria-hidden="true">
+        {[...HEALTH_LENSES.map((lens) => t.health.lens[lens]), t.health.free].map((label) => (
+          <div key={label} className="q">
+            <span className="n"><SkeletonLine width="1.4em" height={17} /></span>
+            <span className="k">{label}</span>
+            <span className="d"><SkeletonLine width="10ch" height={7} /></span>
+          </div>
+        ))}
+      </div>
+      <div className="hsplit" aria-hidden="true">
+        <div className="hlist skeleton-inset">
+          <SkeletonLine width="45%" /><SkeletonRows />
+        </div>
+        <div className="haside">
+          <section>
+            <h3>{t.health.grid}</h3>
+            <div className="ie">
+              <span />
+              {EFFORTS.map((effort) => <span key={effort} className="h c">{t.health.effort[effort]}</span>)}
+              {IMPACTS.map((impact) => <Fragment key={impact}>
+                <span className="h">{t.health.impact[impact]}</span>
+                {EFFORTS.map((effort) => <SkeletonLine key={effort} width="100%" height={34} />)}
+              </Fragment>)}
+            </div>
+          </section>
+          <section>
+            <h3>{t.health.hot}</h3>
+            <div className="hot">
+              {['74%', '52%', '67%', '86%'].map((width) => <div className="r" key={width}>
+                <SkeletonLine width={width} /><span /><SkeletonLine width="100%" height={6} /><SkeletonLine width="2ch" />
+              </div>)}
+            </div>
+          </section>
+        </div>
+      </div>
+    </>
   )
 }
 

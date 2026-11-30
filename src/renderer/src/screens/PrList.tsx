@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import type { PrFilter, PrListResult, PrRow, PrSort } from '@shared/ipc'
 import type { PrState, RepoSettings, Severity } from '@shared/types'
+import { LoadingStatus, SkeletonLine } from '../components/Skeleton'
+import { GATE_ORDER } from '@shared/types'
 import { t } from '../i18n'
 import { api, codeText, errorText, useAssess, usePrList, useRepos } from '../lib/api'
 import { useLive } from '../lib/events'
@@ -50,6 +52,7 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
               </button>
             ))}
           </div>
+          {list.isPlaceholderData && <LoadingStatus />}
           <div className="fill" />
           <button type="button" className="btn ghost" onClick={() => setSort(sort === 'readiness' ? 'updated' : 'readiness')}>
             {t.list.sort[sort]}
@@ -72,7 +75,7 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
               ? t.detail.autoAssessing(auto.queued)
               : assess.isPending
                 ? t.list.assessing
-                : t.list.assessChanged(data?.needsAssessment.length ?? 0)}
+                : t.list.assessChanged(data?.needsAssessment.length)}
           </button>
         </div>
         {list.error && <div className="errline">{errorText(list.error)}</div>}
@@ -98,6 +101,7 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
                 </tr>
               </thead>
               <tbody>
+                {list.isLoading && <PrListSkeleton state={state} columns={EXTRA.filter((col) => columns.includes(col))} />}
                 {data?.groups.map((g) => (
                   <Group key={g.stack?.id ?? 'singles'} group={g} selected={sel} onSelect={setSelected} columns={columns}
                     expanded={expanded === undefined ? sel : expanded} onExpand={setExpanded} />
@@ -115,6 +119,29 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
         </div>
       </main>
     </Shell>
+  )
+}
+
+function PrListSkeleton({ columns, state }: { columns: readonly string[]; state: PrState }) {
+  return (
+    <>
+      <tr className="group"><td colSpan={7 + columns.length}><LoadingStatus /></td></tr>
+      {['28ch', '22ch', '31ch', '25ch', '19ch', '27ch'].map((width) => (
+        <tr key={width} aria-hidden="true">
+          <td className="num"><SkeletonLine width="3ch" /></td>
+          <td><SkeletonLine width={width} /><div className="branch"><SkeletonLine width="72%" height={7} /></div></td>
+          <td>
+            {state === 'OPEN' && <span className="gates">{GATE_ORDER.map((gate) => <SkeletonLine key={gate} width="100%" height={13} />)}</span>}
+            <SkeletonLine width="6ch" />
+          </td>
+          <td><SkeletonLine width="4ch" /></td>
+          {columns.map((col) => <td key={col}><SkeletonLine width="5ch" /></td>)}
+          <td><SkeletonLine width="7ch" /></td>
+          <td className="r"><SkeletonLine width="4ch" /></td>
+          <td />
+        </tr>
+      ))}
+    </>
   )
 }
 

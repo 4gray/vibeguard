@@ -4,6 +4,7 @@ import type { MemoryList, MemoryPatch } from '@shared/ipc'
 import type { Memory, MemoryEvidence, MemoryKind, MemoryStatus } from '@shared/types'
 import { MEMORY_KINDS } from '@shared/types'
 import { evidenceSummary } from '@shared/domain/memory'
+import { LoadingStatus, SkeletonRows } from '../components/Skeleton'
 import { t } from '../i18n'
 import { api, errorText, useMemories, useRepos } from '../lib/api'
 import { go } from '../lib/route'
@@ -100,6 +101,7 @@ export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string
         )}
         <div className="inbox">
           <div className="tablewrap">
+            {q.isLoading && <div className="skeleton-inset"><LoadingStatus /><SkeletonRows /></div>}
             {items.length ? (
               <MemoryTable items={items} status={status} data={data} selected={selected?.id ?? null} onPick={pick} />
             ) : (

@@ -23,6 +23,7 @@ export const updates: typeof ruUpdates = {
 export const en: Strings = {
   locale: 'en-GB',
   app: 'VibeGuard',
+  loading: 'Loading…',
   shell: {
     missingConnections: (names: string) => names + ' not connected',
     gateStates: { pass: 'passed', fail: 'failed', warn: 'warning', pending: 'pending' },
@@ -208,7 +209,7 @@ export const en: Strings = {
     },
     tabs: { OPEN: 'Open', MERGED: 'Merged', DECLINED: 'Declined' },
     sort: { readiness: 'Sort: readiness', updated: 'Sort: updated' },
-    assessChanged: (n: number) => `Assess changed (${n})`,
+    assessChanged: (n?: number) => n == null ? 'Assess changed' : `Assess changed (${n})`,
     assessing: 'Assessing…',
     refresh: 'Refresh',
     cols: {

@@ -1,4 +1,5 @@
 import type { JourneyStop, Stages } from '@shared/types'
+import { LoadingStatus, SkeletonLine } from './Skeleton'
 import { t } from '../i18n'
 import { errorText, usePrJourney } from '../lib/api'
 import { pct, span, thousands, usd } from '../lib/format'
@@ -9,7 +10,19 @@ export function JourneyTab({ prKey }: { prKey: string }) {
   const q = usePrJourney(prKey, true)
   const j = q.data
   if (q.error) return <div className="errline">{errorText(q.error)}</div>
-  if (!j) return <p className="placeholder">{t.journey.loading}</p>
+  if (!j) return (
+    <div className="journey">
+      <div className="cmp" aria-hidden="true">
+        {[t.journey.open, t.journey.size, t.journey.rounds, t.journey.runs].map((label) => <div key={label}>
+          <div className="l">{label}</div>
+          <div className="v"><SkeletonLine width="2em" height={16} /></div>
+          <SkeletonLine width="8ch" height={7} />
+        </div>)}
+      </div>
+      <h3>{t.journey.stops}</h3>
+      <LoadingStatus label={t.journey.loading} />
+    </div>
+  )
   const repo = j.repo
   const slow = !!repo && j.openHours > repo.openHours * 1.5
   const big = !!repo && j.repo !== null && repo.sizePercentile >= 0.8

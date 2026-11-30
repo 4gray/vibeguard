@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import type { PrDetail } from '@shared/ipc'
 import type { ChatMessage, ContextLink, FollowUpStatus, Gate, NextStep, Readiness, RiskFactor, RuleResult } from '@shared/types'
+import { GATE_ORDER } from '@shared/types'
 import { normalizeTitle, PRIORITY_LABEL } from '@shared/domain/followups'
 import { CHAT_SOURCES, countBySource, groupChat, replyCount, type ChatSource } from '@shared/domain/chatThreads'
+import { LoadingStatus, SkeletonLine } from '../components/Skeleton'
 import { t } from '../i18n'
 import { JourneyTab } from '../components/Journey'
 import { api, codeText, errorText, keys, useAccount, useAssess, useMemories, usePr, useSummarize } from '../lib/api'
@@ -36,6 +38,8 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
       .catch(() => {})
   }, [prKey, qcSeen])
   const d = q.data
+  const [routeRepo = '', routeNumber] = prKey.split('#')
+  const repoId = d?.row.repoId ?? routeRepo
   const [chatModel, setChatModel] = useState<string | null>(null)
   const model = chatModel ?? d?.settings.chatModel ?? ''
   const layout = useChatLayout()
@@ -71,8 +75,8 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   return (
     <Shell
       crumb={<Crumb parts={[
-      { label: d?.pr.repo ?? '', onClick: () => d && go({ screen: 'list', filter: { kind: 'repo', repoId: d.row.repoId } }) },
-      { label: d ? '#' + d.pr.id : '', bold: true }
+        { label: d?.pr.repo ?? routeRepo.split('/').pop() ?? routeRepo, onClick: () => go({ screen: 'list', filter: { kind: 'repo', repoId } }) },
+        { label: routeNumber ? '#' + routeNumber : prKey, bold: true }
       ]} />}
       detail={d}
       chat={{ open: layout.mode !== 'hidden', toggle: () => layout.setMode(layout.mode === 'hidden' ? 'panel' : 'hidden') }}
@@ -80,6 +84,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
     >
       <main className={`main prmain chat-${layout.mode}`} style={{ '--chat-w': `${layout.width}px` } as CSSProperties}>
         {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
+        {q.isLoading && <PrDetailSkeleton mode={layout.mode} />}
         {d && (
           <>
             <Detail d={d} model={model} tab={tab} setTab={setTab} diff={diff} fileTree={tree && files ? (
@@ -90,6 +95,44 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
         )}
       </main>
     </Shell>
+  )
+}
+
+function PrDetailSkeleton({ mode }: { mode: ChatMode }) {
+  return (
+    <>
+      <div className="prbody">
+        <div className="prhead">
+          <div><SkeletonLine width="72%" height={18} /></div>
+          <div className="prmeta"><LoadingStatus /><SkeletonLine width="24ch" height={7} /></div>
+        </div>
+        <div className="verdict pr-verdict" aria-hidden="true">
+          <div className="verdict-top">
+            <div><SkeletonLine width="19ch" height={14} /><br /><SkeletonLine width="32ch" /></div>
+            <SkeletonLine width="8ch" height={13} />
+          </div>
+          <ul className="gl">{GATE_ORDER.map((gate) => <li key={gate} className="skeleton-gate">
+            <b>{t.gates.names[gate]}</b><br /><SkeletonLine width="72%" height={7} />
+          </li>)}</ul>
+          <div className="by"><SkeletonLine width="55%" height={7} /></div>
+        </div>
+        <div className="tabs skeleton-tabs" aria-hidden="true">
+          <span>{t.prDiff.overview}</span><span>{t.prDiff.files}</span><span>{t.journey.tab}</span>
+        </div>
+        <div className="overview-folds" aria-hidden="true">
+          {[t.detail.pipeline, t.detail.bugbot, t.detail.rules, t.detail.description, t.detail.review, t.shell.context, t.followUps.prSection, t.gates.names.merge].map((label) => (
+            <div className="overview-fold skeleton-fold" key={label}>
+              <b>{label}</b><SkeletonLine width="64%" /><SkeletonLine width="4ch" height={7} />
+            </div>
+          ))}
+        </div>
+      </div>
+      {mode !== 'hidden' && <div className="chatpanel">
+        <div className="chathead"><b>{t.chat.sources.chat}</b>{mode === 'full' ? <LoadingStatus /> : <SkeletonLine width="10ch" />}</div>
+        <div className="msgs" aria-hidden="true"><div className="thread"><SkeletonLine width="58%" /><SkeletonLine width="78%" /></div></div>
+        <div className="compose skeleton-compose" aria-hidden="true"><SkeletonLine width="42%" /></div>
+      </div>}
+    </>
   )
 }
 
@@ -360,7 +403,9 @@ function PrFiles({ d, model, q }: { d: PrDetail; model: string; q: DiffQuery }) 
   const notesOf = useMemo(() => notesByPath(notes), [notes])
   return (
     <div className="prfiles">
-      {q.isLoading && <p className="placeholder">…</p>}
+      {q.isLoading && <div><LoadingStatus /><div className="skeleton-code" aria-hidden="true">
+        {['36%', '58%', '47%', '72%', '54%', '30%'].map((width) => <SkeletonLine key={width} width={width} />)}
+      </div></div>}
       {q.error && <div className="errline">{errorText(q.error)}</div>}
       {q.data?.source === 'none' && <p className="placeholder">{d.settings.localPath ? t.prDiff.none : t.prDiff.noClone}</p>}
       {q.data?.source === 'demo' && <p className="quiet small">{t.prDiff.demo}</p>}

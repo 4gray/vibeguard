@@ -28,6 +28,7 @@ export const updates = {
 export const ru = {
   locale: 'ru-RU',
   app: 'VibeGuard',
+  loading: 'Загрузка…',
   shell: {
     missingConnections: (names: string) => 'Нет подключения: ' + names,
     gateStates: { pass: 'пройдено', fail: 'сбой', warn: 'предупреждение', pending: 'ожидание' },
@@ -213,7 +214,7 @@ export const ru = {
     },
     tabs: { OPEN: 'Открытые', MERGED: 'Смерженные', DECLINED: 'Отклонённые' },
     sort: { readiness: 'Сортировка: готовность', updated: 'Сортировка: обновление' },
-    assessChanged: (n: number) => `Оценить изменённые (${n})`,
+    assessChanged: (n?: number) => n == null ? 'Оценить изменённые' : `Оценить изменённые (${n})`,
     assessing: 'Оцениваю…',
     refresh: 'Обновить',
     cols: {

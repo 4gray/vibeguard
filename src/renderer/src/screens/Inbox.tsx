@@ -1,3 +1,4 @@
+import { importsKey, RequirementLinks } from './Requirements'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { FollowUpList, FollowUpPatch } from '@shared/ipc'
@@ -63,7 +64,7 @@ export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: strin
     [data, status, filters]
   )
   const inTab = (data?.items ?? []).filter((f) => f.status === status).length
-  const selected = adding ? null : (items.find((f) => f.id === id) ?? items[0] ?? null)
+  const selected = adding ? null : ((data?.items ?? []).find((f) => f.id === id && f.status === status) ?? items[0] ?? null)
   const pick = (f: FollowUp | null) => go({ screen: 'inbox', status, ...(f ? { id: f.id } : {}) })
   const first = repos[0]
 
@@ -94,6 +95,7 @@ export function InboxScreen({ status, id }: { status: FollowUpStatus; id?: strin
             ))}
           </div>
           <span className="fill" />
+          <button type="button" className="btn" disabled={!repos.length} onClick={() => go({ screen: 'imports', ...(filters.repo === 'all' ? {} : { repoId: filters.repo }) })}>{t.requirements.material}</button>
           <button type="button" className="btn ghost" onClick={() => setAdding(true)} disabled={!repos.length}>
             <Icon name="plus" />
             {t.followUps.add}
@@ -266,8 +268,13 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
   const update = useUpdate(f.id)
   const { credential } = useHealthActions(f.repoId)
   const warning = data.credentialWarnings[f.id]
-  const [panel, setPanel] = useState<'none' | 'handoff' | 'later' | 'dismiss' | 'edit' | 'jira'>('none')
+  const [panel, setPanel] = useState<'none' | 'handoff' | 'later' | 'dismiss' | 'edit' | 'jira' | 'requirements'>('none')
   const [note, setNote] = useState('')
+  const imports = useQuery({ queryKey: importsKey(f.repoId), queryFn: () => api.listRequirementImports(f.repoId) })
+  const sourceImports = imports.data?.filter((entry) => entry.id === f.origin.requirementImportId || entry.items.some(
+    (item) => !item.replacedBy && item.decision?.kind === 'task' && item.decision.followUpId === f.id
+  )) ?? []
+
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['followups'] })
     void qc.invalidateQueries({ queryKey: ['pr'] })
@@ -321,6 +328,15 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
             {f.body && f.body !== f.title && <Markdown text={f.body} />}
           </>
         )}
+        {sourceImports.some((entry) => entry.items.some((item) => item.decision?.kind === 'task' && item.decision.followUpId === f.id)) && (
+          <div>
+            <button type="button" className="btn" aria-expanded={panel === 'requirements'}
+              onClick={() => setPanel(panel === 'requirements' ? 'none' : 'requirements')}>{t.requirements.linkPr}</button>
+            {panel === 'requirements' && sourceImports.map((entry) => (
+              <RequirementLinks key={entry.id} batch={entry} />
+            ))}
+          </div>
+        )}
         <dl className="kv">
           {!!f.where?.length && (
             <>
@@ -337,6 +353,13 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
           <dt>{t.followUps.from}</dt>
           <dd>
             {originLine(f)}
+            {sourceImports.map((entry) => (
+              <div key={entry.id}>
+                <button type="button" className="linkish" onClick={() => go({ screen: 'imports', id: entry.id, repoId: f.repoId })}>
+                  {entry.jira || t.requirements.openImport}
+                </button>
+              </div>
+            ))}
             {f.origin.kind === 'assessment' && f.origin.commit && <span className="quiet"> · {f.origin.commit.slice(0, 7)}</span>}
             {f.prKey && (
               <>

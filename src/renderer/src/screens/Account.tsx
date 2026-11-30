@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AccountState } from '@shared/types'
 import { t } from '../i18n'
 import { api, codeText, errorText, keys, useAccount } from '../lib/api'
@@ -38,6 +38,10 @@ function AccountForm({ acc }: { acc: AccountState }) {
   const [atlEmail, setAtlEmail] = useState(atl.email ?? acc.connections.bitbucket.email ?? '')
   const [atlToken, setAtlToken] = useState('')
   const [atlStatus, setAtlStatus] = useState<{ text: string; bad?: boolean }>({ text: '' })
+  const captureConfig = useQuery({ queryKey: ['cursor-capture-config'], queryFn: () => api.getCursorCaptureConfig() })
+  const copyCapture = useMutation({
+    mutationFn: (config: string) => navigator.clipboard.writeText(config)
+  })
   const loginUrl = useLive((s) => s.loginUrl)
 
   const demo = useMutation({ mutationFn: (on: boolean) => api.setDemoMode(on), onSuccess: onAccount })
@@ -263,6 +267,17 @@ function AccountForm({ acc }: { acc: AccountState }) {
           </div>
         )}
       </div>
+
+      {captureConfig.data && (
+        <div className="sect">
+          <h2>{t.requirements.cursorTitle}</h2>
+          <p className="help">{t.requirements.cursorHelp}</p>
+          {acc.demoMode && <p className="help">{t.requirements.cursorDemo}</p>}
+          <button type="button" className="btn" disabled={copyCapture.isPending} onClick={() => copyCapture.mutate(captureConfig.data!)}>{t.requirements.cursorCopy}</button>
+          {copyCapture.isSuccess && <p role="status">{t.requirements.cursorCopied}</p>}
+          {copyCapture.error && <p className="err" role="alert">{errorText(copyCapture.error)}</p>}
+        </div>
+      )}
 
       <div className="sect">
         <h2>{t.account.atlassian}</h2>

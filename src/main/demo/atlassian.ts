@@ -33,6 +33,12 @@ const REFUNDS = { key: 'PAY-1200', title: 'Refunds v2', done: 4, total: 7, url: 
 const CHECKOUT = { key: 'WEB-880', title: 'Checkout A/B', done: 2, total: 5, url: `${SITE}/browse/WEB-880` }
 
 const ISSUES: Record<string, JiraIssue> = {
+  'DEMO-101': issue('DEMO-101', 'Restore saved drafts', 'In Progress', 'indeterminate', [
+    'Restore the draft after restart', 'Delete the draft on sign-out', 'Drafts are stored locally'
+  ]),
+  'DEMO-102': issue('DEMO-102', 'Keep draft history', 'In Progress', 'indeterminate', [
+    'Restore the draft after restart', 'Keep the draft on sign-out'
+  ]),
   'PAY-1201': issue('PAY-1201', 'Refund domain model', 'In Review', 'indeterminate', [
     'The refunds table is created by a migration that leaves payments untouched',
     'The refund amount is stored in minor units'

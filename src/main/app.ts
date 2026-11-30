@@ -1,6 +1,9 @@
-import { randomBytes } from 'node:crypto'
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { inside, Requirements } from './requirements'
+import type { CaptureInput, CaptureResult } from '@shared/requirements'
+import { findJiraKey } from '@shared/domain/jira'
+import { createHash, randomBytes } from 'node:crypto'
+import { access, mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RulesOverview, VibeApi } from '@shared/ipc'
 import { homedir } from 'node:os'
@@ -54,6 +57,8 @@ import type { RecordedResponse } from '@shared/domain/shapes'
 
 /** Things only the Electron shell can do; injected so the controller stays testable. */
 export interface Platform {
+  durableCapture?: boolean
+  captureConfig?: () => string | null
   pickFolder(): Promise<string | null>
   /** kind picks the dialog's file filter */
   saveFile(defaultPath: string, content: string, kind?: 'yaml' | 'markdown'): Promise<string | null>
@@ -221,6 +226,7 @@ export class AppController {
   private readonly worktrees: WorktreeManager
   private login: AbortController | null = null
   private snapshots!: Store
+  private requirements!: Requirements
   private readonly box = new FollowUpBox({ store: () => this.snapshots })
   private readonly memory = new MemoryBox({ store: () => this.snapshots })
   private readonly advisor = new RuleAdvisor({
@@ -325,6 +331,7 @@ export class AppController {
 
   private rebuild(): void {
     this.me = null
+    this.requirements?.cancelAll()
     this.agent?.dispose?.()
     let snapshots: Store
     if (this.demoMode) {
@@ -389,6 +396,13 @@ export class AppController {
       workspaces: this.worktrees,
       language: () => this.language,
       ...(this.d.emit ? { emit: this.d.emit } : {})
+    })
+    const service = this.service
+    this.requirements = new Requirements({
+      store: snapshots, repo: (id) => this.repoById(id), agent: this.agent, provider: this.atlassian.provider,
+      jiraOrigin: this.demoMode ? 'https://acme.atlassian.net' : siteUrl(this.d.store.getJson<string>(K.atlSite) ?? ''),
+      prs: (id) => service.openPullRequests(id), language: () => this.language, fallbackCwd: this.d.fixturesDir,
+      onChange: () => this.d.emit?.({ type: 'requirements-changed' })
     })
     this.watcher?.stop()
     this.watcher = new Watcher({
@@ -608,6 +622,95 @@ export class AppController {
   }
 
   /** The object exposed over IPC. */
+  async capture(input: CaptureInput): Promise<CaptureResult> {
+    if (this.demoMode) throw new Error('capture-exit-demo')
+    if (!this.d.platform.durableCapture) throw new Error('capture-needs-sqlite')
+    if (!isAbsolute(input.workspacePath)) throw new Error('capture-workspace-missing')
+    const store = this.d.store
+    const key = `requirements.capture:${input.requestId}`
+    const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+    const replay = () => {
+      const saved = store.getJson<{ fingerprint: string; result: CaptureResult }>(key)
+      if (saved && saved.fingerprint !== fingerprint) throw new Error('capture-id-reused')
+      return saved?.result
+    }
+    const hit = replay()
+    if (hit) return hit
+    const requirements = this.requirements
+    const workspace = await realpath(input.workspacePath).catch(() => '')
+    if (!workspace) throw new Error('capture-workspace-missing')
+    const candidates = await Promise.all(this.repos().map(async (repo) => {
+      const paths = await this.worktrees.paths(repo.localPath)
+      const roots = await Promise.all(paths.map((path) => realpath(path).catch(() => '')))
+      return roots.some((root) => root && inside(root, workspace)) ? repo.id : null
+    }))
+    if (requirements !== this.requirements) throw new Error('capture-workspace-changed')
+    const repos = candidates.filter((id): id is string => !!id)
+    const repoId = input.repoId ? repos.find((id) => id === input.repoId) : repos.length === 1 ? repos[0] : undefined
+    if (!repos.length) throw new Error('capture-workspace-unconfigured')
+    if (!repoId) return { repos }
+    const retry = replay()
+    if (retry) return retry
+    const { text, jira = '', url, instruction } = input
+    const result = store.transaction(() => {
+      const batch = requirements.create({
+        repoId, text: text.trim() ? text : input.title ?? '', jira, ...(url ? { url } : {}), ...(instruction ? { instruction } : {})
+      })
+      const record = input.intent === 'task' ? this.box.add({
+        repoId, title: input.title ?? (text.trim().split('\n')[0] || jira),
+        body: [text, jira, url].filter(Boolean).join('\n\n'),
+        category: 'refactor', priority: 2, origin: { kind: 'manual', requirementImportId: batch.id }
+      }, null, key) : batch
+      const host = input.intent === 'task' ? 'task' : 'import'
+      const result = { id: record.id, url: `vibeguard://${host}/${record.id}` }
+      store.setJson(key, { fingerprint, result })
+      return result
+    })
+    this.d.emit?.({ type: 'requirements-changed' })
+    if (input.intent === 'analyze') {
+      try {
+        await requirements.analyze(result.id, instruction ? { instruction } : {})
+      } catch (error) {
+        const analysisError = error instanceof Error && /^[a-z][a-z-]{1,60}$/.test(error.message) ? error.message : 'capture-analysis-failed'
+        return { ...result, analysisError }
+      } finally {
+        this.d.emit?.({ type: 'requirements-changed' })
+      }
+    }
+    return result
+  }
+
+  private followUpWithRequirements(f: FollowUp): FollowUp {
+    const requirements = this.requirements.forFollowUp(f.repoId, f.id)
+    if (!requirements.length) return f
+    return {
+      ...f,
+      done: [...new Set([...(f.origin.requirementImportId ? [] : f.done ?? []), ...requirements.map((item) => item.text)])],
+      body: [f.body, '## Imported requirements', ...requirements.flatMap((item) => [
+        item.text, ...item.sources.map((source) => [source.title, source.url, source.quote].filter(Boolean).join(' · '))
+      ])].join('\n\n')
+    }
+  }
+
+  captureRoute(raw: string): string | null {
+    const url = URL.parse(raw)
+    const id = url?.pathname.slice(1)
+    if (url?.protocol !== 'vibeguard:' || !id || !/^[a-z0-9-]+$/.test(id) || url.search || url.hash || url.username || url.password || url.port) return null
+    try {
+      if (url.host === 'task') {
+        const f = this.box.get(id)
+        return `/inbox/${f.status}/${f.id}`
+      }
+      if (url.host === 'import') {
+        const batch = this.requirements.get(id)
+        return `/inbox/imports/${batch.id}/${encodeURIComponent(batch.repoId)}`
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
   api(): VibeApi {
     return {
       listPrs: (args) => this.service.listPrs(args),
@@ -815,6 +918,23 @@ export class AppController {
         }
       },
 
+      listRequirementImports: async (id) => this.requirements.ids(id).map((key) => this.requirements.get(key)),
+      createRequirementImport: async (input) => this.requirements.create(input),
+      analyzeRequirements: (id, options) => this.requirements.analyze(id, options),
+      cancelRequirements: async (id) => this.requirements.cancel(id),
+      decideRequirements: async (id, actions) => this.requirements.decide(id, actions),
+      requirementPrs: async (id) => {
+        const repo = this.repoById(id)
+        return (await this.service.openPullRequests(id)).map((pr) => ({
+          key: pr.key, title: pr.title, jiraKey: findJiraKey(repo.jiraKeyPattern, pr.sourceBranch, pr.title, pr.description)
+        }))
+      },
+      linkRequirements: async (key, id, items) => {
+        const requirements = this.requirements
+        const pr = await this.service.pullRequest(key)
+        if (pr.state !== 'OPEN') throw new Error('followup-pr-closed')
+        requirements.link(key, `${pr.workspace}/${pr.repo}`, id, items)
+      },
       listFollowUps: async () => {
         const prs = await this.service.prStates().catch(() => ({ open: new Set<string>(), merged: new Set<string>() }))
         this.box.wake((k) => prs.merged.has(k))
@@ -837,12 +957,12 @@ export class AppController {
       followUpHandoff: async (id) => {
         const f = this.box.get(id)
         const { ctx, clone } = await this.service.handoffContext(f)
-        return { markdown: handoffMarkdown(f, ctx), target: this.planTarget(f, clone) }
+        return { markdown: handoffMarkdown(this.followUpWithRequirements(f), ctx), target: this.planTarget(f, clone) }
       },
       saveFollowUpHandoff: async (id) => {
         const f = this.box.get(id)
         const { ctx, clone } = await this.service.handoffContext(f)
-        const md = handoffMarkdown(f, ctx)
+        const md = handoffMarkdown(this.followUpWithRequirements(f), ctx)
         const target = this.planTarget(f, clone)
         let path: string | null
         if (target) {
@@ -862,7 +982,7 @@ export class AppController {
         const pr = await this.service.prRef(f.prKey)
         if (pr.state !== 'OPEN') throw new Error('followup-pr-closed')
         const settings = this.repoById(f.repoId)
-        const r = await this.service.proposeChange(f.prKey, doNowRequest(f), model || settings.chatModel)
+        const r = await this.service.proposeChange(f.prKey, doNowRequest(this.followUpWithRequirements(f)), model || settings.chatModel)
         this.box.mark(id, { status: 'queued', ...(r.change ? { changeId: r.change.id } : {}) })
         return { prKey: f.prKey, changeId: r.change?.id ?? null }
       },
@@ -874,7 +994,7 @@ export class AppController {
         if (!path) throw new Error('no-local-clone')
         await this.d.platform.openInCursor(path)
         const copied = !!this.d.platform.writeClipboard
-        this.d.platform.writeClipboard?.(handoffMarkdown(f, ctx))
+        this.d.platform.writeClipboard?.(handoffMarkdown(this.followUpWithRequirements(f), ctx))
         this.box.mark(id, { status: 'handed-off', handoff: { at: new Date().toISOString() } })
         return { path, copied }
       },
@@ -939,6 +1059,14 @@ export class AppController {
       cancelHealthScan: async (repoId) => this.health.cancelScan(repoId),
       setHealthCredentialFalsePositive: async (repoId, id, ignored) => this.health.setCredentialFalsePositive(repoId, id, ignored),
       dismissHealthSuggestion: async (repoId, id) => this.health.dismissSuggestion(repoId, id),
+      getCursorCaptureConfig: async () => this.d.platform.captureConfig?.() ?? null,
+      openRequirementSource: async (id, url) => {
+        const batch = this.requirements.get(id)
+        if (URL.parse(url)?.protocol !== 'https:' || !batch.revisions.some((r) => r.sources.some((s) => s.url === url))) {
+          throw new Error('blocked-url')
+        }
+        await this.d.platform.openExternal(url)
+      },
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)
         const ownSite = !!site && url.startsWith(`https://${site}/`)

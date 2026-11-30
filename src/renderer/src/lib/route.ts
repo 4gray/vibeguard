@@ -20,6 +20,7 @@ export type Route =
   | { screen: 'self-check' }
   | { screen: 'notifications' }
   | { screen: 'shortcuts' }
+  | { screen: 'imports'; id?: string; repoId?: string }
   | { screen: 'inbox'; status: FollowUpStatus; id?: string }
   | { screen: 'memory'; status: MemoryStatus; id?: string }
 
@@ -60,6 +61,7 @@ export function parseRoute(hash: string): Route {
     case 'notifications':
       return { screen: parts[0] }
     case 'inbox': {
+      if (parts[1] === 'imports') return { screen: 'imports', ...(parts[2] ? { id: parts[2] } : {}), ...(parts[3] ? { repoId: parts[3] } : {}) }
       const status = (FOLLOW_UP_STATUSES as readonly string[]).includes(parts[1] ?? '') ? (parts[1] as FollowUpStatus) : 'new'
       return parts[2] ? { screen: 'inbox', status, id: parts[2] } : { screen: 'inbox', status }
     }
@@ -115,6 +117,8 @@ export function href(r: Route): string {
     case 'shortcuts':
     case 'notifications':
       return '#/' + r.screen
+    case 'imports':
+      return `#/inbox/imports/${r.id ? e(r.id) : ''}${r.repoId ? '/' + e(r.repoId) : ''}`
     case 'inbox':
       return `#/inbox/${r.status}${r.id ? `/${e(r.id)}` : ''}`
     case 'memory':

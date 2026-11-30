@@ -11,6 +11,7 @@ import { LogScreen } from './screens/Log'
 import { CompanyRulesScreen } from './screens/CompanyRules'
 import { AppearanceScreen, ShortcutsScreen } from './screens/Appearance'
 import { AssessToasts } from './components/AssessNotices'
+import { RequirementsScreen } from './screens/Requirements'
 import { InboxScreen } from './screens/Inbox'
 import { MemoryScreen } from './screens/Memory'
 import { MetricsScreen } from './screens/Metrics'
@@ -72,6 +73,8 @@ function Screen() {
       return <ShortcutsScreen />
     case 'notifications':
       return <NotificationsScreen />
+    case 'imports':
+      return <RequirementsScreen {...(route.id ? { id: route.id } : {})} {...(route.repoId ? { repoId: route.repoId } : {})} />
     case 'inbox':
       return <InboxScreen status={route.status} {...(route.id ? { id: route.id } : {})} />
     case 'memory':

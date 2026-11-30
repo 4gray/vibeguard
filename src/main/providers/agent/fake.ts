@@ -1,3 +1,5 @@
+import type { RequirementsInput, RequirementsReply } from './types'
+import type { RequirementDraft } from '@shared/requirements'
 import type { Assessment } from '@shared/types'
 import type { AgentProvider, AssessInput, ChatInput, ChatReply, HealthScanInput, HealthScanReply, LearnInput, LearnReply, ProposeInput, ProposeReply, RuleInput, RuleReply, SummarizeInput, SummarizeReply, TicketInput, TicketReply } from './types'
 import { memoryUse } from '@shared/domain/memory'
@@ -18,6 +20,41 @@ export class FakeAgentProvider implements AgentProvider {
 
   constructor(private readonly delayMs = 0) {}
 
+  async analyzeRequirements(input: RequirementsInput): Promise<RequirementsReply> {
+    await this.wait()
+    input.signal.throwIfAborted()
+    const items = new Map<string, RequirementDraft>()
+    for (const source of input.sources) {
+      for (const quote of (source.criteria.length ? source.criteria : source.text.split(/\n+/)).filter(Boolean)) {
+        const item = items.get(quote) ?? {
+          text: quote.slice(0, 500), verdict: 'work', reason: input.language === 'ru' ? 'Пункт из демо-источника.' : 'Requirement from the demo source.',
+          quotes: [], evidence: []
+        }
+        item.quotes.push({ sourceId: source.id, quote })
+        items.set(quote, item)
+      }
+    }
+    if (input.sources.some((s) => s.jiraKey === 'DEMO-101') && input.sources.some((s) => s.jiraKey === 'DEMO-102')) {
+      const conflict = [...items.values()].filter((item) => item.text.includes('sign-out'))
+      if (conflict.length === 2) {
+        for (const item of conflict) items.delete(item.text)
+        items.set('sign-out', {
+          text: input.language === 'ru' ? 'Уточнить судьбу черновика при выходе' : 'Resolve draft retention on sign-out',
+          verdict: 'conflict', reason: input.language === 'ru' ? 'Тикеты задают разные правила.' : 'The two tickets disagree.',
+          quotes: conflict.flatMap((item) => item.quotes), evidence: []
+        })
+      }
+      const existing = items.get('Drafts are stored locally')
+      const pr = input.prs[0]
+      if (existing && pr) {
+        existing.verdict = 'implemented'
+        existing.reason = input.language === 'ru' ? 'Демо PR содержит локальное хранилище.' : 'The demo PR contains local storage.'
+        existing.evidence = [{ prKey: pr.key }]
+      }
+    }
+    return { items: [...items.values()], tokens: 850, costUsd: 0.002 }
+  }
+
   async listModels(): Promise<string[]> {
     return [...DEMO_MODELS]
   }
@@ -31,6 +68,7 @@ export class FakeAgentProvider implements AgentProvider {
       commit: input.pr.headCommit,
       model: input.model,
       createdOn: new Date().toISOString(),
+      ...(input.requirements?.length ? { requirementChecks: input.requirements.map(({ id }) => ({ id, status: 'unknown' as const })) } : {}),
       // the most used note "helped": enough to show the footnote in demo mode
       ...(input.memories?.length ? { memory: memoryUse(input.memories, ['n1']) } : {})
     }

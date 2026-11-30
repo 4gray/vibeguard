@@ -1,6 +1,9 @@
 # Packaging: `pnpm dist:mac` locally, or the "Release" workflow on GitHub (Actions → Release → Run workflow).
 appId: com.fourgray.vibeguard
 productName: VibeGuard
+protocols:
+  - name: VibeGuard Inbox
+    schemes: [vibeguard]
 artifactName: ${productName}-${version}-${arch}.${ext}
 directories:
   buildResources: build

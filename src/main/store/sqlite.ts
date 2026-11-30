@@ -31,6 +31,10 @@ export class SqliteStore implements Store {
     this.db.exec(SCHEMA)
   }
 
+  transaction<T>(write: () => T): T {
+    return this.db.transaction(write)()
+  }
+
   getJson<T>(key: string): T | undefined {
     const row = this.db.prepare('SELECT value FROM kv WHERE key = ?').get(key) as { value: string } | undefined
     return row ? (JSON.parse(row.value) as T) : undefined

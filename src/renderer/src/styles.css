@@ -1066,3 +1066,35 @@ table.sc-table { width: 100%; max-width: 1040px; border-collapse: collapse; marg
 .watch-table tr.watch-row { cursor: default; }
 .watch-table tr.watch-row:hover td { background: var(--hover); }
 .toast.watch .k.quiet { color: var(--ink-2); }
+
+/* Requirement intake uses the same ruled rows and reading pane as the Inbox. */
+.req-main { overflow: auto; }
+.req-compose { display: grid; gap: 12px; max-width: 760px; margin: 18px 28px; }
+.req-compose h2, .req-links h4 { margin: 0; }
+.req-compose > .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.req-compose label, .req-edit label, .req-links > label { display: grid; gap: 4px; }
+.req-compose :is(input, textarea, select), .req-edit :is(input, textarea, select), .req-links select {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--sheet);
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  padding: 6px 9px;
+}
+.req-compose textarea, .req-edit textarea { resize: vertical; }
+.req-main .req-review { min-height: 360px; }
+.req-review .fdet-scroll > :is(p, h3) { margin: 0; }
+.req-review .tt .linkish { text-align: start; overflow-wrap: anywhere; }
+.req-review :is(td, th) { white-space: normal; }
+.req-original { white-space: pre-wrap; overflow-wrap: anywhere; }
+.req-source { padding: 8px 0; border-block-end: 1px solid var(--rule); overflow-wrap: anywhere; }
+.req-source p { margin: 5px 0; }
+.req-source summary { cursor: pointer; }
+.req-saved { justify-self: start; }
+.req-links, .req-link-select { display: grid; gap: 8px; margin-block: 8px; }
+.req-link-select label { display: flex; align-items: baseline; gap: 8px; }
+.req-link-select .btn { justify-self: start; }
+@media (max-width: 920px) {
+  .req-main .req-review { grid-template-columns: minmax(0, 1fr); }
+}

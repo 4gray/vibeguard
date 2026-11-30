@@ -41,6 +41,7 @@ export interface ScanSuggestion {
 export interface ScanPromptInput {
   repo: string
   files: string[]
+  exclusions?: string[]
   lenses: HealthLens[]
   /** rule titles (and globs) of the repo, so findings can cite them */
   rules: { title: string; globs?: string[] }[]
@@ -72,6 +73,9 @@ export function buildScanPrompt(i: ScanPromptInput): string {
   const out = [`# Repository ${i.repo}`, '', '## Look for', ...i.lenses.map((l) => `- ${LENS_TEXT[l]}`)]
   if (i.focus) out.push('', '## Focus of this scan', `${i.focus.title}: ${i.focus.why}`)
   out.push('', `${SCAN_FILES_HEADING} (${i.files.length})`, ...i.files.map((f) => `- ${f}`))
+  if (i.exclusions?.length) {
+    out.push('', '## Excluded paths', 'Skip these repository-relative paths during this scan, including when confirming a finding. A leading "=" means a literal path and a trailing slash includes the whole folder.', ...i.exclusions.map((p) => `- ${p}`))
+  }
   if (i.rules.length) {
     out.push('', '## Repository rules (cite by title when one is broken)')
     for (const r of i.rules.slice(0, 40)) out.push(`- ${r.title}${r.globs?.length ? ` [${r.globs.join(', ')}]` : ''}`)

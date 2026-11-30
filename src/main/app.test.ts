@@ -4,7 +4,8 @@ import { AppController, applyHarnessYaml, defaultRepoSettings } from './app'
 import { MemoryStore } from './store/memory'
 import { SecretVault, type Cipher } from './secrets'
 import { toHarnessYaml } from '@shared/domain/harness'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import type { VibeEvent } from '@shared/types'
 import { MockCursorSdk } from './providers/agent/mockSdk'
@@ -1045,6 +1046,77 @@ describe('metrics', () => {
 })
 
 describe('health', () => {
+  it('applies saved exclusions to a cached report and to the changed and suggested scan targets', async () => {
+    const { api } = controller()
+    const repo = (await api.getRepos()).find((r) => r.slug === 'payments-api')!
+    await api.scanHealth(repo.id, { mode: 'quick' })
+    await api.saveRepo({ ...repo, healthExclusions: ['src/payouts/**', '=deploy/'] })
+    const after = await api.getHealth(repo.id)
+    expect(after.hotspots.every((file) => !file.path.startsWith('src/payouts/'))).toBe(true)
+    expect(after.findings.some((f) => f.title === 'deploy/staging.env is tracked in git')).toBe(true)
+    expect(after.deeper.flatMap((s) => s.files).every((path) => !path.startsWith('src/payouts/'))).toBe(true)
+    expect(after.estimate.changes?.files).toBe(2)
+    expect((await api.scanHealth(repo.id, { mode: 'changes' })).scan?.files).toBe(2)
+
+    await api.saveRepo(repo)
+    expect((await api.getHealth(repo.id)).hotspots.some((file) => file.path.startsWith('src/payouts/'))).toBe(true)
+  })
+
+  it('keeps a false positive hidden across refreshes and sends new credentials in the same file to the Inbox', async () => {
+    const { api, store } = controller()
+    await api.setDemoMode(false)
+    const dir = mkdtempSync(join(tmpdir(), 'vg-credential-'))
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args])
+    git('init', '-q')
+    const file = join(dir, 'seed.json')
+    writeFileSync(file, '{"token":"AKIAABCDEFGHIJKLMNOP"}\n')
+    git('add', '.')
+    git('commit', '-qm', 'add seed')
+    const repo = await api.addRepo({ workspace: 'test', slug: 'seed', localPath: dir })
+    const before = await api.getHealth(repo.id)
+    const encryptedKey = store.getSecret(`health-credential-key:${repo.id}`)!
+    expect(Buffer.from(cipher.decryptString(encryptedKey), 'base64')).toHaveLength(32)
+    const credentials = before.findings.filter((f) => f.canMarkFalsePositive)
+    expect(credentials).toHaveLength(1)
+    const credential = credentials[0]!
+    expect(credential.followUp?.status).toBe('new')
+    const inbox = await api.listFollowUps()
+    const item = inbox.items.find((f) => f.id === credential.followUp?.id)!
+    expect(inbox.credentialWarnings).toEqual({ [item.id]: 'active' })
+    await api.updateFollowUp(item.id, { status: 'dismissed', dismissReason: 'Reviewed in Inbox' })
+    expect((await api.getHealth(repo.id)).falsePositives).toEqual([])
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('active')
+
+    const later = { until: new Date(Date.now() + 86_400_000).toISOString() }
+    await api.updateFollowUp(item.id, { status: 'later', later })
+    const ignored = await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, true)
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('false-positive')
+    expect(ignored.falsePositives.map((f) => f.id)).toEqual([credential.id])
+    expect(ignored.checks.find((c) => c.id === 'secrets')?.count).toBe(0)
+    expect(ignored.falsePositives[0]?.followUp?.status).toBe('dismissed')
+
+    writeFileSync(file, '[\n{"token":"AKIAABCDEFGHIJKLMNOP"}, {"token":"SyntheticValue0002"}\n]\n')
+    git('commit', '-qam', 'add second synthetic value')
+    const after = await api.getHealth(repo.id, { refresh: true })
+    expect(after.falsePositives[0]?.id).toBe(credential.id)
+    expect(after.findings.filter((f) => f.canMarkFalsePositive).map((f) => f.followUp?.status)).toEqual(['new'])
+    const restored = await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, false)
+    expect(restored.falsePositives).toEqual([])
+    expect(restored.findings.find((f) => f.id === credential.id)?.followUp?.status).toBe('later')
+    expect((await api.listFollowUps()).items.find((f) => f.id === item.id)?.later).toEqual(later)
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('active')
+
+    await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, true)
+    writeFileSync(file, '{"token":"SyntheticValue0002"}\n')
+    git('commit', '-qam', 'remove the first synthetic value')
+    expect((await api.getHealth(repo.id, { refresh: true })).falsePositives).toEqual([])
+    expect((await api.listFollowUps()).credentialWarnings[item.id]).toBe('false-positive')
+    await api.setHealthCredentialFalsePositive(item.repoId, item.dedupeKey, false)
+    const restoredHistory = await api.listFollowUps()
+    expect(restoredHistory.credentialWarnings[item.id]).toBeUndefined()
+    expect(restoredHistory.items.find((f) => f.id === item.id)).toMatchObject({ status: 'later', later })
+  })
+
   it('runs the free checks on the demo repo and sends P0–P1 to the Inbox by itself', async () => {
     const { api } = controller()
     const r = await api.getHealth('acme/payments-api')

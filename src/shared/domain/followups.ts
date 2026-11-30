@@ -92,6 +92,7 @@ export function titleFrom(body: string, max = 90): string {
 }
 
 export interface FoundFollowUp {
+  dedupeKey?: string
   draft: FollowUpDraft
   origin: FollowUpOrigin
 }

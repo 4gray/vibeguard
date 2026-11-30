@@ -5,7 +5,7 @@ import type { FollowUp, FollowUpCategory, FollowUpPriority, FollowUpStatus } fro
 import { FOLLOW_UP_CATEGORIES, FOLLOW_UP_PRIORITIES } from '@shared/types'
 import { PRIORITY_LABEL } from '@shared/domain/followups'
 import { t } from '../i18n'
-import { api, codeText, errorText, useFollowUps, useRepos } from '../lib/api'
+import { api, codeText, errorText, useFollowUps, useHealthActions, useRepos } from '../lib/api'
 import { go } from '../lib/route'
 import { relative, shortDate } from '../lib/format'
 import { Crumb, Shell } from '../components/Shell'
@@ -264,6 +264,8 @@ function useUpdate(id: string) {
 function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
   const qc = useQueryClient()
   const update = useUpdate(f.id)
+  const { credential } = useHealthActions(f.repoId)
+  const warning = data.credentialWarnings[f.id]
   const [panel, setPanel] = useState<'none' | 'handoff' | 'later' | 'dismiss' | 'edit' | 'jira'>('none')
   const [note, setNote] = useState('')
   const refresh = () => {
@@ -289,7 +291,10 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
       refresh()
     }
   })
-  const err = doNow.error ?? cursor.error ?? update.error
+  const err = doNow.error ?? cursor.error ?? update.error ?? credential.error
+  const setFalsePositive = (ignored: boolean) => {
+    credential.mutate({ id: f.dedupeKey, ignored }, { onSuccess: () => setPanel('none') })
+  }
 
   const go2 = (patch: FollowUpPatch) => {
     setPanel('none')
@@ -304,7 +309,9 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
           <span className="quiet">·</span>
           <PickCategory value={f.category} onChange={(category) => update.mutate({ category })} />
           <span className="quiet">· {repo}</span>
-          {f.status !== 'new' && <span className="quiet">· {statusNote(f)}</span>}
+          {warning === 'false-positive'
+            ? <span className="quiet">· {t.health.falsePositive}</span>
+            : f.status !== 'new' && <span className="quiet">· {statusNote(f)}</span>}
         </div>
         {panel === 'edit' ? (
           <EditForm f={f} onDone={(patch) => (patch ? go2(patch) : setPanel('none'))} />
@@ -414,9 +421,15 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
             </>
           ) : (
             <div className="row">
-              <button type="button" className="btn" onClick={() => go2({ status: 'queued' })}>
-                {t.followUps.reopen}
-              </button>
+              {warning === 'false-positive' ? (
+                <button type="button" className="btn" disabled={credential.isPending} onClick={() => setFalsePositive(false)}>
+                  {t.health.restoreCredential}
+                </button>
+              ) : (
+                <button type="button" className="btn" onClick={() => go2({ status: 'queued' })}>
+                  {t.followUps.reopen}
+                </button>
+              )}
               {f.changeId && f.prKey && (
                 <button type="button" className="btn ghost" onClick={() => go({ screen: 'change', key: f.prKey as string, id: f.changeId as string })}>
                   {t.followUps.openChange}
@@ -440,7 +453,18 @@ function Detail({ f, data }: { f: FollowUp; data: FollowUpList }) {
             </div>
           )}
           {open && <p className="help">{prOpen && f.prId ? t.followUps.doNowHint(f.prId) : t.followUps.doNowNoPr}</p>}
-          {panel === 'dismiss' && <DismissForm onDone={(reason) => (reason === null ? setPanel('none') : go2({ status: 'dismissed', dismissReason: reason }))} />}
+          {open && panel === 'dismiss' && (
+            <>
+              <DismissForm busy={credential.isPending} onDone={(reason) => (reason === null ? setPanel('none') : go2({ status: 'dismissed', dismissReason: reason }))} />
+              {warning === 'active' && (
+                <div className="choices">
+                  <button type="button" className="btn ghost" disabled={credential.isPending} onClick={() => setFalsePositive(true)}>
+                    {t.health.markFalsePositive}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
           {note && <p className="help ok-note">{note}</p>}
           {err && <p className="help err">{errorText(err)}</p>}
           {f.changeId && open && f.prKey && (
@@ -506,20 +530,20 @@ function PickCategory({ value, onChange }: { value: FollowUpCategory; onChange: 
   )
 }
 
-function DismissForm({ onDone }: { onDone: (reason: string | null) => void }) {
+function DismissForm({ busy, onDone }: { busy: boolean; onDone: (reason: string | null) => void }) {
   const [reason, setReason] = useState('')
   return (
     <form
       className="inline-form"
       onSubmit={(e) => {
         e.preventDefault()
-        onDone(reason)
+        if (!busy) onDone(reason)
       }}
     >
       <div className="input">
         <input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t.followUps.dismissReason} aria-label={t.followUps.dismissReason} onKeyDown={(e) => e.key === 'Escape' && onDone(null)} />
       </div>
-      <button type="submit" className="btn">
+      <button type="submit" className="btn" disabled={busy}>
         {t.followUps.dismiss}
       </button>
       <button type="button" className="btn ghost" onClick={() => onDone(null)}>

@@ -169,6 +169,8 @@ export interface PrDetail {
 
 export interface FollowUpList {
   items: FollowUp[]
+  /** Current Health credential actions, keyed by Inbox item ID. */
+  credentialWarnings: Record<string, 'active' | 'false-positive'>
   counts: Record<FollowUpStatus, number>
   /** P0 items still open: the rail shows them in the fail colour */
   urgent: number
@@ -411,6 +413,7 @@ export interface VibeApi {
   scanHealth(repoId: string, opts: { mode: HealthScanMode; suggestionId?: string; lenses?: HealthLens[] }): Promise<HealthReport>
   cancelHealthScan(repoId: string): Promise<void>
   /** hides a suggestion; later scans do not bring it back */
+  setHealthCredentialFalsePositive(repoId: string, id: string, ignored: boolean): Promise<HealthReport>
   dismissHealthSuggestion(repoId: string, id: string): Promise<HealthReport>
 
   getWatchPrefs(): Promise<WatchPrefs>
@@ -511,6 +514,7 @@ export const API_METHODS = [
   'healthToInbox',
   'scanHealth',
   'cancelHealthScan',
+  'setHealthCredentialFalsePositive',
   'dismissHealthSuggestion',
   'getWatchPrefs',
   'saveWatchPrefs',

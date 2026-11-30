@@ -14,7 +14,7 @@ import { SelectField, Switch } from '../components/ui'
 
 // ---------- repo settings ----------
 
-export function RepoSettingsScreen({ repoId }: { repoId: string }) {
+export function RepoSettingsScreen({ repoId, showHealth }: { repoId: string; showHealth: boolean }) {
   const repos = useRepos()
   const repo = repos.data?.find((r) => r.id === repoId) ?? repos.data?.[0]
   useEffect(() => {
@@ -34,7 +34,7 @@ export function RepoSettingsScreen({ repoId }: { repoId: string }) {
     >
       <main className="main">{repo && <>
         <div className="rhead"><RepoTabs repoId={repo.id} on="settings" /></div>
-        <RepoForm key={repo.id} initial={repo} />
+        <RepoForm key={repo.id} initial={repo} showHealth={showHealth} />
       </>}</main>
     </Shell>
   )
@@ -65,20 +65,28 @@ function validRegex(p: string): boolean {
   }
 }
 
-function RepoForm({ initial }: { initial: RepoSettings }) {
+function RepoForm({ initial, showHealth }: { initial: RepoSettings; showHealth: boolean }) {
+  useEffect(() => {
+    if (showHealth) document.getElementById('health-exclusions')?.focus()
+  }, [showHealth])
   const qc = useQueryClient()
   const [s, setS] = useState(initial)
   const [modelDraft, setModelDraft] = useState<Partial<Pick<RepoSettings, 'reviewModel' | 'chatModel'>>>({})
   const reviewModel = modelDraft.reviewModel ?? initial.reviewModel
   const chatModel = modelDraft.chatModel ?? initial.chatModel
   const [pathsText, setPathsText] = useState(pathsToText(initial.criticalPaths))
+  const [healthPaths, setHealthPaths] = useState((initial.healthExclusions ?? []).join('\n'))
   const [status, setStatus] = useState('')
   const models = useModels().data ?? []
   const rules = useRulesOverview(initial.id).data
   const usage = usePrList({ state: 'OPEN', filter: { kind: 'mine' }, sort: 'readiness' }).data?.usage
-  const draft: RepoSettings = useMemo(() => ({
-    ...s, reviewModel, chatModel, criticalPaths: textToPaths(pathsText)
-  }), [s, reviewModel, chatModel, pathsText])
+  const draft: RepoSettings = useMemo(() => {
+    const healthExclusions = [...new Set(healthPaths.split('\n').map((line) => line.trim()).filter(Boolean))]
+    const next = { ...s, reviewModel, chatModel, criticalPaths: textToPaths(pathsText) }
+    if (healthExclusions.length) next.healthExclusions = healthExclusions
+    else delete next.healthExclusions
+    return next
+  }, [s, reviewModel, chatModel, pathsText, healthPaths])
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const regexOk = validRegex(s.jiraKeyPattern)
   const set = <K extends keyof RepoSettings>(k: K, v: RepoSettings[K]) => {
@@ -297,6 +305,18 @@ function RepoForm({ initial }: { initial: RepoSettings }) {
               </div>
               <div className="help">{t.settings.jiraAcceptanceHelp}</div>
             </div>
+          </div>
+        </div>
+
+        <div className="sect">
+          <h2>{t.repoTabs.health}</h2>
+          <div className="field">
+            <label htmlFor="health-exclusions">{t.health.exclusions}</label>
+            <div className="input mono">
+              <textarea id="health-exclusions" rows={3} value={healthPaths} spellCheck={false}
+                onChange={(e) => { setHealthPaths(e.target.value); setStatus('') }} />
+            </div>
+            <div className="help">{t.health.exclusionsHelp}</div>
           </div>
         </div>
 

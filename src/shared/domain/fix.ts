@@ -3,7 +3,7 @@ import { isBugbotAuthor, parseSeverity, parseTitle } from './bugbot'
 
 /**
  * "Fix" on a Bugbot note or a reviewer's comment: which comments count, the prompt the agent
- * gets (the comments in full, with their replies) and the short line the chat shows.
+ * gets (comment text with replies) and the short line the chat shows.
  */
 
 const CLIP = 280
@@ -23,6 +23,7 @@ export function reviewNotes(comments: readonly PrComment[], bugbotAuthor: string
   for (const c of comments) if (c.parentId !== undefined && !c.deleted) replies.set(c.parentId, (replies.get(c.parentId) ?? 0) + 1)
   return comments
     .filter((c) => !c.deleted && !c.resolved && c.parentId === undefined && c.author.id !== prAuthorId && !isBugbotAuthor(c, bugbotAuthor))
+    .sort((a, b) => Date.parse(a.createdOn) - Date.parse(b.createdOn))
     .map((c) => {
       const text = plain(c.body)
       return {
@@ -48,11 +49,11 @@ export interface FixItem {
   replies: { author: string; body: string }[]
 }
 
-/** The comments to fix, root comments only, in the order asked; unknown ids are left out. */
+/** The comments to fix, open root comments only, in the order asked. */
 export function fixItems(comments: readonly PrComment[], ids: readonly number[], bugbotAuthor: string): FixItem[] {
   const out: FixItem[] = []
   for (const id of ids) {
-    const c = comments.find((x) => x.id === id && x.parentId === undefined && !x.deleted)
+    const c = comments.find((x) => x.id === id && x.parentId === undefined && !x.deleted && !x.resolved)
     if (!c) continue
     const bot = isBugbotAuthor(c, bugbotAuthor)
     out.push({
@@ -65,13 +66,14 @@ export function fixItems(comments: readonly PrComment[], ids: readonly number[],
       body: c.body.slice(0, 4000),
       replies: comments
         .filter((r) => r.parentId === c.id && !r.deleted)
+        .sort((a, b) => Date.parse(a.createdOn) - Date.parse(b.createdOn))
         .map((r) => ({ author: r.author.displayName, body: r.body.slice(0, 1500) }))
     })
   }
   return out
 }
 
-/** What the agent gets: every comment in full, where it points, and the thread under it. */
+/** What the agent gets: comment text, where it points, and the replies under it. */
 export function fixPrompt(items: readonly FixItem[]): string {
   const lines = [
     items.length === 1

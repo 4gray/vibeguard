@@ -16,8 +16,8 @@ const bot = (id: number, body: string, over: Partial<PrComment> = {}) => c(id, {
 
 const comments: PrComment[] = [
   c(1, { body: '**Please** use the `keys` table here', inline: { path: 'src/a.ts', line: 12 } }),
-  c(2, { parentId: 1, author: { id: 'u-me', displayName: 'Me' }, body: 'Why not Redis?' }),
-  c(3, { parentId: 1, body: 'Because of ADR-017' }),
+  c(2, { parentId: 1, createdOn: '2026-11-29T10:01:00Z', author: { id: 'u-me', displayName: 'Me' }, body: 'Why not Redis?' }),
+  c(3, { parentId: 1, createdOn: '2026-11-29T10:02:00Z', body: 'Because of ADR-017' }),
   c(4, { resolved: true }),
   c(5, { deleted: true }),
   c(6, { author: { id: 'u-me', displayName: 'Me' }, body: 'my own note' }),
@@ -36,8 +36,8 @@ describe('reviewNotes', () => {
 })
 
 describe('fixItems and fixPrompt', () => {
-  it('collects the comments asked for with their thread, and leaves out unknown ids and replies', () => {
-    const items = fixItems(comments, [7, 1, 2, 99], BOT)
+  it('collects open root comments with replies in chronological order', () => {
+    const items = fixItems([...comments].reverse(), [7, 1, 2, 4, 5, 99], BOT)
     expect(items.map((i) => [i.kind, i.title])).toEqual([
       ['bugbot', 'Lock released too early'],
       ['review', 'Please use the keys table here']

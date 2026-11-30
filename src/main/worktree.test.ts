@@ -70,6 +70,27 @@ describe('WorktreeManager', () => {
     expect(diff).toContain('+three')
   })
 
+  it('lists registered worktrees, including detached heads and changes inside paths with spaces', async () => {
+    const { dir, c1 } = repo()
+    const baseDir = mkdtempSync(join(tmpdir(), 'vg worktrees '))
+    const wt = new WorktreeManager({ baseDir, fetch: false })
+    try {
+      const ws = await wt.ensure(pr(c1), dir)
+      writeFileSync(join(ws.path, 'a.txt'), 'edited')
+      writeFileSync(join(ws.path, 'untracked file.txt'), 'new')
+      const trees = await wt.list(dir)
+      expect(trees.map(({ branch, head, changed }) => ({ branch, head, changed }))).toEqual([
+        { branch: 'main', head: git(dir, 'rev-parse', 'HEAD'), changed: 0 },
+        { branch: null, head: c1, changed: 2 }
+      ])
+      expect(trees[1]?.path).toContain('vg worktrees ')
+      expect(await wt.paths(dir)).toEqual(trees.map((tree) => tree.path))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+      rmSync(baseDir, { recursive: true, force: true })
+    }
+  })
+
   it('refuses to move a worktree with local edits', async () => {
     const { dir, c1, c2 } = repo()
     const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })

@@ -3,6 +3,8 @@ out
 dist
 .env
 .env.*
+*.p8
+*.p12
 *.local
 *.log
 .DS_Store

@@ -119,8 +119,11 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     ['n1-notifications', '/notifications'],
     ['n2-test-toast', '/list', `window.vibe.testNotification()`],
     // "Fix" on review notes: the notes with their links, then the change a Fix opens
-    ['f1-fix-notes', detail, `document.querySelector('.fixnotes')?.scrollIntoView({ block: 'center' })`],
-    ['f2-fix-change', detail, `document.querySelector('.fixrow .fixlink')?.click()`],
+    ['f1-fix-notes', detail, `
+      document.querySelector('#pr-fold-review .fold-head[aria-expanded="false"]')?.click();
+      setTimeout(() => document.querySelector('#pr-fold-bugbot')?.scrollIntoView({ block: 'start' }), 150)
+    `],
+    ['f2-fix-change', detail, `document.querySelector('.bugbot-finding .fix-link')?.click()`],
     ['s1-self-check', '/self-check', `document.querySelector('.sc-actions .btn.primary')?.click()`],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
     ['l1-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
@@ -188,7 +191,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 1500))
     if (script) {
       await win.webContents.executeJavaScript(script)
-      await new Promise((r) => setTimeout(r, name.startsWith('l4-') || name.startsWith('s1-') ? 3000 : 800))
+      await new Promise((r) => setTimeout(r, name.startsWith('l4-') || name.startsWith('s1-') || name.startsWith('f2-') ? 3000 : 800))
     }
     const img = await win.webContents.capturePage()
     await writeFile(join(dir, `${name}.png`), img.toPNG())
@@ -213,6 +216,7 @@ app.whenReady().then(async () => {
     },
     openExternal: (url) => shell.openExternal(url),
     openInCursor: (path) => openInCursor(path),
+    revealPath: (path) => shell.showItemInFolder(path),
     writeClipboard: (text) => clipboard.writeText(text),
     applyAppearance,
     env: () => ({

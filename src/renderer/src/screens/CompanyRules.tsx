@@ -4,20 +4,17 @@ import type { CompanyRulesOverview, ConfluenceSource } from '@shared/types'
 import { t } from '../i18n'
 import { api, codeText, errorText, keys, useAccount, useCompanyRules } from '../lib/api'
 import { go } from '../lib/route'
-import { Crumb, TitleBar } from '../components/TitleBar'
-import { SettingsRail } from './Settings'
+import { Crumb, Shell } from '../components/Shell'
 
 /** Company rules: Confluence spaces (and labels) whose pages every repository is checked against. */
 export function CompanyRulesScreen() {
   const overview = useCompanyRules().data
   return (
-    <div className="screen">
-      <TitleBar
-        center={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.company.title, bold: true }]} />}
-      />
-      <SettingsRail current="company-rules" />
+    <Shell
+      crumb={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.company.title, bold: true }]} />}
+    >
       <main className="main">{overview && <CompanyForm key={JSON.stringify(overview.sources)} overview={overview} />}</main>
-    </div>
+    </Shell>
   )
 }
 

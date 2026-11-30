@@ -449,6 +449,7 @@ export type AgentErrorCode =
   | 'change-empty'
   | 'change-not-found'
   | 'change-closed'
+  | 'change-in-progress'
   | 'comment-not-found'
   | 'apply-wrong-branch'
   | 'apply-conflict'

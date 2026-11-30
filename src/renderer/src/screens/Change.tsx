@@ -10,7 +10,7 @@ import { api, errorText, useApplyTarget, useChange, usePr } from '../lib/api'
 import { clearChatStream, useLive } from '../lib/events'
 import { go } from '../lib/route'
 import { homeShort, sha7, thousands, usd } from '../lib/format'
-import { Crumb, TitleBar } from '../components/TitleBar'
+import { Crumb, Shell } from '../components/Shell'
 import { Icon } from '../components/ui'
 import { Rich } from '../components/Rich'
 
@@ -148,88 +148,89 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
   }, [c, jump])
 
   return (
-    <div className="screen tree-rail">
-      <TitleBar
-        center={
-          <Crumb
-            parts={[
-              { label: pr?.pr.repo ?? '', onClick: () => pr && go({ screen: 'list', filter: { kind: 'repo', repoId: pr.row.repoId } }) },
-              { label: `#${pr?.pr.id ?? ''}`, onClick: () => go({ screen: 'pr', key: prKey }) },
-              { label: c ? t.change.crumb(c.revision) : '', bold: true }
-            ]}
-          />
-        }
-      />
-      <nav className="rail">
-        <div className="scroll">
+    <Shell
+      crumb={
+        <Crumb
+          parts={[
+            { label: pr?.pr.repo ?? '', onClick: () => pr && go({ screen: 'list', filter: { kind: 'repo', repoId: pr.row.repoId } }) },
+            { label: `#${pr?.pr.id ?? ''}`, onClick: () => go({ screen: 'pr', key: prKey }) },
+            { label: c ? t.change.crumb(c.revision) : '', bold: true }
+          ]}
+        />
+      }
+    >
+      <div className="content-split">
+        <nav className="rail content-rail">
+          <div className="scroll">
+            {c && (
+              <FileTree
+                files={c.files}
+                title={t.change.files(c.files.length)}
+                current={inView.current}
+                onPick={inView.jump}
+                notes={noteCounts}
+                {...(c.state === 'ready' ? { check: { selected, set: setMany } } : {})}
+              />
+            )}
+          </div>
           {c && (
-            <FileTree
-              files={c.files}
-              title={t.change.files(c.files.length)}
-              current={inView.current}
-              onPick={inView.jump}
-              notes={noteCounts}
-              {...(c.state === 'ready' ? { check: { selected, set: setMany } } : {})}
-            />
-          )}
-        </div>
-        {c && (
-          <div className="meter">
-            {t.change.base} <span className="mono">{sha7(c.baseCommit)}</span>
-            <br />
-            <b>{c.model}</b> · {thousands(c.tokens)} tokens · {usd(c.costUsd)}
-          </div>
-        )}
-      </nav>
-      <main className="main">
-        {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
-        {c && pr && (
-          <div className="chscroll">
-            <Header c={c} prTitle={pr.pr.title} prId={pr.pr.id} />
-            <ApplyBand c={c} selected={[...selected]} head={pr.pr.headCommit} branch={pr.pr.sourceBranch} />
-            <div className="diffs">
-              {c.files.map((f) => {
-                const skipped = c.state === 'applied' && !c.applied?.files.includes(f.path)
-                const live = c.state === 'ready'
-                const { dir, base } = split(f.path)
-                return (
-                  <DiffFileView
-                    key={f.path}
-                    file={f}
-                    changeId={c.id}
-                    anchor={fileAnchor(f.path)}
-                    {...((live && !selected.has(f.path)) || skipped ? { className: 'off' } : {})}
-                    header={
-                      <>
-                        {live && <input type="checkbox" checked={selected.has(f.path)} onChange={() => toggle(f.path)} aria-label={f.path} />}
-                        <span className={`fs ${f.status}`}>{t.change.status[f.status]}</span>
-                        <span className="mono path">
-                          <span className="dir">{dir}</span>
-                          <b>{base}</b>
-                        </span>
-                        {f.oldPath && <span className="quiet mono">{t.change.renamedFrom(f.oldPath)}</span>}
-                        {skipped && <span className="quiet">{t.change.notApplied}</span>}
-                        <Counts add={f.additions} del={f.deletions} />
-                      </>
-                    }
-                    notes={notesOf(f.path)}
-                    headerKey={`${live && selected.has(f.path)}|${skipped}`}
-                    sel={sel}
-                    setSel={setSel}
-                    canChange={live}
-                    busy={ask.busy}
-                    onAsk={ask.run}
-                    onOpenNote={(n) => n.answer?.changeId && go({ screen: 'change', key: prKey, id: n.answer.changeId })}
-                  />
-                )
-              })}
+            <div className="meter">
+              {t.change.base} <span className="mono">{sha7(c.baseCommit)}</span>
+              <br />
+              <b>{c.model}</b> · {thousands(c.tokens)} tokens · {usd(c.costUsd)}
             </div>
-            {ask.error && <p className="bad pad-x">{errorText(ask.error)}</p>}
-            {c.state === 'ready' && <Revise c={c} />}
-          </div>
-        )}
-      </main>
-    </div>
+          )}
+        </nav>
+        <main className="main">
+          {q.error && <div className="errline" style={{ marginTop: 18 }}>{errorText(q.error)}</div>}
+          {c && pr && (
+            <div className="chscroll">
+              <Header c={c} prTitle={pr.pr.title} prId={pr.pr.id} />
+              <ApplyBand c={c} selected={[...selected]} head={pr.pr.headCommit} branch={pr.pr.sourceBranch} />
+              <div className="diffs">
+                {c.files.map((f) => {
+                  const skipped = c.state === 'applied' && !c.applied?.files.includes(f.path)
+                  const live = c.state === 'ready'
+                  const { dir, base } = split(f.path)
+                  return (
+                    <DiffFileView
+                      key={f.path}
+                      file={f}
+                      changeId={c.id}
+                      anchor={fileAnchor(f.path)}
+                      {...((live && !selected.has(f.path)) || skipped ? { className: 'off' } : {})}
+                      header={
+                        <>
+                          {live && <input type="checkbox" checked={selected.has(f.path)} onChange={() => toggle(f.path)} aria-label={f.path} />}
+                          <span className={`fs ${f.status}`}>{t.change.status[f.status]}</span>
+                          <span className="mono path">
+                            <span className="dir">{dir}</span>
+                            <b>{base}</b>
+                          </span>
+                          {f.oldPath && <span className="quiet mono">{t.change.renamedFrom(f.oldPath)}</span>}
+                          {skipped && <span className="quiet">{t.change.notApplied}</span>}
+                          <Counts add={f.additions} del={f.deletions} />
+                        </>
+                      }
+                      notes={notesOf(f.path)}
+                      headerKey={`${live && selected.has(f.path)}|${skipped}`}
+                      sel={sel}
+                      setSel={setSel}
+                      canChange={live}
+                      busy={ask.busy}
+                      onAsk={ask.run}
+                      onOpenNote={(n) => n.answer?.changeId && go({ screen: 'change', key: prKey, id: n.answer.changeId })}
+                    />
+                  )
+                })}
+              </div>
+              {ask.error && <p className="bad pad-x">{errorText(ask.error)}</p>}
+              {c.state === 'ready' && <Revise c={c} />}
+            </div>
+          )}
+        </main>
+      </div>
+    </Shell>
   )
 }
 

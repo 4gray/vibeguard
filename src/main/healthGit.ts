@@ -94,7 +94,7 @@ export async function readRepoFacts(dir: string, opts: { git?: GitRunner; now?: 
   // TODOs: only in hot files, and blame only those lines
   const hot = hotspotsOf(facts).map((h) => h.path)
   if (hot.length) {
-    const out = await grep(git, dir, ['-E', '-e', '\\b(TODO|FIXME|HACK)\\b', '--', ...hot]).catch(() => '')
+    const out = await grep(git, dir, ['-w', '-E', '-e', '(TODO|FIXME|HACK)', '--', ...hot]).catch(() => '')
     for (const h of hits(out).slice(0, MAX_TODO_BLAME)) {
       const blame = await git(dir, ['blame', '--porcelain', '-L', `${h.line},${h.line}`, 'HEAD', '--', h.path]).catch(() => '')
       const t = /^author-time (\d+)$/m.exec(blame)?.[1]

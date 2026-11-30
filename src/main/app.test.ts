@@ -259,10 +259,10 @@ describe('changes proposed by the agent (demo)', () => {
     const note = d.bugbotNotes[0]!
     const fix = await api.fixComments(key, [note.commentId], 'composer-2.5')
     expect(fix.change).not.toBeNull()
-    // the chat shows the short label; the agent gets the comment in full
+    // the chat shows the short label
     expect(fix.chat.at(-2)?.text).toMatch(/^Fix Bugbot note: /)
     expect(fix.change!.request).toMatch(/^Fix Bugbot note: /)
-    await expect(api.fixComments(key, [987654], 'composer-2.5')).rejects.toThrow('comment-not-found')
+    await expect(api.fixComments(key, [note.commentId, 987654], 'composer-2.5')).rejects.toThrow('comment-not-found')
     // open comments by people: Bugbot notes and resolved ones are left out
     expect(d.reviewNotes.map((n) => n.text)).toEqual([
       'Why a Redis lock and not a keys table? We have ADR-017.',
@@ -271,6 +271,14 @@ describe('changes proposed by the agent (demo)', () => {
     ])
     const both = await api.fixComments(key, [d.reviewNotes[0]!.commentId, d.reviewNotes[2]!.commentId], 'composer-2.5')
     expect(both.chat.at(-2)?.text).toMatch(/^Fix 2 review comments: Why a Redis lock/)
+  })
+
+  it('keeps the scratch copy reserved while a change is running', async () => {
+    const { api } = controller()
+    const change = api.proposeChange(key, 'Use a unique key', 'composer-2.5')
+    await expect(api.proposeChange(key, 'Use a different key', 'composer-2.5')).rejects.toThrow('change-in-progress')
+    expect((await change).change).not.toBeNull()
+    expect((await api.proposeChange(key, 'Retry the update', 'composer-2.5')).change).not.toBeNull()
   })
 
   it('shows the recorded PR diff in demo mode', async () => {

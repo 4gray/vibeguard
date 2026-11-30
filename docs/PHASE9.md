@@ -42,7 +42,7 @@ The PR's notes are no longer plain text. Each one has a **Fix** link that starts
 ![Fix on review notes](screenshots/fix-notes.png)
 
 - **Where:** every Bugbot note has **Fix**, and the Bugbot block has **Fix all blocking** when more than one note blocks the merge (the severities set in the repo settings). The Review block now lists the open comments by people: not Bugbot, not mine, not resolved. Each has **Fix**, and the list has **Fix all**.
-- **What the agent gets:** every chosen comment in full, the file and line it points at, and the replies under it, oldest first. It is told to change only what the comments ask for, and to change nothing (and say why) when a comment is wrong or already handled.
+- **What the agent gets:** the selected comments, their file and line, and direct replies in chronological order. Comment text is capped at 4,000 characters and reply text at 1,500 characters. It is told to change only what the comments ask for, and to change nothing (and say why) when a comment is wrong or already handled.
 - **What I see:** a short request in the chat and on the change, such as "Fix Bugbot note: The lock is released before the insert commits". Then the change screen opens, the same as **Make this change**: review, untick files, ask for a revision, Apply.
 - **Cost:** one change run, counted in the daily budget like any other. Fix is off when no agent is connected.
 - **Not yet:** answering "fixed" in the Bitbucket thread and resolving it. That comes with commit after Apply and the autopilot.
@@ -57,4 +57,3 @@ The PR's notes are no longer plain text. Each one has a **Fix** link that starts
 ### Live check on the work Mac
 1. Open one of your PRs with a Bugbot note and click **Fix** on it. The change screen opens with a diff for that note.
 2. On a PR with a colleague's comment, click **Fix** under the comment. The agent's summary mentions the comment.
-

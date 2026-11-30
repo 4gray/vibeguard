@@ -11,7 +11,7 @@ Before you add or change anything a user sees (components, styles, strings, scre
 - Geist for text, Geist Mono only for machine strings (branches, files, SHAs, keys, regexes). No other fonts.
 - No cards, chips, badges, pills, tags, status dots, emoji or icons instead of words. Use table rows, rules, words, readiness ticks and quiet "Next" rows.
 - Every visible string goes into both `src/renderer/src/i18n/en.ts` and `ru.ts`. English is the default UI language.
-- Check light and dark, English and Russian, before you call it done; put screenshots in the PR.
+- Check the UI in English in light and dark mode. Capture and attach English screenshots only, unless the user requests another language.
 
 `pnpm design:check` enforces the mechanical part (it also runs in the pre-commit hook and CI). Fix what it reports rather than adding `design-allow` comments; an allow needs a reason the design system can explain.
 

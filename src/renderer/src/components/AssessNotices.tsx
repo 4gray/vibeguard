@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AssessNotice } from '@shared/types'
 import type { WatchEvent } from '@shared/domain/watch'
@@ -8,6 +8,7 @@ import { api, codeText } from '../lib/api'
 import { go, parseRoute } from '../lib/route'
 import { ago } from '../lib/format'
 import { Icon } from './ui'
+import { Popover } from './Popover'
 
 // ---------- toasts: finished assessments while the app is in front ----------
 
@@ -116,36 +117,16 @@ export function useRecentAssessments() {
 export function AssessInbox() {
   const qc = useQueryClient()
   const list = useRecentAssessments().data ?? []
-  const [shown, setShown] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
   const unseen = list.filter((n) => !n.seen).length
-
-  useEffect(() => {
-    if (!shown) return
-    const close = (e: MouseEvent | KeyboardEvent): void => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setShown(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', close)
-    }
-  }, [shown])
 
   const seen = (key?: string): void => {
     void api.markAssessmentsSeen(key).then((l) => qc.setQueryData(['recent-assessments'], l))
   }
 
   return (
-    <div className="anotes" ref={box}>
-      <button type="button" className={`anotes-btn${unseen ? ' has' : ''}`} aria-expanded={shown} onClick={() => setShown(!shown)}>
-        <Icon name="bell" />
-        {t.notices.title}
-        {unseen > 0 && <span className="n">{unseen}</span>}
-      </button>
-      {shown && (
-        <div className="anotes-pop">
+    <Popover label={t.notices.title} className="anotes-btn" trigger={<><Icon name="bell" />{unseen > 0 && <span className="n">{unseen}</span>}</>}>
+      {(close) => (
+        <div className="assess-pop">
           <div className="anotes-h">
             <b>{t.notices.recent}</b>
             {unseen > 0 && (
@@ -164,7 +145,7 @@ export function AssessInbox() {
                     type="button"
                     className={n.seen ? '' : 'unseen'}
                     onClick={() => {
-                      setShown(false)
+                      close()
                       seen(n.prKey)
                       open(n)
                     }}
@@ -184,6 +165,6 @@ export function AssessInbox() {
           )}
         </div>
       )}
-    </div>
+    </Popover>
   )
 }

@@ -39,18 +39,18 @@ jobs:
         run: |
           pnpm typecheck
           pnpm lint
+          pnpm design:check
           pnpm test
 
       - name: Version
         id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          v="${{ inputs.version }}"
+          v="$INPUT_VERSION"
           if [ -z "$v" ]; then v=$(node -p "require('./package.json').version"); fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
-      # Developer ID signing and notarization are on when the Apple secrets are set (docs/RELEASING.md).
-      # Notarization takes either an App Store Connect API key or an Apple ID with an app-specific password.
-      # With no Apple secrets at all the app is only ad-hoc signed. With only some of them the run fails.
       - name: Signing secrets
         id: sign
         env:
@@ -67,13 +67,11 @@ jobs:
           base=(MAC_CSC_LINK MAC_CSC_KEY_PASSWORD APPLE_TEAM_ID)
           api=(APPLE_API_KEY_BASE64 APPLE_API_KEY_ID APPLE_API_ISSUER)
           appleid=(APPLE_ID APPLE_APP_SPECIFIC_PASSWORD)
-          all=("${base[@]}" "${api[@]}" "${appleid[@]}")
-          if [ "$(unset_names "${all[@]}" | wc -w)" -eq "${#all[@]}" ]; then
-            echo "::warning::No Apple signing secrets: the app is only ad-hoc signed and not notarized, so Gatekeeper blocks the first launch. See docs/RELEASING.md."
-            echo "mode=adhoc" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           missing="$(unset_names "${base[@]}")"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing Apple signing secrets: $missing. See docs/RELEASING.md."
+            exit 1
+          fi
           if [ -z "$(unset_names "${api[@]}")" ]; then
             notary=api
             echo "Notarizing with the App Store Connect API key"
@@ -84,11 +82,6 @@ jobs:
             echo "::error::Notarization needs either $(unset_names "${api[@]}") or $(unset_names "${appleid[@]}")"
             exit 1
           fi
-          if [ -n "$missing" ]; then
-            echo "::error::Missing Apple signing secrets: $missing"
-            exit 1
-          fi
-          echo "mode=developer-id" >> "$GITHUB_OUTPUT"
           echo "notary=$notary" >> "$GITHUB_OUTPUT"
 
       - name: Prepare App Store Connect API key
@@ -101,7 +94,6 @@ jobs:
           echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
 
       - name: Prepare signing keychain
-        if: steps.sign.outputs.mode == 'developer-id'
         env:
           MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -129,56 +121,58 @@ jobs:
             exit 1
           fi
 
-      - name: Build DMGs and upload to a draft release
+      - name: Build DMGs
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODE: ${{ steps.sign.outputs.mode }}
-          NOTARY: ${{ steps.sign.outputs.notary }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          SECRET_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          SECRET_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          SECRET_APPLE_ID: ${{ secrets.APPLE_ID }}
-          SECRET_APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: |
-          pnpm build
-          if [ "$MODE" = "developer-id" ]; then
-            # electron-builder takes the notary credentials from whichever variables are set, so export only one set
-            if [ "$NOTARY" = "api" ]; then
-              export APPLE_API_KEY_ID="$SECRET_API_KEY_ID" APPLE_API_ISSUER="$SECRET_API_ISSUER"
-            else
-              export APPLE_ID="$SECRET_APPLE_ID" APPLE_APP_SPECIFIC_PASSWORD="$SECRET_APPLE_PASSWORD"
-            fi
-            flags="-c.mac.forceCodeSigning=true -c.mac.notarize=true"
-          else
-            # ad-hoc: a valid, consistent signature, so Apple Silicon does not call the app damaged; Gatekeeper still blocks the first launch
-            export CSC_IDENTITY_AUTO_DISCOVERY=false
-            flags="-c.mac.identity=-"
-          fi
-          pnpm exec electron-builder --mac --publish always -c.extraMetadata.version=${{ steps.v.outputs.version }} $flags
+          VERSION: ${{ steps.v.outputs.version }}
+        run: pnpm dist:mac "-c.extraMetadata.version=$VERSION" -c.mac.forceCodeSigning=true
 
-      - name: Verify signature
+      - name: Verify app signatures and notarize DMGs
         env:
-          MODE: ${{ steps.sign.outputs.mode }}
+          NOTARY: ${{ steps.sign.outputs.notary }}
+          VERSION: ${{ steps.v.outputs.version }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          for app in dist/mac*/VibeGuard.app; do
+          for app in dist/mac-arm64/VibeGuard.app dist/mac/VibeGuard.app; do
             echo "::group::$app"
             codesign --verify --deep --strict --verbose=2 "$app"
             codesign -dv --verbose=2 "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Signature|Runtime)' || true
-            if [ "$MODE" = "developer-id" ]; then
-              xcrun stapler validate "$app"
-              spctl --assess --type execute --verbose=2 "$app"
-            fi
             echo "::endgroup::"
+          done
+          if [ "$NOTARY" = "api" ]; then
+            credentials=(--key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER")
+          else
+            credentials=(--apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          fi
+          for arch in arm64 x64; do
+            bash scripts/notarize-dmg.sh "dist/VibeGuard-$VERSION-$arch.dmg" "${credentials[@]}"
           done
           {
             echo "### macOS signing"
-            if [ "$MODE" = "developer-id" ]; then
-              echo "Signed with the Developer ID and notarized: the DMGs open without a Gatekeeper warning."
-            else
-              echo "Ad-hoc signed and **not notarized**: macOS blocks the first launch. Open it with System Settings → Privacy & Security → Open Anyway, or run \`xattr -dr com.apple.quarantine /Applications/VibeGuard.app\`. Add the Apple secrets from docs/RELEASING.md to sign and notarize."
-            fi
+            echo "Developer ID signing, Apple notarization, and Gatekeeper verification passed for both DMGs."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload DMGs to a draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          files=("dist/VibeGuard-$VERSION-arm64.dmg" "dist/VibeGuard-$VERSION-x64.dmg")
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [ "$draft" != true ]; then
+              echo "::error::Release $tag is already published. Use a new version."
+              exit 1
+            fi
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" --title "$VERSION" --draft
+          fi
 
       - uses: actions/upload-artifact@v4
         with:

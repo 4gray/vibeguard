@@ -1,33 +1,29 @@
 <div align="center">
-  <img src="build/icon.png" width="128" height="128" alt="VibeGuard icon">
+  <img src="build/icon.png" width="128" height="128" alt="VibeGuard app icon">
   <h1>VibeGuard</h1>
-  <p><b>A per-repo agent harness over your Bitbucket Cloud pull requests.</b><br>
-  One deterministic answer to “can I merge this?”, an explained merge risk, and a Cursor agent that knows your repo’s rules.</p>
-  <p>
-    <a href="https://github.com/4gray/vibeguard/actions/workflows/ci.yml"><img src="https://github.com/4gray/vibeguard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-    <a href="https://github.com/4gray/vibeguard/releases"><img src="https://img.shields.io/github/v/release/4gray/vibeguard?include_prereleases&label=release" alt="Release"></a>
-    <img src="https://img.shields.io/badge/platform-macOS-lightgrey" alt="macOS">
-    <img src="https://img.shields.io/badge/Electron-45-47848f" alt="Electron 45">
-  </p>
+  <p>A macOS desktop app for reviewing Bitbucket Cloud pull requests.</p>
+  <p><a href="#install"><img src="https://img.shields.io/badge/Install_on-macOS-24292f?style=for-the-badge&logo=apple&logoColor=white" alt="Install VibeGuard on macOS"></a></p>
 </div>
 
-VibeGuard is a desktop app (Electron) for the PRs you author and review. It collects pipeline, review, Bugbot and merge facts from Bitbucket Cloud, has a Cursor agent check each PR against the repository’s own rules (`.cursor/rules`, `AGENTS.md`, `.agents/`), and turns all of it into a readiness verdict plus a merge risk score where every point has a reason. Stacked PRs are detected from branches, with or without GitButler.
+VibeGuard shows which pull requests are ready to merge, what is blocking them, and which changes contribute to merge risk. It brings Bitbucket Cloud, Jira, Confluence, and Cursor into one workspace for the pull requests you author and review.
 
-![PR list](docs/screenshots/1-pr-list.png)
+## Key features
 
-- **Readiness, not vibes**: five gates in fixed order (pipeline, review, Bugbot, repo rules, merge conflicts), computed without an LLM.
-- **Merge risk 0–100**: a sum of listed factors (critical paths, Bugbot severity, diff size, PRs stacked on top, migrations, and the agent’s own factors).
-- **Cursor agent**: assesses each new commit against your rules with strict JSON output, cached per commit; per-PR chat in a read-only git worktree; models from your Cursor catalog (Grok by default).
-- **Changes you review first**: in **Change** mode the agent edits a scratch copy of the PR head; you read the diff, pick files, ask for another revision, and apply it to your checkout as uncommitted edits.
-- **Stays on your machine**: tokens live in the macOS Keychain; the agent reads a worktree, never your checkout.
+- **Merge readiness** checks pipeline results, approvals, Bugbot findings, repository rules, and merge conflicts.
+- **Explained risk** shows the factors behind each score and how stacked pull requests depend on one another.
+- **Cursor review and chat** checks commits against your repository’s rules and answers questions about diffs and pipeline logs.
+- **Reviewable changes** lets you inspect an agent’s patch, choose files, and apply the selected edits to your checkout.
+- **Command palette and follow-ups** let you find pull requests, tickets, and branches with ⌘K, and track deferred work in the Inbox.
+
+![VibeGuard in demo mode showing pull request readiness, merge risk, and stacked changes](docs/screenshots/1-pr-list.png)
 
 Briefs: [phase 1](docs/PHASE1.md) (harness, demo mode), [phase 2](docs/PHASE2.md) (Cursor agent, packaging), [phase 3](docs/PHASE3.md) (Jira and Confluence), [phase 4](docs/PHASE4.md) (follow-ups and the Inbox), [phase 5](docs/PHASE5.md) (memory), [phase 6](docs/PHASE6.md) (rule suggestions), [phase 7](docs/PHASE7.md) (metrics and repo health), [phase 8](docs/PHASE8.md) (self-check) and [phase 9](docs/PHASE9.md) (notifications, Fix on notes). What comes next: [ROADMAP.md](docs/ROADMAP.md). Product and design notes: [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md).
 
 ## Install
 
-Download the DMG for your Mac (Apple Silicon `arm64` or Intel `x64`) from [Releases](https://github.com/4gray/vibeguard/releases). If a build is not notarized (no Apple secrets in the repo yet), open it once with System Settings → Privacy & Security → **Open Anyway**, or run `xattr -dr com.apple.quarantine /Applications/VibeGuard.app`. See [docs/RELEASING.md](docs/RELEASING.md).
+Follow [Develop](#develop) to run VibeGuard locally. Packaged builds for Apple Silicon (`arm64`) and Intel (`x64`) are listed on [GitHub Releases](https://github.com/4gray/vibeguard/releases) when published. For a build without notarization, macOS offers **Open Anyway** in System Settings → Privacy & Security after the first attempt to open it.
 
-To cut a release: **Actions → Release → Run workflow** (optionally enter a version). It runs the checks, builds both DMGs and attaches them to a **draft** release; publish the draft when it looks right. With the Apple secrets set, the DMGs are signed and notarized: see [docs/RELEASING.md](docs/RELEASING.md).
+See [docs/RELEASING.md](docs/RELEASING.md) for local Developer ID signing, Apple notarization and the manual release workflow.
 
 ## Develop
 
@@ -42,7 +38,7 @@ Requires Node 22.13+ and pnpm 10 (`corepack enable`). The app opens in **demo mo
 | --- | --- |
 | `pnpm dev` | Run the app with hot reload |
 | `pnpm build` | Production build into `out/` |
-| `pnpm dist:mac` | Build unsigned DMGs (arm64 and x64) into `dist/` |
+| `pnpm dist:mac` | Build DMGs for arm64 and x64 into `dist/`, signed when a Developer ID is available |
 | `pnpm test` | Vitest: domain, rules loader, Bitbucket mapping, Cursor agent on a mock SDK, worktrees, end to end |
 | `pnpm typecheck` | `tsc` for main/preload and renderer (strict) |
 | `pnpm lint` | ESLint |
@@ -66,7 +62,7 @@ On by default. PRs, pipelines and comments come from fixtures and Bitbucket is n
 - Repo rules are read from sample repos in `fixtures/sample-repos/` (payments-api has 9 rules and 2 hidden duplicates).
 - Demo assessments and chat live in memory and never mix with real data.
 
-Turn it off in **Settings → Connections → Demo mode** (click the avatar in the title bar).
+Turn it off in **Settings → Connections → Demo mode**. Open Settings from the avatar at the bottom of the sidebar.
 
 ## Connect Bitbucket Cloud
 
@@ -88,7 +84,7 @@ Assessments and chat run through [`@cursor/sdk`](https://cursor.com/docs/api/sdk
 
 The key is stored with `safeStorage` like the Bitbucket token; the SDK’s own `~/.cursor/sdk/auth.json` is not used.
 
-![Cursor connection](docs/screenshots/5-cursor-connection.png)
+![Connections settings showing the Cursor sign-in option](docs/screenshots/5-cursor-connection.png)
 
 ## Changes from the chat
 
@@ -101,7 +97,7 @@ Switch the chat composer to **Change** (or click **Make this change** under the 
 
 **Ask about lines.** In any diff (a proposed change, or the PR's own **Files changed** tab) click a line number or the **+** in the gutter, drag or shift-click for a range, and type a question. **Ask** answers under those lines and in the chat; **Change this** has the agent rewrite just those lines (a new revision when it is a proposed change). The agent gets the file, the line numbers and the selected diff as context.
 
-**Fix a note.** Each Bugbot note and each open comment by a reviewer has a **Fix** link, and there are **Fix all blocking** and **Fix all**. The agent gets the comments in full with their replies, and the change opens as above. Details: [docs/PHASE9.md](docs/PHASE9.md).
+**Fix a note.** Each Bugbot note and each open comment by a reviewer has a **Fix** link, and there are **Fix all blocking** and **Fix all**. The agent uses the selected comments and their replies to prepare a change for review. Details: [docs/PHASE9.md](docs/PHASE9.md).
 
 Changes count toward the daily budget like assessments and chat. In demo mode, #413, #866 and #97 have canned changes, and Apply only marks them as applied.
 
@@ -182,5 +178,4 @@ build/                 app icons (icns, ico, png) used by electron-builder
 - Assessment, chat and changes work with Cursor on a Teams plan; the edit tool staying inside the scratch copy is still to be confirmed ([docs/PHASE2.md](docs/PHASE2.md#live-check-on-the-work-mac-not-possible-here)).
 - The real Bitbucket provider has been tested on recorded JSON only, not against live Bitbucket. Settings → Self-check shows where live responses differ.
 - Jira and Confluence have been tested on recorded shapes and fixtures only; the live check is in [docs/PHASE3.md](docs/PHASE3.md#live-check-on-the-work-mac).
-- Signing needs the Apple secrets in the repo ([docs/RELEASING.md](docs/RELEASING.md)). No auto-update: postponed while the repository is private.
-- Screenshots still show the Russian UI.
+- Auto-update is postponed while the repository is private.

@@ -49,7 +49,7 @@ Name: VibeGuard. Visual direction chosen in mockups v2 ("timetable"), recorded i
 ## Evidence on Hand
 
 - `docs/PHASE1.md` — the brief.
-- `docs/design/mockups-v2.html` and `v2-*.png` — approved screens.
+- [Approved mockups](docs/design/mockups-v2.html).
 - No real customer data, testimonials or metrics exist; demo data is invented and must stay clearly labelled as demo.
 
 ## Product Principles

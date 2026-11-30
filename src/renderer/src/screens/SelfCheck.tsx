@@ -9,20 +9,16 @@ import { api, errorText, keys, useAccount, useLastSelfCheck } from '../lib/api'
 import { startSelfCheck, useLive } from '../lib/events'
 import { clock } from '../lib/format'
 import { noteText, reportMarkdown, rowTitle } from '../lib/selfCheckReport'
-import { Crumb, TitleBar } from '../components/TitleBar'
-import { go } from '../lib/route'
-import { SettingsRail } from './Settings'
+import { Crumb, Shell } from '../components/Shell'
 
 /** Settings → Self-check: the live checks from the phase briefs, row by row, and a report to send back. */
 export function SelfCheckScreen() {
   return (
-    <div className="screen">
-      <TitleBar center={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.selfCheck.title, bold: true }]} />} />
-      <SettingsRail current="self-check" />
+    <Shell crumb={<Crumb parts={[{ label: t.settingsTitle }, { label: t.selfCheck.title, bold: true }]} />}>
       <main className="main">
         <SelfCheckBody />
       </main>
-    </div>
+    </Shell>
   )
 }
 

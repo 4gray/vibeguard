@@ -1,10 +1,25 @@
 # Releasing VibeGuard
 
-Use [the local build](#locally) for private repositories. With approval to run GitHub Actions, use **Actions → Release → Run workflow** and optionally enter a version. The workflow runs typecheck, lint, the design check and tests on macOS, then builds DMGs for Apple Silicon and Intel and attaches them to a draft release after verification.
+Use [the local build](#locally) for private repositories. To build on GitHub, use **Actions → Release → Run workflow** and optionally enter a stable version. The workflow runs typecheck, lint, the design check and tests on macOS. It attaches two DMGs and two update ZIPs for Apple Silicon and Intel to a draft release after verification.
+
+## Publishing automatic updates
+
+Confirm the draft has both DMGs and both `VibeGuard-<version>-mac-<arch>.zip` files, then publish it as a stable release with the matching `v<version>` tag. The [Electron update service](https://github.com/electron/update.electronjs.org#asset-naming-convention) selects the ZIP for the installed architecture from public GitHub Releases. Drafts and prereleases are excluded. The workflow uses the VibeGuard Developer ID team (`CSX8YFB2DM`). If the signing team changes, existing installations need a migration plan because Squirrel checks the incoming signature against the installed app.
+
+Existing users need to install the first update-enabled release from its DMG. On subsequent releases, packaged macOS builds check at startup and every four hours. The VibeGuard menu also has **Check for Updates…**. Once an update is downloaded, **Restart and Update** applies it immediately and **Later** applies it the next time the app starts.
+
+After publishing, check both architecture feeds. An older version should return the new ZIP URL. The newly published version should return HTTP 204.
+
+```bash
+for arch in arm64 x64; do
+  curl -i "https://update.electronjs.org/4gray/vibeguard/darwin-$arch/OLDER_VERSION"
+  curl -i "https://update.electronjs.org/4gray/vibeguard/darwin-$arch/PUBLISHED_VERSION"
+done
+```
 
 ## Signing and notarization
 
-Set the secrets below in the repository (Settings → Secrets and variables → Actions). The workflow signs both the app and the DMG with Developer ID, submits each signed DMG to Apple, and staples the returned ticket. It runs `codesign`, `stapler` and `spctl` before uploading the images.
+Set the secrets below in the repository (Settings → Secrets and variables → Actions). The workflow signs both the app and the DMG with Developer ID and submits each signed DMG to Apple. It staples the tickets to the disk image and to the matching app before archiving that app in its update ZIP. It verifies both distribution formats before uploading them.
 
 Missing signing or notarization credentials stop the workflow before packaging. An Apple rejection or failed Gatekeeper check stops it before the draft upload.
 
@@ -70,6 +85,7 @@ xcrun notarytool store-credentials vibeguard \
   --key /path/to/AuthKey_KEYID.p8 --key-id YOUR_KEY_ID --issuer YOUR_ISSUER_ID
 
 version=$(node -p "require('./package.json').version")
-bash scripts/notarize-dmg.sh "dist/VibeGuard-$version-arm64.dmg" --keychain-profile vibeguard
-bash scripts/notarize-dmg.sh "dist/VibeGuard-$version-x64.dmg" --keychain-profile vibeguard
+bash scripts/prepare-mac-release.sh "$version" --keychain-profile vibeguard
 ```
+
+Attach the two verified DMGs and two ZIPs from `dist/` to the draft release.

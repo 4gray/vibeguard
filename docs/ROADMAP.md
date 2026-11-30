@@ -31,7 +31,12 @@ Status: ✅ done · 🔨 in progress · ⏳ next · 💡 idea, not scheduled
 | 💡 | **Pre-flight before the PR.** Runs the same gates, rules, criteria and risk on a local branch or a GitButler stack before a PR exists. Then it splits the work into a stack by `plans/*.md`, writes the descriptions and opens the PRs. | L | Matches the plan → Cursor → stack workflow, and Bugbot finds less after the fact. |
 | 💡 | **VibeGuard in Bitbucket Pipelines.** A headless mode with the same `.agents/harness.yaml` and rules that posts its report as a PR comment. | M–L | Turns a personal tool into a team one without installing the app on 100 machines. |
 
+## macOS automatic updates
+
+Publishing a stable GitHub Release should let an installed VibeGuard download the correct build and offer to restart when the user is ready. The first release containing the updater requires a one-time DMG install for existing users. Phases [2](PHASE2.md) and [3](PHASE3.md) deferred this while the repository was private. The repository is now public.
+
+Electron 45's built-in updater reads the public GitHub Releases feed through `update.electronjs.org` and downloads full ZIPs. VibeGuard checks at startup and every four hours and lets the user choose when to restart. The [release instructions](RELEASING.md#publishing-automatic-updates) cover the four assets and production feed checks. Confirm the first production version transition when the second update-enabled release ships.
+
 ## Owner to-dos
 - Set the Apple signing secrets ([RELEASING.md](RELEASING.md)).
 - Run the self-check on the work Mac and send the report.
-- Auto-update stays postponed while the repository is private.

@@ -67,8 +67,8 @@ interface Stored {
   deeper?: HealthSuggestion[]
   /** dismissed suggestion titles: a later scan does not bring them back */
   dismissed?: string[]
-  /** Confirmed credential finding IDs and the Inbox item dismissed by that action. */
-  falsePositives?: Record<string, string | null>
+  /** Confirmed credential finding IDs and the Inbox state to restore. */
+  falsePositives?: Record<string, (Pick<FollowUp, 'id' | 'status' | 'later'> & { dismissedOn: string }) | null>
 }
 
 /** a check is redone when the tab opens after this */
@@ -254,11 +254,14 @@ export class HealthBox {
 
     if (ignored) {
       const item = this.d.followUps.all().find((f) => f.dedupeKey === id && OPEN.has(f.status))
-      if (item) this.d.followUps.update(item.id, { status: 'dismissed' })
-      falsePositives[id] = item?.id ?? null
+      const dismissed = item && this.d.followUps.update(item.id, { status: 'dismissed' })
+      falsePositives[id] = item && dismissed
+        ? { id: item.id, status: item.status, ...(item.later ? { later: item.later } : {}), dismissedOn: dismissed.updatedOn }
+        : null
     } else {
-      const item = this.d.followUps.all().find((f) => f.id === falsePositives[id] && f.status === 'dismissed')
-      if (item) this.d.followUps.update(item.id, { status: 'new' })
+      const previous = falsePositives[id]
+      const item = previous && this.d.followUps.all().find((f) => f.id === previous.id && f.status === 'dismissed' && f.updatedOn === previous.dismissedOn)
+      if (item) this.d.followUps.update(item.id, { status: previous.status, ...(previous.later ? { later: previous.later } : {}) })
       delete falsePositives[id]
       s.autoInboxed += this.ingest(repoId, [finding])
     }

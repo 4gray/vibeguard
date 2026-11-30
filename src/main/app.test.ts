@@ -1063,7 +1063,7 @@ describe('health', () => {
   })
 
   it('keeps a false positive hidden across refreshes and sends new credentials in the same file to the Inbox', async () => {
-    const { api } = controller()
+    const { api, store } = controller()
     await api.setDemoMode(false)
     const dir = mkdtempSync(join(tmpdir(), 'vg-credential-'))
     const git = (...args: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args])
@@ -1074,10 +1074,14 @@ describe('health', () => {
     git('commit', '-qm', 'add seed')
     const repo = await api.addRepo({ workspace: 'test', slug: 'seed', localPath: dir })
     const before = await api.getHealth(repo.id)
+    const encryptedKey = store.getSecret(`health-credential-key:${repo.id}`)!
+    expect(Buffer.from(cipher.decryptString(encryptedKey), 'base64')).toHaveLength(32)
     const credentials = before.findings.filter((f) => f.canMarkFalsePositive)
     expect(credentials).toHaveLength(1)
     const credential = credentials[0]!
     expect(credential.followUp?.status).toBe('new')
+    const later = { until: new Date(Date.now() + 86_400_000).toISOString() }
+    await api.updateFollowUp(credential.followUp!.id, { status: 'later', later })
     const ignored = await api.setHealthCredentialFalsePositive(repo.id, credential.id, true)
     expect(ignored.falsePositives.map((f) => f.id)).toEqual([credential.id])
     expect(ignored.checks.find((c) => c.id === 'secrets')?.count).toBe(0)
@@ -1090,7 +1094,8 @@ describe('health', () => {
     expect(after.findings.filter((f) => f.canMarkFalsePositive).map((f) => f.followUp?.status)).toEqual(['new'])
     const restored = await api.setHealthCredentialFalsePositive(repo.id, credential.id, false)
     expect(restored.falsePositives).toEqual([])
-    expect(restored.findings.find((f) => f.id === credential.id)?.followUp?.status).toBe('new')
+    expect(restored.findings.find((f) => f.id === credential.id)?.followUp?.status).toBe('later')
+    expect((await api.listFollowUps()).items.find((item) => item.id === credential.followUp?.id)?.later).toEqual(later)
   })
 
   it('runs the free checks on the demo repo and sends P0–P1 to the Inbox by itself', async () => {

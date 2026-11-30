@@ -247,13 +247,21 @@ export class AppController {
       // demo repos point into the app's fixtures, which are not clones: canned facts
       if (this.demoMode) return demoRepoFacts(s.id)
       if (!s.localPath || !(await this.worktrees.isGitRepo(s.localPath))) return null
-      const storeKey = `health-credential-key:${s.id}`
-      let credentialKey = this.d.store.getSecret(storeKey)
-      if (!credentialKey) {
-        credentialKey = randomBytes(32)
-        this.d.store.setSecret(storeKey, credentialKey)
+      const storeKey = `health-credential-key:${s.id}` as const
+      let key = this.d.vault.get(storeKey)
+      if (!key && this.d.vault.available()) {
+        try {
+          const generated = randomBytes(32).toString('base64')
+          this.d.vault.set(storeKey, generated)
+          key = generated
+        } catch {
+          // Credential detection still runs if the encryption provider cannot save the key.
+        }
       }
-      return readRepoFacts(s.localPath, { credentialKey, ...(s.healthExclusions ? { exclusions: s.healthExclusions } : {}) })
+      return readRepoFacts(s.localPath, {
+        ...(key ? { credentialKey: Buffer.from(key, 'base64') } : {}),
+        ...(s.healthExclusions ? { exclusions: s.healthExclusions } : {})
+      })
     },
     changedSince: async (s, commit) => {
       if (this.demoMode) return s.slug === 'payments-api' ? [...DEMO_CHANGED_FILES] : []

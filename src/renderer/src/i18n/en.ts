@@ -24,6 +24,23 @@ export const en: Strings = {
   locale: 'en-GB',
   app: 'VibeGuard',
   loading: 'Loading…',
+  tour: {
+    title: 'Welcome to VibeGuard',
+    intro: 'VibeGuard keeps an eye on your pull request. If a build fails or an approval is missing, you’ll see what needs attention. When the checks pass, you can click Merge with confidence.',
+    inboxTitle: 'Keep track of follow-ups',
+    inboxBody: 'Send work that can wait to your Inbox. When you pick it up again, you can see its priority and where it came from.',
+    healthTitle: 'Find the files that need a closer look',
+    healthBody: 'Health shows which files change often and where tests are missing. Here, the payout batch has changed 25 times without a matching test.',
+    metricsTitle: 'See how work moves through review',
+    metricsBody: 'Compare weekly merges, time to first review and time to merge. Switch between your own pull requests and the whole team.',
+    chatTitle: 'Ask about the line that failed',
+    chatBody: 'Ask Cursor a question from a diff or pipeline log. The conversation keeps the selected lines in context.',
+    progress: (step: number, total: number) => `Step ${step} of ${total}`,
+    skip: 'Skip tour', next: 'Next', back: 'Back', finish: 'Open workspace', replay: 'Replay welcome tour',
+    refund: 'Refund service and idempotency', followTest: 'Add a payout batch test', followDoc: 'Document the refund retry policy',
+    commits: 'Commits in 90 days', question: 'Why did the retry test fail?',
+    answer: 'The retry used the same key but created a second refund. The test expected one refund and found two.'
+  },
   shell: {
     missingConnections: (names: string) => names + ' not connected',
     gateStates: { pass: 'passed', fail: 'failed', warn: 'warning', pending: 'pending' },

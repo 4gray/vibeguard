@@ -313,17 +313,18 @@ const H = 170
 const BASE = 146
 const TOP = 10
 
-function Throughput({ weekly }: { weekly: WeekPoint[] }) {
+export function Throughput({ weekly, height = H }: { weekly: WeekPoint[]; height?: number }) {
+  const baseline = height - (H - BASE)
   const max = niceMax(Math.max(...weekly.map((w) => w.merged)))
   const labels = monthLabels(weekly)
   const last = weekly.length - 1
   return (
-    <Chart height={H} label={t.metrics.throughput}>
+    <Chart height={height} label={t.metrics.throughput}>
       {(W) => {
         const l = 24
         const step = (W - l - 8) / weekly.length
         const bw = Math.max(4, Math.min(16, step * 0.6))
-        const y = (n: number) => BASE - (n / max) * (BASE - TOP)
+        const y = (n: number) => baseline - (n / max) * (baseline - TOP)
         return (
           <>
             {[0, max / 2, max].map((n) => (
@@ -333,14 +334,14 @@ function Throughput({ weekly }: { weekly: WeekPoint[] }) {
               </g>
             ))}
             {weekly.map((w, i) => (
-              <VBar key={w.start} x={l + i * step + (step - bw) / 2} y={y(w.merged)} w={bw} h={BASE - y(w.merged)} fill="var(--viz-2)" title={`${w.start}: ${w.merged} PR`} />
+              <VBar key={w.start} x={l + i * step + (step - bw) / 2} y={y(w.merged)} w={bw} h={baseline - y(w.merged)} fill="var(--viz-2)" title={`${w.start}: ${w.merged} PR`} />
             ))}
             {weekly[last] && (
               <text x={l + last * step + step / 2} y={y(weekly[last].merged) - 6} textAnchor="middle" className="lab">
                 {weekly[last].merged}
               </text>
             )}
-            {labels.map((m, i) => m && <text key={i} x={l + i * step + step / 2} y={BASE + 16} textAnchor="middle">{m}</text>)}
+            {labels.map((m, i) => m && <text key={i} x={l + i * step + step / 2} y={baseline + 16} textAnchor="middle">{m}</text>)}
           </>
         )
       }}

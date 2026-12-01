@@ -92,7 +92,8 @@
 .worktree-actions .btn { padding: 4px 8px; font-size: 12px; }
 .worktree-actions .linkish { font-size: 12px; }
 
-.command-palette { width: min(600px, 92vw); max-height: 75vh; margin: min(8vh, 74px) auto auto; padding: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: 9px; color: var(--ink); background: var(--sheet); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 12px 32px -12px rgba(0, 0, 0, 0.35); }
+.command-palette, .welcome-tour { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 12px 32px -12px rgba(0, 0, 0, 0.35); }
+.command-palette { width: min(600px, 92vw); max-height: 75vh; margin: min(8vh, 74px) auto auto; padding: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: 9px; color: var(--ink); background: var(--sheet); }
 .command-palette::backdrop { background: color-mix(in srgb, var(--ink) 11%, color-mix(in srgb, var(--rail) 51%, transparent)); }
 [data-scheme="dark"] .command-palette::backdrop { background: color-mix(in srgb, var(--rail) 69%, transparent); }
 .command-inner { display: flex; flex-direction: column; max-height: 74vh; }

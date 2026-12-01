@@ -191,6 +191,8 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     if (only && !only.some((o) => name.startsWith(o))) continue
     await loadRenderer(win, hash)
     await new Promise((r) => setTimeout(r, 1500))
+    // Capture the requested workspace screen without changing the profile's tour preference.
+    await win.webContents.executeJavaScript("document.querySelector('dialog.welcome-tour[open]')?.close()")
     if (script) {
       await win.webContents.executeJavaScript(script)
       await new Promise((r) => setTimeout(r, name.startsWith('l4-') || name.startsWith('s1-') || name.startsWith('f2-') ? 3000 : 800))

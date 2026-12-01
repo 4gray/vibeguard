@@ -8,7 +8,7 @@ import { Crumb, Shell } from '../components/Shell'
 
 const MODES: ThemeMode[] = ['light', 'dark', 'system']
 
-export function AppearanceScreen() {
+export function AppearanceScreen({ onReplay }: { onReplay: () => void }) {
   const { appearance, dark } = useAppearance()
   const scheme = resolveScheme(appearance.mode, dark)
   const [sidebar, setSidebar] = usePreference<Sidebar | null>('sidebar', null)
@@ -49,6 +49,7 @@ export function AppearanceScreen() {
           </AppearanceRow>
         </div>
         <aside className="aside appearance-aside">
+          <button className="btn" type="button" onClick={onReplay}>{t.tour.replay}</button>
           <h2>{t.shell.appearanceAside}</h2><p>{t.shell.appearanceAsideHelp}</p>
           <h2>{t.shell.repoAside}</h2><p>{t.shell.repoAsideHelp}</p>
         </aside>

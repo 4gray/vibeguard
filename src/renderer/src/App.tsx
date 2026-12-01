@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { WelcomeTour } from './components/WelcomeTour'
+import { usePreference } from './lib/shellPreferences'
 import { useRoute } from './lib/route'
 import { useVibeEvents } from './lib/events'
 import { PrListScreen } from './screens/PrList'
@@ -20,15 +23,22 @@ import { SelfCheckScreen } from './screens/SelfCheck'
 import { NotificationsScreen } from './screens/Notifications'
 
 export function App() {
+  const [tourSeen, setTourSeen] = usePreference('welcomeTourSeen', false)
+  const [replay, setReplay] = useState(false)
+  const closeTour = () => {
+    setTourSeen(true)
+    setReplay(false)
+  }
   return (
     <>
-      <Screen />
+      <Screen onReplay={() => setReplay(true)} />
       <AssessToasts />
+      {(!tourSeen || replay) && <WelcomeTour onDismiss={closeTour} />}
     </>
   )
 }
 
-function Screen() {
+function Screen({ onReplay }: { onReplay: () => void }) {
   const route = useRoute()
   useVibeEvents()
   switch (route.screen) {
@@ -66,7 +76,7 @@ function Screen() {
     case 'company-rules':
       return <CompanyRulesScreen />
     case 'appearance':
-      return <AppearanceScreen />
+      return <AppearanceScreen onReplay={onReplay} />
     case 'self-check':
       return <SelfCheckScreen />
     case 'shortcuts':

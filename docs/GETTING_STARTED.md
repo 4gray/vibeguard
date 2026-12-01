@@ -2,6 +2,10 @@
 
 See [installation options](../README.md#install) for macOS downloads and source setup. For a build without notarization, see [Opening an ad-hoc signed build](RELEASING.md#opening-an-ad-hoc-signed-build).
 
+On first launch, take the five-step welcome tour or select **Skip tour** to open the workspace. You can revisit it from **Settings → Appearance → Replay welcome tour**.
+
+![Welcome tour showing the merge checks for a sample pull request](screenshots/welcome-tour.png)
+
 ## Demo mode
 
 VibeGuard starts with sample pull requests, builds, reviews, and repository rules. Assessments and chat use scripted responses by default. Demo activity stays separate from connected repositories.

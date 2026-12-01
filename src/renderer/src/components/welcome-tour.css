@@ -1,0 +1,39 @@
+.welcome-tour {
+  width: min(516px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+}
+.welcome-tour::backdrop {
+  background: color-mix(in srgb, var(--rail) 78%, transparent);
+}
+.tour-copy { padding: 26px 28px 18px; min-height: 122px; }
+.tour-copy h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.025em; text-wrap: balance; }
+.tour-copy p { margin: 8px 0 0; color: var(--ink-2); text-wrap: pretty; }
+.tour-preview { margin: 0; padding: 14px 28px 16px; min-height: 200px; background: var(--paper); border-block: 1px solid var(--rule); }
+.tour-preview figcaption, .tour-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tour-preview figcaption { padding-bottom: 9px; border-bottom: 1px solid var(--rule-strong); }
+.tour-preview figcaption strong, .tour-caption b, .tour-gates b { font-weight: 600; }
+.tour-preview figcaption span, .tour-preview small, .tour-nav > span { font-size: 12px; color: var(--ink-3); }
+.tour-example { padding-top: 14px; }
+.tour-pr { font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+.tour-pr .quiet { font-weight: 400; margin-right: 4px; }
+.tour-gates { margin-top: 18px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.tour-gates > div { display: grid; gap: 2px; font-size: 12px; }
+.tour-gates .gates { grid-template-columns: 10px; margin-bottom: 3px; }
+.tour-inbox > div { display: grid; grid-template-columns: 28px 1fr auto; align-items: baseline; gap: 8px; padding: 11px 0; }
+.tour-inbox > div + div { border-top: 1px solid var(--rule); }
+.tour-example .hot { margin-top: 7px; }
+.tour-example .hot .r { grid-template-columns: minmax(0, 1.4fr) minmax(50px, .7fr) minmax(32px, 1fr) 22px; padding: 6px 0; }
+.tour-question { width: fit-content; margin: 0 0 14px auto; padding: 6px 10px; background: var(--sel-wash); border-radius: 6px; }
+.tour-answer { margin: 4px 0 0; }
+.tour-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 16px 22px 16px 28px; }
+.tour-nav > span { margin-right: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .tour-example { animation: tour-appear 150ms ease-out; }
+  @keyframes tour-appear { from { opacity: .6; transform: translateY(3px); } }
+}

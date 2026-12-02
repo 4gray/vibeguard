@@ -59,10 +59,14 @@ function pipelineGate({ pr, pipeline }: ReadinessInput): Gate {
 
 function reviewGate({ pr, mergeChecks }: ReadinessInput): Gate {
   const approved = pr.reviewers.filter((r) => r.state === 'approved').length
-  const changesRequested = pr.reviewers.some((r) => r.state === 'changes_requested')
+  const decision = mergeChecks.reviewDecision
+  const changesRequested = decision === 'changes-requested' ||
+    ((decision === undefined || decision === 'unknown') && pr.reviewers.some((r) => r.state === 'changes_requested'))
   const required = mergeChecks.requiredApprovals
-  const state = changesRequested ? 'fail' : approved >= required ? 'pass' : 'pending'
-  return { id: 'review', state, detail: { gate: 'review', approved, required, changesRequested } }
+  const state = changesRequested ? 'fail'
+    : decision === 'unknown' || decision === 'required' ? 'pending'
+    : decision === 'approved' || approved >= required ? 'pass' : 'pending'
+  return { id: 'review', state, detail: { gate: 'review', approved, required, changesRequested, decision } }
 }
 
 function bugbotGate({ comments, bugbotAuthor, bugbotBlocking }: ReadinessInput): Gate {
@@ -92,10 +96,13 @@ function rulesGate({ pr, assessment }: ReadinessInput): Gate {
 }
 
 function mergeGate({ mergeChecks }: ReadinessInput): Gate {
+  const { mergeState, hasConflicts } = mergeChecks
+  const state = hasConflicts || mergeState === 'blocked' || mergeState === 'behind' ? 'fail'
+    : mergeState === undefined || mergeState === 'clean' ? 'pass' : 'pending'
   return {
     id: 'merge',
-    state: mergeChecks.hasConflicts ? 'fail' : 'pass',
-    detail: { gate: 'merge', hasConflicts: mergeChecks.hasConflicts, files: mergeChecks.conflictedFiles }
+    state,
+    detail: { gate: 'merge', hasConflicts, files: mergeChecks.conflictedFiles, state: mergeState }
   }
 }
 

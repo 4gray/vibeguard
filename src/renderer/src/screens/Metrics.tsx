@@ -1,3 +1,4 @@
+import { isGitHubRepo } from '@shared/domain/repoIdentity'
 import { useState } from 'react'
 import type { Kpi, MetricsScope, RepoMetrics, WeekPoint } from '@shared/types'
 import { METRICS_WEEKS, BIG_PR_LINES } from '@shared/domain/metrics'
@@ -23,6 +24,8 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
   const refresh = useRefreshMetrics(repoId, scope, weeks)
   const m = q.data
   const name = repo?.slug ?? repoId
+  const github = isGitHubRepo(repoId)
+  const loading = github ? t.github.metricsSyncing : t.metrics.syncing
 
   return (
     <Shell
@@ -52,15 +55,15 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
               ))}
             </div>
             <span className="fill" />
-            {q.isPlaceholderData ? <LoadingStatus label={t.metrics.syncing} /> : <span>{t.metrics.compared(weeks)}</span>}
+            {q.isPlaceholderData ? <LoadingStatus label={loading} /> : <span>{t.metrics.compared(weeks)}</span>}
             <button type="button" className="btn ghost" disabled={refresh.isPending || q.isFetching} onClick={() => refresh.mutate()}>
               <Icon name="refresh" />
               {t.metrics.refresh}
             </button>
           </div>
           {q.error && <div className="errline">{errorText(q.error)}</div>}
-          {m?.synced.error && <div className="errline" title={m.synced.error}>{t.metrics.syncFailed}</div>}
-          {q.isLoading && <MetricsSkeleton />}
+          {m?.synced.error && <div className="errline" title={m.synced.error}>{github ? t.github.metricsFailed : t.metrics.syncFailed}</div>}
+          {q.isLoading && <MetricsSkeleton loading={loading} />}
           {m && <Board m={m} />}
         </div>
       </main>
@@ -68,7 +71,7 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
   )
 }
 
-function MetricsSkeleton() {
+function MetricsSkeleton({ loading }: { loading: string }) {
   return (
     <>
       <div className="kpi" aria-hidden="true">
@@ -79,7 +82,7 @@ function MetricsSkeleton() {
         </div>)}
       </div>
       <div className="panel">
-        <LoadingStatus label={t.metrics.syncing} />
+        <LoadingStatus label={loading} />
         <div aria-hidden="true" className="skeleton-timetable">
           {['74%', '61%', '87%', '65%', '82%', '56%'].map((width) => <div key={width}>
             <SkeletonLine width={width} /><SkeletonLine width="100%" height={5} />
@@ -187,7 +190,7 @@ function Board({ m }: { m: RepoMetrics }) {
         </div>
       </div>
       <div className="dnote">
-        <span>{t.metrics.sources}</span>
+        <span>{isGitHubRepo(m.repoId) ? t.github.metricsSources : t.metrics.sources}</span>
         <span className="fill" />
         {m.synced.at && <span>{t.metrics.synced(clock(m.synced.at), m.synced.prs)}</span>}
       </div>

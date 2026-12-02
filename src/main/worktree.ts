@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process'
 import { access, cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PullRequest } from '@shared/types'
 import type { LocalWorktree } from '@shared/ipc'
+import { isGitHubRepo, prRepoId } from '@shared/domain/repoIdentity'
 import { AgentError } from './providers/agent/errors'
 
 const run = promisify(execFile)
@@ -53,6 +54,8 @@ export class WorktreeManager {
   }
 
   pathFor(pr: PullRequest): string {
+    const repoId = prRepoId(pr)
+    if (isGitHubRepo(repoId)) return join(this.o.baseDir, 'github', `${repoId.slice(7)}-${pr.id}`)
     return join(this.o.baseDir, `${pr.workspace}-${pr.repo}-${pr.id}`.replace(/[^\w.-]+/g, '_'))
   }
 
@@ -73,6 +76,17 @@ export class WorktreeManager {
       realpath(dir)
     ])
     return !!top && (await realpath(top).catch(() => top)) === real
+  }
+
+  async githubRemote(localPath: string, owner: string, repo: string): Promise<string | null> {
+    if (!(await this.isGitRepo(localPath))) return null
+    const names = (await this.git(localPath, ['remote'])).trim().split('\n').filter(Boolean)
+    const expected = `${owner}/${repo}`.toLowerCase()
+    for (const name of names) {
+      const url = (await this.git(localPath, ['remote', 'get-url', '--', name]).catch(() => '')).trim()
+      if (githubRemotePath(url) === expected) return name
+    }
+    return null
   }
 
   private async entries(localPath: string): Promise<Omit<LocalWorktree, 'changed'>[]> {
@@ -107,13 +121,20 @@ export class WorktreeManager {
   ensure(pr: PullRequest, localPath: string): Promise<Workspace> {
     return this.locked(pr.key, async () => {
       if (!localPath || !(await exists(localPath))) throw new AgentError('no-local-clone')
-      if (!(await this.isGitRepo(localPath))) return { path: localPath, worktree: false }
+      const github = isGitHubRepo(prRepoId(pr))
+      const remote = github ? await this.githubRemote(localPath, pr.workspace, pr.repo) : 'origin'
+      if (github && !remote) throw new Error('github-remote-mismatch')
+      if (!github && !(await this.isGitRepo(localPath))) return { path: localPath, worktree: false }
 
       if (this.o.fetch !== false) {
-        // best effort: offline or a deleted branch still works if the commit is already local
-        await this.git(localPath, ['fetch', '--quiet', 'origin', pr.sourceBranch, pr.destinationBranch]).catch(() => '')
+        // The base repository exposes fork PR heads through refs/pull.
+        const refs = github && remote
+          ? [`refs/pull/${pr.id}/head`, `+refs/heads/${pr.destinationBranch}:refs/remotes/${remote}/${pr.destinationBranch}`]
+          : [pr.sourceBranch, pr.destinationBranch]
+        await this.git(localPath, ['fetch', '--quiet', '--', remote ?? 'origin', ...refs]).catch(() => '')
       }
       const sha = pr.headCommit
+      if (!/^[\da-f]{7,64}$/i.test(sha)) throw new AgentError('commit-missing')
       const hasCommit = await this.git(localPath, ['cat-file', '-e', `${sha}^{commit}`]).then(
         () => true,
         () => false
@@ -122,7 +143,7 @@ export class WorktreeManager {
 
       const path = this.pathFor(pr)
       if (!(await exists(path))) {
-        await mkdir(this.o.baseDir, { recursive: true })
+        await mkdir(dirname(path), { recursive: true })
         await this.git(localPath, ['worktree', 'prune'])
         await this.git(localPath, ['worktree', 'add', '--detach', path, sha])
         return { path, worktree: true }
@@ -140,7 +161,9 @@ export class WorktreeManager {
   /** Unified diff of the PR against its destination branch (merge-base, like Bitbucket shows it). */
   async diff(pr: PullRequest, ws: Workspace): Promise<string | null> {
     if (!ws.worktree) return null
-    for (const base of [`origin/${pr.destinationBranch}`, pr.destinationBranch]) {
+    const remote = isGitHubRepo(prRepoId(pr)) ? await this.githubRemote(ws.path, pr.workspace, pr.repo) : 'origin'
+    if (!remote) return null
+    for (const base of [`${remote}/${pr.destinationBranch}`, pr.destinationBranch]) {
       const out = await this.git(ws.path, ['diff', '--no-color', '--no-ext-diff', `${base}...HEAD`]).catch(() => null)
       if (out !== null) return out
     }
@@ -165,12 +188,13 @@ export class WorktreeManager {
     return this.locked(`${pr.key}#edit`, async () => {
       if (!localPath || !(await exists(localPath))) throw new AgentError('no-local-clone')
       const path = this.editPathFor(pr)
-      await mkdir(this.o.baseDir, { recursive: true })
+      await mkdir(dirname(path), { recursive: true })
       if (await this.isGitRepo(localPath)) {
         if (this.o.fetch !== false) {
           await this.git(localPath, ['fetch', '--quiet', 'origin', pr.sourceBranch, pr.destinationBranch]).catch(() => '')
         }
         const sha = pr.headCommit
+      if (!/^[\da-f]{7,64}$/i.test(sha)) throw new AgentError('commit-missing')
         const hasCommit = await this.git(localPath, ['cat-file', '-e', `${sha}^{commit}`]).then(
           () => true,
           () => false
@@ -248,4 +272,17 @@ export class WorktreeManager {
       await rm(path, { recursive: true, force: true })
     }
   }
+}
+
+export function githubRemotePath(remote: string): string | null {
+  const scp = /^git@github\.com:([\w.-]+\/[\w.-]+)\/?$/i.exec(remote)
+  const url = URL.parse(remote)
+  let path = scp?.[1]
+  if (!path && url && !url.search && !url.hash && !url.password) {
+    const https = url.protocol === 'https:' && url.hostname === 'github.com' && !url.port
+    const ssh = url.protocol === 'ssh:' && url.username === 'git' &&
+      ((url.hostname === 'github.com' && (!url.port || url.port === '22')) || (url.hostname === 'ssh.github.com' && url.port === '443'))
+    if (https || ssh) path = /^\/([\w.-]+\/[\w.-]+)\/?$/.exec(url.pathname)?.[1]
+  }
+  return path?.replace(/\.git$/i, '').toLowerCase() ?? null
 }

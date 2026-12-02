@@ -1,6 +1,7 @@
 // Pure builders from provider data to the view models the renderer shows.
 import type { PrRow } from '@shared/ipc'
 import type { Assessment, DiffStat, MergeChecks, Pipeline, PrComment, PullRequest, RepoSettings, Stack } from '@shared/types'
+import { prRepoId } from '@shared/domain/repoIdentity'
 import { computeReadiness } from '@shared/domain/readiness'
 import { computeRisk } from '@shared/domain/risk'
 import { countBySeverity, extractBugbotNotes } from '@shared/domain/bugbot'
@@ -13,6 +14,7 @@ export interface PrSnapshot {
   comments: PrComment[]
   pipeline: Pipeline | null
   mergeChecks: MergeChecks
+  githubUnavailable?: { files: boolean; comments: boolean }
 }
 
 export function shortLabel(branch: string): string {
@@ -54,7 +56,7 @@ export function buildRow(
   }
   return {
     key: pr.key,
-    repoId: `${pr.workspace}/${pr.repo}`,
+    repoId: prRepoId(pr),
     repo: pr.repo,
     id: pr.id,
     title: pr.title,

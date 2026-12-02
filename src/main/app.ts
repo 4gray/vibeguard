@@ -10,6 +10,9 @@ import { homedir } from 'node:os'
 import type { CompanyRules, PullRequest, RecentPr, UiLanguage, AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { HARNESS_PATH, toHarnessYaml, triggerFromYaml } from '@shared/domain/harness'
+import { githubRepoId, isGitHubRepo, prRepoId } from '@shared/domain/repoIdentity'
+import { GitHubProvider } from './providers/github/cloud'
+import { DEVICE_URL, GitHubSession, type GitHubRegistration } from './providers/github/session'
 import type { BitbucketProvider } from './providers/bitbucket/types'
 import { FixtureBitbucketProvider } from './providers/bitbucket/fixture'
 import { CloudBitbucketProvider } from './providers/bitbucket/cloud'
@@ -79,6 +82,8 @@ export interface Platform {
 export interface AppDeps {
   store: Store
   vault: SecretVault
+  githubRegistration?: GitHubRegistration
+  githubFetch?: typeof fetch
   platform: Platform
   /** folder with fixtures/sample-repos */
   fixturesDir: string
@@ -219,6 +224,8 @@ export function applyHarnessYaml(base: RepoSettings, text: string): RepoSettings
 export class AppController {
   private service!: PrService
   private bitbucket!: BitbucketProvider
+  private readonly githubSession: GitHubSession
+  private readonly github: GitHubProvider
   private agent!: AgentProvider
   private atlassian!: AtlassianContext
   private me: UserRef | null = null
@@ -239,9 +246,8 @@ export class AppController {
   })
   private readonly metrics = new MetricsBox({
     store: () => this.snapshots,
-    bitbucket: () => this.bitbucket,
-    repos: () => this.repos(),
-    me: () => this.bitbucket.whoAmI()
+    provider: (repoId) => isGitHubRepo(repoId) ? this.github : this.bitbucket,
+    repos: () => this.repos()
   })
   private readonly health = new HealthBox({
     store: () => this.snapshots,
@@ -280,6 +286,8 @@ export class AppController {
   })
 
   constructor(private readonly d: AppDeps) {
+    this.githubSession = new GitHubSession(d.vault, d.githubRegistration, d.githubFetch)
+    this.github = new GitHubProvider(this.githubSession)
     this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
     this.worktrees = new WorktreeManager({
       baseDir: d.worktreeBase ?? join(homedir(), '.vibeguard', 'wt'),
@@ -327,6 +335,7 @@ export class AppController {
 
   private saveRepos(list: RepoSettings[]): void {
     this.d.store.setJson(this.demoMode ? K.demoRepos : K.repos, list)
+    this.service.invalidateRepos()
   }
 
   private rebuild(): void {
@@ -350,7 +359,7 @@ export class AppController {
           snapshots.putAssessment({ ...structuredClone(canned), prKey: pr.key, commit: pr.headCommit, model, createdOn: pr.updatedOn })
           const drafts = canned.followUps ?? []
           this.box.ingest(
-            `${pr.workspace}/${pr.repo}`,
+            prRepoId(pr),
             pr,
             drafts.map((draft) => ({ draft, origin: { kind: 'assessment' as const, author: model, commit: pr.headCommit } }))
           )
@@ -387,6 +396,7 @@ export class AppController {
       memory: this.memory,
       autoLearn: !this.demoMode,
       bitbucket: this.bitbucket,
+      github: this.github,
       agent: this.agent,
       git: new LocalGitProvider(),
       snapshots,
@@ -411,11 +421,7 @@ export class AppController {
         const r = await this.service.listPrs({ state: 'OPEN', filter: { kind: role === 'author' ? 'mine' : 'review' }, sort: 'updated', refresh: true })
         return r.groups.flatMap((g) => g.rows)
       },
-      stateOf: async (key) => {
-        const [repoId = '', id = ''] = key.split('#')
-        const [workspace = '', slug = ''] = repoId.split('/')
-        return (await this.bitbucket.getPullRequest({ workspace, slug }, Number(id))).state
-      },
+      stateOf: (key) => this.service.currentPrState(key),
       prefs: () => this.watchPrefs(),
       emit: (events, ready) => this.d.emit?.({ type: 'watch', events, badge: this.watchPrefs().badge && !this.demoMode ? ready : 0 })
     })
@@ -471,7 +477,8 @@ export class AppController {
     if (!this.me) {
       this.me = this.demoMode
         ? ME
-        : await this.bitbucket.whoAmI().catch(() => ({ id: '', displayName: this.d.store.getJson<string>(K.email) ?? '' }))
+        : await this.bitbucket.whoAmI().catch(async () =>
+          (this.githubSession.status().login ? await this.github.whoAmI().catch(() => null) : null) ?? { id: '', displayName: this.d.store.getJson<string>(K.email) ?? '' })
     }
     const email = this.d.store.getJson<string>(K.email)
     const workspace = this.d.store.getJson<string>(K.workspace)
@@ -479,6 +486,7 @@ export class AppController {
       demoMode: this.demoMode,
       me: this.me,
       connections: {
+        github: this.githubSession.status(),
         bitbucket: {
           configured: this.d.vault.has('bitbucket.token') && !!email,
           ...(email ? { email } : {}),
@@ -561,7 +569,7 @@ export class AppController {
   private recordView(pr: PullRequest): void {
     const entry: RecentPr = {
       key: pr.key,
-      repoId: `${pr.workspace}/${pr.repo}`,
+      repoId: prRepoId(pr),
       repo: pr.repo,
       id: pr.id,
       title: pr.title,
@@ -743,21 +751,83 @@ export class AppController {
         const list = this.repos()
         const i = list.findIndex((r) => r.id === settings.id)
         if (i < 0) throw new Error(`Unknown repo ${settings.id}`)
-        list[i] = settings
+        const repo = list[i]!
+        const saved = isGitHubRepo(repo.id) ? { ...settings, workspace: repo.workspace, slug: repo.slug, localPath: repo.localPath } : settings
+        list[i] = saved
         this.saveRepos(list)
-        return settings
+        return saved
       },
       addRepo: async ({ workspace, slug, localPath }) => {
-        const list = this.repos()
-        const id = `${workspace.trim()}/${slug.trim()}`
-        if (list.some((r) => r.id === id)) throw new Error(`repo-exists`)
+        const demo = this.demoMode
+        if (![workspace, slug].every((part) => /^[\w.-]+$/.test(part.trim()))) throw new Error('repo-name-invalid')
         let settings = defaultRepoSettings(workspace.trim(), slug.trim(), localPath)
         const yaml = localPath ? await readFile(join(localPath, HARNESS_PATH), 'utf8').catch(() => '') : ''
         if (yaml) settings = applyHarnessYaml(settings, yaml)
+        if (this.demoMode !== demo) throw new Error('repo-mode-changed')
+        const list = this.repos()
+        if (list.some((r) => r.id === settings.id)) throw new Error('repo-exists')
         this.saveRepos([...list, settings])
         return settings
       },
       pickFolder: () => this.d.platform.pickFolder(),
+      startGitHubLogin: () => this.githubSession.begin(),
+      openGitHubDevicePage: () => this.d.platform.openExternal(DEVICE_URL),
+      finishGitHubLogin: async () => {
+        await this.githubSession.finish()
+        this.github.resetAccess()
+        this.service.invalidateRepos()
+        this.me = null
+        return this.account()
+      },
+      cancelGitHubLogin: async () => this.githubSession.cancel(),
+      disconnectGitHub: async () => {
+        this.githubSession.disconnect()
+        this.github.resetAccess()
+        this.service.invalidateRepos()
+        this.me = null
+        return this.account()
+      },
+      listGitHubInstallations: () => this.github.installations(true),
+      openGitHubInstallation: async (id) => {
+        const registration = this.githubSession.registration
+        if (!registration) throw new Error('github-registration-missing')
+        if (id === undefined) return this.d.platform.openExternal(registration.installUrl)
+        const found = (await this.github.installations()).find((install) => install.id === id)
+        if (!found) throw new Error('github-access')
+        return this.d.platform.openExternal(found.settingsUrl)
+      },
+      importGitHubRepository: async (id) => {
+        if (!Number.isSafeInteger(id) || id < 1) throw new Error('github-access')
+        const repoId = githubRepoId(id)
+        await this.github.installations(true)
+        const { owner, name } = await this.github.repository(repoId)
+        const repos = this.d.store.getJson<RepoSettings[]>(K.repos) ?? []
+        const previous = repos.find((r) => r.id === repoId)
+        const repo = { ...(previous ?? defaultRepoSettings(owner, name, '')), id: repoId, workspace: owner, slug: name }
+        this.d.store.setJson(K.repos, previous ? repos.map((r) => r.id === repoId ? repo : r) : [...repos, repo])
+        if (this.demoMode) {
+          this.d.store.setJson(K.demo, false)
+          this.rebuild()
+        } else this.service.invalidateRepos()
+        return repo
+      },
+      attachGitHubFolder: async (repoId) => {
+        if (!isGitHubRepo(repoId) || this.demoMode) throw new Error('github-access')
+        this.repoById(repoId)
+        const folder = await this.d.platform.pickFolder()
+        if (!folder) return null
+        const localPath = await realpath(folder)
+        const { owner, name } = await this.github.repository(repoId)
+        if (!(await this.worktrees.githubRemote(localPath, owner, name))) throw new Error('github-remote-mismatch')
+        const yaml = await readFile(join(localPath, HARNESS_PATH), 'utf8').catch(() => '')
+        if (this.demoMode) throw new Error('repo-mode-changed')
+        const current = this.repoById(repoId)
+        const next = { ...current, workspace: owner, slug: name, localPath }
+        const updated = yaml && !current.localPath ? applyHarnessYaml(next, yaml) : next
+        this.saveRepos(this.repos().map((r) => r.id === repoId ? updated : r))
+        return updated
+      },
+
       getRulesOverview: (repoId) => this.rulesOverview(repoId),
       harnessYaml: async (repoId) => toHarnessYaml(this.repoById(repoId)),
       exportHarness: async (repoId) => {
@@ -933,7 +1003,7 @@ export class AppController {
         const requirements = this.requirements
         const pr = await this.service.pullRequest(key)
         if (pr.state !== 'OPEN') throw new Error('followup-pr-closed')
-        requirements.link(key, `${pr.workspace}/${pr.repo}`, id, items)
+        requirements.link(key, prRepoId(pr), id, items)
       },
       listFollowUps: async () => {
         const prs = await this.service.prStates().catch(() => ({ open: new Set<string>(), merged: new Set<string>() }))
@@ -1070,7 +1140,7 @@ export class AppController {
       openExternal: async (url) => {
         const site = this.d.store.getJson<string>(K.atlSite)
         const ownSite = !!site && url.startsWith(`https://${site}/`)
-        if (!ownSite && !/^https:\/\/(bitbucket\.org|[\w-]+\.atlassian\.net|id\.atlassian\.com|cursor\.com)\//.test(url)) {
+        if (!ownSite && !/^https:\/\/(github\.com|bitbucket\.org|[\w-]+\.atlassian\.net|id\.atlassian\.com|cursor\.com)\//.test(url)) {
           throw new Error('blocked-url')
         }
         await this.d.platform.openExternal(url)

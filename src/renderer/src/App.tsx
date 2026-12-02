@@ -68,7 +68,7 @@ function Screen({ onReplay }: { onReplay: () => void }) {
     case 'rules':
       return <RuleSuggestionsScreen key={`${route.repoId}|${route.id ?? ''}`} repoId={route.repoId} {...(route.id ? { id: route.id } : {})} />
     case 'add-repo':
-      return <AddRepoScreen />
+      return <AddRepoScreen provider={route.provider} />
     case 'account':
       return <AccountScreen />
     case 'models':

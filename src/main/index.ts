@@ -9,6 +9,7 @@ import { MemoryStore } from './store/memory'
 import { SqliteStore } from './store/sqlite'
 import type { Store } from './store/types'
 import { SecretVault } from './secrets'
+import { githubRegistration } from './providers/github/session'
 import { noticeText, watchMoreText, watchText } from './notify'
 import { setupMacUpdates } from './macUpdates'
 import type { WatchEvent } from '@shared/domain/watch'
@@ -268,6 +269,10 @@ if (primary) void app.whenReady().then(async () => {
   const controller = new AppController({
     store,
     vault: new SecretVault(store, safeStorage),
+    githubRegistration: githubRegistration(
+      process.env.VG_GITHUB_APP_CLIENT_ID ?? import.meta.env.MAIN_VITE_GITHUB_APP_CLIENT_ID,
+      process.env.VG_GITHUB_APP_INSTALL_URL ?? import.meta.env.MAIN_VITE_GITHUB_APP_INSTALL_URL
+    ),
     platform,
     fixturesDir: app.isPackaged
       ? join(process.resourcesPath, 'fixtures/sample-repos')

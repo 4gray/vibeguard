@@ -18,7 +18,7 @@ export interface Reviewer {
 }
 
 export interface PullRequest {
-  /** "<workspace>/<repo>#<id>" — unique across repos */
+  /** "<repo ID>#<number>" */
   key: string
   workspace: string
   repo: string
@@ -36,6 +36,8 @@ export interface PullRequest {
   url: string
   reviewers: Reviewer[]
   commentCount: number
+  /** Owner and repository of a GitHub fork head, when present. */
+  headRepository?: string
 }
 
 export interface DiffFile {
@@ -75,11 +77,13 @@ export interface PipelineStep {
   completedOn?: string
   /** short failure excerpt for failed steps */
   failureExcerpt?: string
+  url?: string
 }
 
 export interface Pipeline {
   id: string
   buildNumber: number
+  checksIncomplete?: boolean
   status: PipelineStatus
   commit: string
   /** wall-clock, start to finish (Bitbucket's duration_in_seconds), not the sum of the steps */
@@ -106,6 +110,8 @@ export interface StepLog {
 
 export interface MergeChecks {
   requiredApprovals: number
+  reviewDecision?: 'approved' | 'required' | 'changes-requested' | 'unknown'
+  mergeState?: 'clean' | 'blocked' | 'behind' | 'draft' | 'checks' | 'unknown'
   hasConflicts: boolean
   conflictedFiles: string[]
 }
@@ -302,10 +308,10 @@ export type GateState = 'pass' | 'warn' | 'fail' | 'pending'
 
 export type GateDetail =
   | { gate: 'pipeline'; status: PipelineStatus | 'none'; failedStep?: string }
-  | { gate: 'review'; approved: number; required: number; changesRequested: boolean }
+  | { gate: 'review'; approved: number; required: number; changesRequested: boolean; decision?: MergeChecks['reviewDecision'] }
   | { gate: 'bugbot'; reviewed: boolean; open: Partial<Record<Severity, number>>; blocking: number; worst: Severity | null }
   | { gate: 'rules'; assessed: boolean; stale: boolean; fail: number; warn: number }
-  | { gate: 'merge'; hasConflicts: boolean; files: string[] }
+  | { gate: 'merge'; hasConflicts: boolean; files: string[]; state?: MergeChecks['mergeState'] }
 
 export interface Gate {
   id: GateId
@@ -372,7 +378,7 @@ export interface CriticalPath {
 }
 
 export interface RepoSettings {
-  /** "<workspace>/<repo>" */
+  /** Bitbucket workspace/slug or the stable GitHub repository ID, prefixed with github:. */
   id: string
   workspace: string
   slug: string
@@ -415,7 +421,31 @@ export interface CursorConnection {
   expiresAt?: number
 }
 
+export interface GitHubConnection {
+  available: boolean
+  login?: string
+}
+
+export interface GitHubInstallation {
+  id: number
+  account: string
+  settingsUrl: string
+  repositories: GitHubRepository[]
+}
+
+export interface GitHubRepository {
+  id: number
+  owner: string
+  name: string
+}
+
+export interface GitHubDeviceCode {
+  code: string
+  expiresAt: number
+}
+
 export interface ConnectionStatus {
+  github: GitHubConnection
   bitbucket: { configured: boolean; email?: string; workspace?: string }
   cursor: CursorConnection
   /** Jira and Confluence Cloud: site, email and an API token */

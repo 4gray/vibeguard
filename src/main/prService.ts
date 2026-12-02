@@ -31,7 +31,10 @@ import { parseUnifiedDiff } from '@shared/domain/diff'
 import { findJiraKey } from '@shared/domain/jira'
 import type { AtlassianContext } from './atlassianContext'
 import { DEMO_PR_DIFFS } from './demo/prDiffs'
-import type { BitbucketProvider, RepoRef } from './providers/bitbucket/types'
+import type { PullRequestProvider } from './providers/pullRequests'
+import { repoRef } from './providers/pullRequests'
+import type { GitHubProvider } from './providers/github/cloud'
+import { isGitHubRepo, prRepoId } from '@shared/domain/repoIdentity'
 import type { AgentProvider } from './providers/agent/types'
 import type { GitProvider } from './providers/git/types'
 import type { Store } from './store/types'
@@ -55,7 +58,8 @@ import { AtlassianHttpError } from './providers/atlassian/cloud'
 import { MEMORY_LIMITS, memoryHash, parseRemember, type LearnComment, type LearnJira, type MemoryContext } from '@shared/domain/memory'
 
 export interface PrServiceDeps {
-  bitbucket: BitbucketProvider
+  bitbucket: PullRequestProvider
+  github?: GitHubProvider
   agent: AgentProvider
   git: GitProvider
   snapshots: Store
@@ -136,6 +140,8 @@ export function wantsAutoAssess(pr: PullRequest, trigger: RepoSettings['evalTrig
 
 export class PrService {
   private listing: Listing | null = null
+  private listGeneration = 0
+  private loading: Promise<Listing> | null = null
   private snapshots = new Map<string, PrSnapshot>()
   private plans = new Map<string, { title?: string; planPath?: string }>()
   private autoQueue: string[] = []
@@ -156,48 +162,101 @@ export class PrService {
 
   // ---------- listing ----------
 
+  invalidateRepos(): void {
+    this.listing = null
+    this.loading = null
+    this.listGeneration++
+    this.snapshots = new Map()
+  }
+
+  private provider(repoId: string): PullRequestProvider {
+    if (!isGitHubRepo(repoId)) return this.d.bitbucket
+    if (!this.d.github) throw new Error('github-sign-in-required')
+    return this.d.github
+  }
+
   private async load(refresh = false): Promise<Listing> {
     const ttl = this.d.listTtlMs ?? 60_000
+    if (this.loading) return this.loading
     if (!refresh && this.listing && this.now() - this.listing.at < ttl) return this.listing
+    const loading = this.fetchListing().finally(() => {
+      if (this.loading === loading) this.loading = null
+    })
+    this.loading = loading
+    return loading
+  }
+
+  private async fetchListing(): Promise<Listing> {
+    const generation = this.listGeneration
     const prs = new Map<string, PullRequest[]>()
     const errors: string[] = []
+    const add = (key: string, list: PullRequest[]) => {
+      const current = prs.get(key) ?? []
+      current.push(...list)
+      prs.set(key, current)
+    }
     const jobs: Promise<void>[] = []
-    for (const role of ['author', 'reviewer'] as PrRole[]) {
-      for (const state of STATES) {
-        if (role === 'reviewer' && state !== 'OPEN') continue
-        prs.set(`${role}:${state}`, [])
-        for (const repo of this.d.repos()) {
+    for (const repo of this.d.repos()) {
+      if (isGitHubRepo(repo.id) && this.d.github) {
+        jobs.push(this.d.github.listing(repoRef(repo)).then(({ open, closed, me }) => {
+          for (const state of STATES) {
+            const list = state === 'OPEN' ? open : closed.filter((p) => p.state === state)
+            add(`${repo.id}:${state}`, list)
+            add(`author:${state}`, list.filter((p) => p.author.id === me.id))
+          }
+          add('reviewer:OPEN', open.filter((p) => p.reviewers.some((r) => r.user.id === me.id)))
+        }).catch((e: unknown) => void errors.push(`${repo.workspace}/${repo.slug}: ${message(e)}`)))
+        continue
+      }
+      for (const role of ['author', 'reviewer'] as PrRole[]) {
+        for (const state of STATES) {
+          if (role === 'reviewer' && state !== 'OPEN') continue
           jobs.push(
-            this.d.bitbucket
-              .listMyPullRequests(ref(repo), state, role)
-              .then((list) => void prs.get(`${role}:${state}`)?.push(...list))
+            this.d.bitbucket.listMyPullRequests(repoRef(repo), state, role)
+              .then((list) => add(`${role}:${state}`, list))
               .catch((e: unknown) => void errors.push(`${repo.id}: ${message(e)}`))
           )
         }
       }
     }
     await Promise.all(jobs)
-    if (refresh) this.snapshots.clear()
+    if (generation !== this.listGeneration) return this.load()
+    this.snapshots = new Map()
     this.listing = { at: this.now(), prs, errors: [...new Set(errors)] }
     return this.listing
   }
 
-  private async snapshot(pr: PullRequest): Promise<PrSnapshot> {
-    const cacheKey = `${pr.key}@${pr.headCommit}@${pr.updatedOn}`
-    const hit = this.snapshots.get(cacheKey)
+  private async snapshot(listed: PullRequest): Promise<PrSnapshot> {
+    const cacheKey = `${listed.key}@${listed.headCommit}@${listed.updatedOn}`
+    const snapshots = this.snapshots
+    const hit = snapshots.get(cacheKey)
     if (hit) return hit
-    const repo = { workspace: pr.workspace, slug: pr.repo }
-    const [diff, comments, pipelines, mergeChecks] = await Promise.all([
-      this.d.bitbucket.getDiffStat(repo, pr.id),
-      this.d.bitbucket.listComments(repo, pr.id),
-      this.d.bitbucket.listPipelines(repo, pr.sourceBranch),
-      this.d.bitbucket.getMergeChecks(repo, pr)
+    const repoId = prRepoId(listed)
+    const provider = this.provider(repoId)
+    const repo = repoRef(this.settingsFor(repoId))
+    const github = isGitHubRepo(repoId)
+    const pr = github ? await provider.getPullRequest(repo, listed.id) : listed
+    const diffTask = provider.getDiffStat(repo, pr.id)
+    const commentsTask = provider.listComments(repo, pr.id)
+    const [diff, comments, pipeline, mergeChecks] = await Promise.all([
+      github ? diffTask.catch(() => null) : diffTask,
+      github ? commentsTask.catch(() => null) : commentsTask,
+      provider.getHeadChecks ? provider.getHeadChecks(repo, pr) : this.branchPipeline(provider, repo, pr),
+      provider.getMergeChecks(repo, pr)
     ])
-    const latest = pipelines.find((p) => p.commit === pr.headCommit) ?? pipelines[0] ?? null
-    const pipeline = latest ? { ...latest, steps: await this.d.bitbucket.listPipelineSteps(repo, latest.id) } : null
-    const snap: PrSnapshot = { pr, diff, comments, pipeline, mergeChecks }
-    this.snapshots.set(cacheKey, snap)
+    const snap: PrSnapshot = {
+      pr, diff: diff ?? { files: [], linesAdded: 0, linesRemoved: 0 }, comments: comments ?? [], pipeline, mergeChecks,
+      ...(github ? { githubUnavailable: { files: !diff, comments: !comments } } : {})
+    }
+    snapshots.set(cacheKey, snap)
+    snapshots.set(`${pr.key}@${pr.headCommit}@${pr.updatedOn}`, snap)
     return snap
+  }
+
+  private async branchPipeline(provider: PullRequestProvider, repo: ReturnType<typeof repoRef>, pr: PullRequest) {
+    const pipelines = await provider.listPipelines(repo, pr.sourceBranch)
+    const latest = pipelines.find((p) => p.commit === pr.headCommit) ?? pipelines[0] ?? null
+    return latest ? { ...latest, steps: await provider.listPipelineSteps(repo, latest.id) } : null
   }
 
   private settingsFor(repoId: string): RepoSettings {
@@ -211,7 +270,7 @@ export class PrService {
     if (cached) return cached
     const branches = prs.map((p) => p.sourceBranch)
     const prefix = commonBranchPrefix(branches) ?? ''
-    const plan = prefix ? await this.d.git.findPlan(settings.localPath, settings.plansGlob, prefix) : null
+    const plan = prefix && settings.localPath ? await this.d.git.findPlan(settings.localPath, settings.plansGlob, prefix) : null
     const out = plan ? { title: plan.title, planPath: plan.path } : prefix ? { title: prefix } : {}
     this.plans.set(stack.id, out)
     return out
@@ -222,7 +281,7 @@ export class PrService {
     const stacks: Stack[] = []
     const byRepo = new Map<string, PullRequest[]>()
     for (const pr of prs) {
-      const id = `${pr.workspace}/${pr.repo}`
+      const id = prRepoId(pr)
       byRepo.set(id, [...(byRepo.get(id) ?? []), pr])
     }
     for (const [repoId, list] of byRepo) {
@@ -239,7 +298,7 @@ export class PrService {
 
     const rows = await Promise.all(
       prs.map(async (pr) => {
-        const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+        const settings = this.settingsFor(prRepoId(pr))
         const snap =
           pr.state === 'OPEN'
             ? await this.snapshot(pr)
@@ -288,6 +347,8 @@ export class PrService {
     }
     const listing = await this.load(args.refresh)
     const role: PrRole = args.filter.kind === 'review' ? 'reviewer' : 'author'
+    const githubFilter = args.filter.kind === 'repo' && isGitHubRepo(args.filter.repoId) ? args.filter.repoId : null
+    const scope = githubFilter ?? role
     const mineOpen = listing.prs.get('author:OPEN') ?? []
     const mine = await this.rowsFor(mineOpen)
     const mineRows = mine.rows
@@ -298,20 +359,20 @@ export class PrService {
 
     const counts = { OPEN: 0, MERGED: 0, DECLINED: 0 } as Record<PrState, number>
     for (const state of STATES) {
-      const prs = listing.prs.get(`${role}:${state}`) ?? []
-      if (state === 'OPEN' && role === 'author') counts[state] = mineRows.filter(predicate).length
+      const prs = listing.prs.get(`${scope}:${state}`) ?? []
+      if (state === 'OPEN' && scope === 'author') counts[state] = mineRows.filter(predicate).length
       else if (args.filter.kind === 'blocking') counts[state] = 0
       else {
         counts[state] = prs.filter((p) => {
-          if (args.filter.kind === 'repo') return `${p.workspace}/${p.repo}` === args.filter.repoId
+          if (args.filter.kind === 'repo') return prRepoId(p) === args.filter.repoId
           if (args.filter.kind === 'epic') return this.epicOf(p.key)?.key === args.filter.key
           return true
         }).length
       }
     }
 
-    const selected = listing.prs.get(`${role}:${args.state}`) ?? []
-    const { rows, stacks } = role === 'author' && args.state === 'OPEN' ? mine : await this.rowsFor(selected)
+    const selected = listing.prs.get(`${scope}:${args.state}`) ?? []
+    const { rows, stacks } = scope === 'author' && args.state === 'OPEN' ? mine : await this.rowsFor(selected)
     const visible = rows.filter(predicate).filter((r) => matchesQuery(r, args.query ?? ''))
     const groups = this.group(visible, stacks, args.sort)
 
@@ -324,6 +385,7 @@ export class PrService {
       epics.set(e.key, cur)
     }
 
+    const bitbucketMissing = !repos.some((r) => isGitHubRepo(r.id)) && listing.errors.some((e) => e.includes('bitbucket-not-configured'))
     return {
       groups,
       counts,
@@ -332,7 +394,7 @@ export class PrService {
         mine: mineRows.length,
         review: (listing.prs.get('reviewer:OPEN') ?? []).length,
         blocking: mineRows.filter((r) => r.readiness.blockers > 0).length,
-        repos: repos.map((r) => ({ id: r.id, slug: r.slug, count: mineRows.filter((x) => x.repoId === r.id).length })),
+        repos: repos.map((r) => ({ id: r.id, slug: r.slug, count: isGitHubRepo(r.id) ? (listing.prs.get(`${r.id}:OPEN`)?.length ?? 0) : mineRows.filter((x) => x.repoId === r.id).length })),
         epics: [...epics.values()]
       },
       mineOpen: this.group(mineRows, mine.stacks, 'readiness')
@@ -341,8 +403,9 @@ export class PrService {
       fetchedAt: new Date(listing.at).toISOString(),
       usage,
       source,
-      ...(listing.errors.some((e) => e.includes('bitbucket-not-configured')) ? { notice: 'not-configured' as const } : {}),
-      errors: listing.errors.filter((e) => !e.includes('bitbucket-not-configured'))
+      ...(bitbucketMissing ? { notice: 'not-configured' as const } : {}),
+      errors: listing.errors.filter((e) => (!bitbucketMissing || !e.includes('bitbucket-not-configured')) &&
+        (!githubFilter || !e.includes('bitbucket-not-configured')))
     }
   }
 
@@ -381,11 +444,17 @@ export class PrService {
 
   async openPullRequests(repoId: string): Promise<PullRequest[]> {
     const { prs } = await this.load()
+    if (isGitHubRepo(repoId)) return prs.get(`${repoId}:OPEN`) ?? []
     const open = [...(prs.get('author:OPEN') ?? []), ...(prs.get('reviewer:OPEN') ?? [])]
-    return [...new Map(open.filter((pr) => `${pr.workspace}/${pr.repo}` === repoId).map((pr) => [pr.key, pr])).values()]
+    return [...new Map(open.filter((pr) => prRepoId(pr) === repoId).map((pr) => [pr.key, pr])).values()]
   }
 
-  /** A PR by key: from the listing when it is there, else from Bitbucket. */
+  async currentPrState(key: string): Promise<PrState> {
+    const { repoId, id } = parseKey(key)
+    return (await this.provider(repoId).getPullRequest(repoRef(this.settingsFor(repoId)), id)).state
+  }
+
+  /** A PR by key: use the listing if present. */
   pullRequest(key: string): Promise<PullRequest> {
     return this.findPr(key)
   }
@@ -397,20 +466,24 @@ export class PrService {
       if (pr) return pr
     }
     const { repoId, id } = parseKey(key)
-    const [workspace, slug] = repoId.split('/') as [string, string]
-    return this.d.bitbucket.getPullRequest({ workspace, slug }, id)
+    return this.provider(repoId).getPullRequest(repoRef(this.settingsFor(repoId)), id)
   }
 
   async getPr(key: string): Promise<PrDetail> {
-    const pr = await this.findPr(key)
-    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const snap = await this.snapshot(await this.findPr(key))
+    const { pr } = snap
+    const repoId = prRepoId(pr)
+    const settings = this.settingsFor(repoId)
     const listing = await this.load()
-    const siblings = pr.state === 'OPEN' ? (listing.prs.get('author:OPEN') ?? []).filter((p) => p.repo === pr.repo) : [pr]
-    const scope = siblings.some((p) => p.key === pr.key) ? siblings : [...siblings, pr]
+    const siblings = pr.state === 'OPEN'
+      ? (listing.prs.get(isGitHubRepo(repoId) ? `${repoId}:OPEN` : 'author:OPEN') ?? []).filter((p) => prRepoId(p) === repoId)
+      : [pr]
+    const candidates = [...siblings.filter((p) => p.key !== pr.key), pr]
+    const stackKeys = isGitHubRepo(repoId) ? this.d.git.detectStacks(candidates).find((stack) => stack.prKeys.includes(key))?.prKeys : undefined
+    const scope = stackKeys ? candidates.filter((p) => stackKeys.includes(p.key)) : candidates
     const { rows, stacks } = await this.rowsFor(scope)
     const row = rows.find((r) => r.key === key) as PrRow
     const stack = stacks.find((s) => s.prKeys.includes(key))
-    const snap = await this.snapshot(pr)
     const assessment = this.assessment(key)
     const jira = await this.jiraFor(pr, settings)
     const requirements = linkedRequirements(this.d.snapshots, key)
@@ -433,13 +506,13 @@ export class PrService {
 
     const bugbotAuthor = settings.bugbotAuthor
     const openDiscussions = snap.comments.filter(
-      (c) => !c.deleted && !c.resolved && c.parentId === undefined && !isBugbotAuthor(c, bugbotAuthor)
+      (c) => !c.deleted && !c.resolved && c.parentId === undefined && (!snap.githubUnavailable || c.inline) && !isBugbotAuthor(c, bugbotAuthor)
     ).length
 
     // review comments that defer work, and Bugbot findings that do not block, go to the Inbox
     const box = this.d.followUps
     if (box && pr.state === 'OPEN') {
-      const repoId = `${pr.workspace}/${pr.repo}`
+      const repoId = prRepoId(pr)
       box.ingest(repoId, pr, [
         ...followUpsFromComments(snap.comments, (c) => isBugbotAuthor(c, bugbotAuthor)),
         ...followUpsFromBugbot(extractBugbotNotes(snap.comments, bugbotAuthor), settings.bugbotBlocking)
@@ -460,6 +533,7 @@ export class PrService {
       diff: snap.diff,
       pipeline: snap.pipeline,
       mergeChecks: snap.mergeChecks,
+      ...(snap.githubUnavailable ? { github: { unavailable: snap.githubUnavailable, comments: snap.comments } } : {}),
       bugbotNotes: extractBugbotNotes(snap.comments, bugbotAuthor),
       openDiscussions,
       reviewNotes: reviewNotes(snap.comments, bugbotAuthor, pr.author.id),
@@ -524,7 +598,7 @@ export class PrService {
   /** Creates or updates the PR worktree, for "Open in Cursor". */
   async prepareWorkspace(key: string): Promise<string> {
     const pr = await this.findPr(key)
-    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const settings = this.settingsFor(prRepoId(pr))
     if (!this.d.workspaces) {
       if (!settings.localPath) throw new AgentError('no-local-clone')
       return settings.localPath
@@ -541,7 +615,7 @@ export class PrService {
     for (const key of keys) {
       try {
         const pr = await this.findPr(key)
-        const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+        const settings = this.settingsFor(prRepoId(pr))
         const { rules, skipped } = await this.rulesFor(settings)
         const latest = this.assessment(key)
         const memories = this.d.memory ? this.d.memory.forPrompt(await this.memoryContext(pr, settings)) : []
@@ -580,7 +654,7 @@ export class PrService {
   async summarizeDescription(key: string, opts: { force?: boolean } = {}): Promise<DescriptionSummary> {
     const pr = await this.findPr(key)
     if (!pr.description.trim()) throw new AgentError('description-empty')
-    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const settings = this.settingsFor(prRepoId(pr))
     const language = this.lang()
     const hash = descriptionHash(pr.description, language)
     const saved = this.d.snapshots.getJson<DescriptionSummary>(`descSummary:${key}`)
@@ -715,8 +789,8 @@ export class PrService {
   private queueAutoAssess(prs: PullRequest[]): void {
     if (this.d.agent.kind !== 'cursor') return
     for (const pr of prs) {
-      const settings = this.d.repos().find((r) => r.id === `${pr.workspace}/${pr.repo}`)
-      if (!settings) continue
+      const settings = this.d.repos().find((r) => r.id === prRepoId(pr))
+      if (!settings || (isGitHubRepo(settings.id) && !settings.localPath)) continue
       const tried = `${pr.key}@${pr.headCommit}@${settings.reviewModel}`
       if (this.autoTried.has(tried) || this.autoQueue.includes(pr.key)) continue
       if (!wantsAutoAssess(pr, settings.evalTrigger, this.assessment(pr.key))) continue
@@ -759,7 +833,7 @@ export class PrService {
 
   async sendChat(key: string, text: string, model: string, ref?: LineRef, threadId?: string): Promise<ChatMessage[]> {
     const pr = await this.findPr(key)
-    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const settings = this.settingsFor(prRepoId(pr))
     const history = this.d.snapshots.getChat(key)
     // a follow-up stays in its thread; a new line question opens one of its own
     const root = ref ? undefined : threadRoot(history, threadId)
@@ -818,11 +892,11 @@ export class PrService {
   /** A step's log for the log screen, with the pipeline's steps read fresh so a running build moves on. */
   async stepLog(key: string, pipelineId: string, stepId: string): Promise<StepLog> {
     const { repoId } = parseKey(key)
-    const [workspace, slug] = repoId.split('/') as [string, string]
-    const repo = { workspace, slug }
+    const repo = repoRef(this.settingsFor(repoId))
+    const provider = this.provider(repoId)
     const [steps, log] = await Promise.all([
-      this.d.bitbucket.listPipelineSteps(repo, pipelineId, { excerpts: false }),
-      this.d.bitbucket.getStepLog(repo, pipelineId, stepId)
+      provider.listPipelineSteps(repo, pipelineId, { excerpts: false }),
+      provider.getStepLog(repo, pipelineId, stepId)
     ])
     if (log == null) return { steps, text: '', truncated: false, missing: true }
     if (log.length <= STEP_LOG_CAP) return { steps, text: log, truncated: false, missing: false }
@@ -831,9 +905,11 @@ export class PrService {
     return { steps, text: tail.slice(tail.indexOf('\n') + 1), truncated: true, missing: false }
   }
 
-  async prDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }> {
+  async prDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'github' | 'demo' | 'none' }> {
     const pr = await this.findPr(key)
-    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const settings = this.settingsFor(prRepoId(pr))
+    const provider = this.provider(settings.id)
+    if (provider.getDiff) return { files: parseUnifiedDiff(await provider.getDiff(repoRef(settings), pr.id)), source: 'github' }
     const ws = this.d.workspaces
     if (ws && settings.localPath && (await ws.isGitRepo(settings.localPath))) {
       const w = await ws.ensure(pr, settings.localPath)
@@ -841,7 +917,7 @@ export class PrService {
       return { files: patch ? parseUnifiedDiff(patch) : [], source: 'git' }
     }
     const recorded = DEMO_PR_DIFFS[`${pr.repo}#${pr.id}`]
-    if (recorded) return { files: parseUnifiedDiff(recorded), source: 'demo' }
+    if (this.d.bitbucket.kind === 'fixture' && recorded) return { files: parseUnifiedDiff(recorded), source: 'demo' }
     return { files: [], source: 'none' }
   }
 
@@ -865,9 +941,8 @@ export class PrService {
   /** "Fix" on Bugbot notes or review comments: one change for all of them. */
   async fixComments(key: string, commentIds: number[], model: string): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     const pr = await this.findPr(key)
-    const repo = { workspace: pr.workspace, slug: pr.repo }
-    const settings = this.settingsFor(`${repo.workspace}/${repo.slug}`)
-    const comments = await this.d.bitbucket.listComments(repo, pr.id)
+    const settings = this.settingsFor(prRepoId(pr))
+    const comments = await this.provider(settings.id).listComments(repoRef(settings), pr.id)
     const ids = [...new Set(commentIds)]
     const items = fixItems(comments, ids, settings.bugbotAuthor)
     if (!items.length || items.length !== ids.length) throw new AgentError('comment-not-found')
@@ -904,7 +979,7 @@ export class PrService {
     prompt?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     const pr = await this.findPr(key)
-    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const settings = this.settingsFor(prRepoId(pr))
     if (!this.d.workspaces) throw new AgentError('no-local-clone')
     if (this.d.snapshots.getUsage(today(this.now())).usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
     const base = revises ? await this.getChange(key, revises) : undefined
@@ -973,7 +1048,7 @@ export class PrService {
   /** The local clone "Apply" writes into, as it is right now. */
   async applyTarget(key: string): Promise<ApplyTarget> {
     const pr = await this.findPr(key)
-    const settings = this.settingsFor(`${pr.workspace}/${pr.repo}`)
+    const settings = this.settingsFor(prRepoId(pr))
     const path = settings.localPath || null
     if (!path || !this.d.workspaces) return { path, git: false, branch: null, onPrBranch: false, dirty: [] }
     const c = await this.d.workspaces.checkout(path)
@@ -1218,7 +1293,7 @@ export class PrService {
       }
       if (this.now() - Date.parse(last.at) < 3_600_000) continue
       const closed = [...(listing.prs.get('author:MERGED') ?? []), ...(listing.prs.get('author:DECLINED') ?? [])]
-        .filter((p) => `${p.workspace}/${p.repo}` === settings.id && p.updatedOn > last.at)
+        .filter((p) => prRepoId(p) === settings.id && p.updatedOn > last.at)
         .sort((a, b) => b.updatedOn.localeCompare(a.updatedOn))
       const pr = closed[0]
       if (!pr) continue
@@ -1265,13 +1340,13 @@ export class PrService {
     const last = this.lastLearnRun(settings.id)
     const since = last?.at ?? new Date(this.now() - LEARN_FIRST_DAYS * 86_400_000).toISOString()
     const prs = mine
-      .filter((p) => `${p.workspace}/${p.repo}` === settings.id && p.updatedOn > since)
+      .filter((p) => prRepoId(p) === settings.id && p.updatedOn > since)
       .sort((a, b) => b.updatedOn.localeCompare(a.updatedOn))
       .slice(0, LEARN_PRS)
     const comments: LearnComment[] = []
     const jira: LearnJira[] = []
     for (const pr of prs) {
-      const list = await this.d.bitbucket.listComments({ workspace: pr.workspace, slug: pr.repo }, pr.id).catch(() => [])
+      const list = await this.provider(settings.id).listComments(repoRef(settings), pr.id).catch(() => [])
       for (const c of list) {
         if (c.deleted || c.author.id === pr.author.id || isBugbotAuthor(c, settings.bugbotAuthor)) continue
         if (c.createdOn <= since || c.body.trim().length < 12) continue
@@ -1369,10 +1444,6 @@ export function parseKey(key: string): { repoId: string; id: number } {
   const m = /^(.+)#(\d+)$/.exec(key)
   if (!m) throw new Error(`Bad PR key ${key}`)
   return { repoId: m[1] as string, id: Number(m[2]) }
-}
-
-function ref(r: RepoSettings): RepoRef {
-  return { workspace: r.workspace, slug: r.slug }
 }
 
 export function today(now: number): string {

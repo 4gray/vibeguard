@@ -1,3 +1,5 @@
+import { isGitHubRepo } from '@shared/domain/repoIdentity'
+import { GitHubFolder, GitHubImport } from './GitHub'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { CriticalPath, EvalTrigger, JiraCreateSettings, RepoSettings, RuleLayer, Severity } from '@shared/types'
@@ -47,7 +49,7 @@ export function RepoSettingsScreen({ repoId, showHealth }: { repoId: string; sho
             </div>
           </div>
         </div></div>}
-        {repo && <RepoForm key={repo.id} initial={repo} showHealth={showHealth} />}
+        {repo && <RepoForm key={repo.id + (isGitHubRepo(repo.id) ? repo.localPath : '')} initial={repo} showHealth={showHealth} />}
       </main>
     </Shell>
   )
@@ -190,7 +192,8 @@ function RepoForm({ initial, showHealth }: { initial: RepoSettings; showHealth: 
     <div className="settings">
       <div className="form">
         <h1>{s.slug}</h1>
-        <div className="sub mono">{t.settings.repoSub(s.workspace, s.slug, homeShort(s.localPath))}</div>
+        <div className="sub mono">{isGitHubRepo(s.id) ? `${s.workspace}/${s.slug}` : t.settings.repoSub(s.workspace, s.slug, homeShort(s.localPath))}</div>
+        {isGitHubRepo(s.id) && <GitHubFolder repo={initial} dirty={dirty} />}
 
         <div className="sect">
           <h2>{t.settings.agent}</h2>
@@ -482,7 +485,7 @@ function Yaml({ text }: { text: string }) {
 
 // ---------- add repo ----------
 
-export function AddRepoScreen() {
+export function AddRepoScreen({ provider }: { provider?: 'github' }) {
   const qc = useQueryClient()
   const acc = useAccount().data
   const [typedWorkspace, setWorkspace] = useState<string | null>(null)
@@ -502,7 +505,14 @@ export function AddRepoScreen() {
       <main className="main">
         <div className="form">
           <h1>{t.settings.addTitle}</h1>
-          <div className="sub">{t.settings.addSub}</div>
+          <div className="seg" role="radiogroup" aria-label={t.github.provider}>
+            <button type="button" role="radio" aria-checked={provider !== 'github'} className={provider !== 'github' ? 'on' : undefined}
+              onClick={() => go({ screen: 'add-repo' })}>{t.account.bitbucket}</button>
+            <button type="button" role="radio" aria-checked={provider === 'github'} className={provider === 'github' ? 'on' : undefined}
+              onClick={() => go({ screen: 'add-repo', provider: 'github' })}>{t.github.name}</button>
+          </div>
+          {provider === 'github' ? (acc ? <GitHubImport account={acc} /> : <LoadingStatus />) : <>
+            <div className="sub">{t.settings.addSub}</div>
           <div className="sect">
             <div className="grid2">
               <div className="field">
@@ -534,6 +544,7 @@ export function AddRepoScreen() {
               {add.error && <span className="status bad">{errorText(add.error)}</span>}
             </div>
           </div>
+          </>}
         </div>
       </main>
     </Shell>

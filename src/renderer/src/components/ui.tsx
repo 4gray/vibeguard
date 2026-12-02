@@ -101,6 +101,12 @@ export function readinessText(r: Readiness): { text: string; cls: string } {
   const s = r.summary
   if (s.kind === 'ready') return { text: t.readiness.ready, cls: '' }
   if (s.kind === 'blockers') return { text: t.readiness.blockers(s.count), cls: 'bad' }
+  if (s.gate === 'merge') {
+    const merge = r.gates.find((g) => g.id === 'merge')?.detail
+    if (merge?.gate === 'merge' && !merge.hasConflicts && merge.state) {
+      return { text: t.github.merge[merge.state], cls: s.state === 'fail' ? 'bad' : 'quiet' }
+    }
+  }
   if (s.state === 'fail') return { text: t.readiness.fail[s.gate], cls: 'bad' }
   return { text: t.readiness.pending[s.gate], cls: s.gate === 'review' ? '' : 'quiet' }
 }
@@ -109,7 +115,11 @@ export function readinessShort(r: Readiness): { text: string; fail: boolean } {
   const s = r.summary
   if (s.kind === 'ready') return { text: t.readiness.short.ready, fail: false }
   if (s.kind === 'blockers') return { text: t.readiness.short.blockers(s.count), fail: true }
-  if (s.state === 'fail') return { text: t.readiness.short.fail[s.gate], fail: true }
+  if (s.state === 'fail') {
+    const merge = r.gates.find((g) => g.id === 'merge')?.detail
+    if (s.gate === 'merge' && merge?.gate === 'merge' && !merge.hasConflicts && merge.state) return { text: t.gates.names.merge, fail: true }
+    return { text: t.readiness.short.fail[s.gate], fail: true }
+  }
   return { text: t.readiness.short.pending[s.gate], fail: false }
 }
 

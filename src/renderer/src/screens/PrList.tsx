@@ -1,3 +1,4 @@
+import { isGitHubRepo } from '@shared/domain/repoIdentity'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import type { PrFilter, PrListResult, PrRow, PrSort } from '@shared/ipc'
@@ -79,7 +80,7 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
           </button>
         </div>
         {list.error && <div className="errline">{errorText(list.error)}</div>}
-        {!!data?.errors.length && <div className="errline" title={data.errors.join('\n')}>{t.list.errors}: {data.errors[0]}</div>}
+        {!!data?.errors.length && <div className="errline" title={data.errors.map(codeText).join('\n')}>{t.list.errors}: {codeText(data.errors[0] ?? '')}</div>}
         {assess.data?.errors.length ? <div className="errline">{assess.data.errors.map(codeText).join('; ')}</div> : null}
         <div className="tablewrap">
           {data?.notice ? (
@@ -220,7 +221,9 @@ function Row({ row, selected, onSelect, columns, expanded, toggle }: {
             <button type="button" className="linkish row-title" onClick={open}>{row.title}</button>
             {row.draft && <span className="draft">{t.list.draft}</span>}
           </div>
-          <div className="branch mono">{row.sourceBranch} → {row.destinationBranch}</div>
+          <div className="branch"><span className="mono">{row.sourceBranch} → {row.destinationBranch}</span>
+            {isGitHubRepo(row.repoId) && <span className="quiet"> · {t.github.name}</span>}
+          </div>
         </td>
         <td>
           {isOpen ? (

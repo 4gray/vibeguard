@@ -94,7 +94,7 @@ export class GitHubSession {
     try {
       return await this.fetcher(url, {
         ...init,
-        redirect: 'error',
+        redirect: init.redirect ?? 'error',
         signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout
       })
     } catch {
@@ -229,6 +229,33 @@ export class GitHubSession {
     }
   }
 
+  async publicActions(path: string): Promise<Response> {
+    try {
+      return await this.request(path)
+    } catch (e) {
+      // Public workflow and job metadata can be read anonymously when an installation lacks Actions access.
+      if (!(e instanceof GitHubHttpError) || e.message !== 'github-access') throw e
+      return this.api(path, undefined, {})
+    }
+  }
+
+  async actionLog(path: string, step: boolean): Promise<Response> {
+    const response = await this.request(path, {
+      redirect: 'manual',
+      ...(step ? { headers: { 'X-GitHub-Api-Version': '2026-03-10' } } : {})
+    })
+    if (response.ok) return response
+    const target = URL.parse(response.headers.get('location') ?? '')
+    if (!target || target.protocol !== 'https:' || target.username || target.password || target.port ||
+      !/(?:^|\.)(?:actions\.githubusercontent\.com|blob\.core\.windows\.net)$/.test(target.hostname)) {
+      throw new Error('github-request')
+    }
+    // The short-lived download URL grants access on its own. Never forward the GitHub token.
+    const download = await this.send(target.href, { credentials: 'omit' })
+    if (!download.ok) throw new GitHubHttpError(download.status, download.status === 429)
+    return download
+  }
+
   private async authorized(path: string, init: RequestInit): Promise<Response> {
     const session = this.read()
     if (!session) throw new Error('github-sign-in-required')
@@ -247,15 +274,15 @@ export class GitHubSession {
     }
   }
 
-  private async api(path: string, token: string, init: RequestInit): Promise<Response> {
+  private async api(path: string, token: string | undefined, init: RequestInit): Promise<Response> {
     const url = new URL(path, API)
     if (url.origin !== API || url.username || url.password) throw new Error('github-request')
     const headers = new Headers(init.headers)
     if (!headers.has('Accept')) headers.set('Accept', 'application/vnd.github+json')
-    headers.set('Authorization', `Bearer ${token}`)
-    headers.set('X-GitHub-Api-Version', '2022-11-28')
+    if (token) headers.set('Authorization', `Bearer ${token}`)
+    if (!headers.has('X-GitHub-Api-Version')) headers.set('X-GitHub-Api-Version', '2022-11-28')
     const response = await this.send(url.href, { ...init, headers })
-    if (!response.ok) {
+    if (!response.ok && !(init.redirect === 'manual' && response.status === 302)) {
       const limited = response.status === 429 || (response.status === 403 &&
         (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')))
       throw new GitHubHttpError(response.status, limited)

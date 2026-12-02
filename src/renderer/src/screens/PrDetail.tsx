@@ -26,6 +26,7 @@ import { FileTree } from '../components/FileTree'
 import { useFileInView } from '../lib/fileInView'
 import { useLineAsk } from '../lib/lineAsk'
 import { buildTimeNote, openStep, PipelineSteps } from '../components/Pipeline'
+import { GitHubCheckStatus, GitHubWorkflows } from '../components/GitHubWorkflows'
 import { AssessProgress } from '../components/AssessProgress'
 import { useAssessFeed } from '../lib/assessLive'
 
@@ -283,7 +284,7 @@ function useStuck(on: boolean) {
   return on && stuck
 }
 
-type FoldId = Gate['id'] | 'description' | 'context' | 'follow-ups'
+type FoldId = Gate['id'] | 'actions' | 'description' | 'context' | 'follow-ups'
 type Folds = Partial<Record<FoldId, boolean>>
 const sessionFolds = new Map<string, Folds>()
 
@@ -451,15 +452,22 @@ function PrFiles({ d, model, q }: { d: PrDetail; model: string; q: DiffQuery }) 
 
 // ---------- verdict ----------
 
-function gateDetail(g: Gate): string {
+function githubClosedLabel(d: PrDetail): string | undefined {
+  if (!d.github || d.pr.state === 'OPEN') return undefined
+  return d.pr.state === 'MERGED' ? t.list.merged : t.list.declined
+}
+
+function gateDetail(g: Gate, d: PrDetail): string {
   const x = g.detail
   switch (x.gate) {
     case 'pipeline':
+      if (d.github && x.status === 'none') return t.github.checkNone
       return x.status === 'failed' ? t.gates.pipeline.failed(x.failedStep?.split(':')[0]) : t.gates.pipeline[x.status]
     case 'review':
       return x.changesRequested ? t.gates.reviewChanges
         : x.decision === 'approved' ? t.github.reviewApproved
         : x.decision === 'required' ? t.github.reviewRequired
+        : githubClosedLabel(d) ? t.github.approvedCount(x.approved)
         : x.decision === 'unknown' ? t.github.reviewUnknown
         : t.gates.review(x.approved, x.required)
     case 'bugbot': {
@@ -473,7 +481,7 @@ function gateDetail(g: Gate): string {
       if (x.stale) return t.gates.rulesStale
       return t.gates.rulesCounts(x.fail, x.warn)
     case 'merge':
-      return x.hasConflicts ? t.gates.mergeConflict(x.files.length) : x.state ? t.github.merge[x.state] : t.gates.mergeOk
+      return githubClosedLabel(d) ?? (x.hasConflicts ? t.gates.mergeConflict(x.files.length) : x.state ? t.github.merge[x.state] : t.gates.mergeOk)
   }
 }
 
@@ -491,10 +499,11 @@ function Verdict({ d, onGate }: { d: PrDetail; onGate: (id: Gate['id']) => void 
   const running = useAssessFeed(d.row.key)?.running ?? false
   const busy = assess.isPending || running
   const [showFactors, setShowFactors] = useState(false)
+  const closed = githubClosedLabel(d)
   return (
-    <div className={'verdict pr-verdict' + (r.blockers ? ' blocking' : '')}>
+    <div className={'verdict pr-verdict' + (!closed && r.blockers ? ' blocking' : '')}>
       <div className="verdict-top">
-        <div><h2>{headline(r)}</h2><p>{a?.summary ?? (d.github ? t.github.noSummary : t.detail.noSummary)}</p></div>
+        <div><h2>{closed ?? headline(r)}</h2><p>{a?.summary ?? (d.github ? t.github.noSummary : t.detail.noSummary)}</p></div>
         <div className={'riskline ' + risk.level}>
           <div className="risk-summary">
             <span className="lvl">{t.risk.title(t.risk.levelLower[risk.level])}</span>
@@ -511,7 +520,7 @@ function Verdict({ d, onGate }: { d: PrDetail; onGate: (id: Gate['id']) => void 
         {r.gates.map((g) => (
           <li key={g.id} className={gateClass(g.state)}>
             <button type="button" onClick={() => onGate(g.id)}>
-              <i aria-hidden /><b>{d.github && g.id === 'pipeline' ? t.github.checks : t.gates.names[g.id]}</b><span className="gd">{gateDetail(g)}</span>
+              <i aria-hidden /><b>{d.github && g.id === 'pipeline' ? t.github.checks : t.gates.names[g.id]}</b><span className="gd">{gateDetail(g, d)}</span>
             </button>
           </li>
         ))}
@@ -639,7 +648,7 @@ function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Fo
   const merge = gates.find((g) => g.id === 'merge')?.detail
   const summary = (id: Gate['id']) => {
     const gate = gates.find((item) => item.id === id)
-    return gate && <span className={gate.state === 'fail' ? 'bad' : gate.state === 'warn' ? 'warn' : undefined}>{gateDetail(gate)}</span>
+    return gate && <span className={gate.state === 'fail' ? 'bad' : gate.state === 'warn' ? 'warn' : undefined}>{gateDetail(gate, d)}</span>
   }
   const fold = (id: FoldId, title: string, icon: IconName, note: ReactNode, meta: ReactNode, children: ReactNode) => {
     const expanded = folds[id] ?? gates.some((g) => g.id === id && g.state === 'fail')
@@ -659,10 +668,13 @@ function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Fo
         pipeline?.steps.find((step) => step.status === 'failed')?.name ?? summary('pipeline'),
         d.github ? pipeline?.steps.length : pipeline && ['#' + pipeline.buildNumber, pipeline.durationSec ? dur(pipeline.durationSec) : ''].filter(Boolean).join(' · '),
         d.github ? <GitHubChecks pipeline={pipeline} /> : <PipelineFold d={d} />)}
+      {d.github && fold('actions', t.github.workflows, 'flow', null, null, <GitHubWorkflows prKey={d.pr.key} head={d.pr.headCommit} />)}
       {fold('bugbot', t.detail.bugbot, 'bug', summary('bugbot'), open.length ? t.detail.notes(open.length) : '', <BugbotFold d={d} fix={fix} />)}
       {fold('rules', t.detail.rules, 'rules', summary('rules'), d.assessment ? t.detail.byRules(d.assessment.rules.length) : '', <RulesFold d={d} />)}
       {fold('description', t.detail.description, 'doc', desc, d.pr.author.displayName, <Description d={d} />)}
-      {fold('review', t.detail.review, 'users', summary('review'), d.github ? t.github.approvedCount(d.row.review.approved) : t.detail.needApprovals(d.mergeChecks.requiredApprovals), <ReviewsFold d={d} fix={fix} />)}
+      {fold('review', t.detail.review, 'users', summary('review'),
+        d.github ? (githubClosedLabel(d) ? null : t.github.approvedCount(d.row.review.approved)) : t.detail.needApprovals(d.mergeChecks.requiredApprovals),
+        <ReviewsFold d={d} fix={fix} />)}
       {fold('context', t.shell.context, 'link', d.jira?.summary, d.row.jiraKey, <ContextFold d={d} />)}
       {fold('follow-ups', t.followUps.prSection, 'next', followUps[0]?.title, followUps.length ? t.followUps.prSectionNote(followUps.length) : '', <FollowUpsBlock d={d} />)}
       {fold('merge', t.gates.names.merge, 'check', summary('merge'), null,
@@ -675,24 +687,25 @@ function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Fo
 
 function GitHubChecks({ pipeline }: { pipeline: PrDetail['pipeline'] }) {
   const g = t.github
-  if (!pipeline) return <p className="placeholder">{g.checkNone}</p>
+  const checksUrl = pipeline?.url
   return (
     <div>
-      {pipeline.checksIncomplete && <p className="help">{g.checksIncomplete}</p>}
-      {pipeline.steps.map((step) => {
+      {!pipeline && <p className="placeholder">{g.checkNone}</p>}
+      {pipeline?.checksIncomplete && <p className="help">{g.checksIncomplete}</p>}
+      {pipeline?.steps.map((step) => {
         const url = step.url
         return (
           <div className="line" key={step.id}>
             <span>{step.name}</span>
-            <span className={step.status === 'failed' || step.status === 'stopped' ? 'bad' : 'quiet'}>
-              {g.checkStatus[step.status]}
+            <span>
+              <GitHubCheckStatus check={step} />
               {url?.startsWith('https://github.com/') && <> {' · '}<button type="button" className="linkish"
                 onClick={() => void api.openExternal(url)}>{g.checkOpen}</button></>}
             </span>
           </div>
         )
       })}
-      {pipeline.url && <button type="button" className="linkish" onClick={() => void api.openExternal(pipeline.url!)}>{g.moreChecks}</button>}
+      {checksUrl && <button type="button" className="linkish" onClick={() => void api.openExternal(checksUrl)}>{g.moreChecks}</button>}
     </div>
   )
 }
@@ -759,7 +772,8 @@ function ReviewsFold({ d, fix }: { d: PrDetail; fix: Fix }) {
       {!d.pr.reviewers.length && <p className="placeholder">{t.detail.noReviewers}</p>}
       {d.pr.reviewers.map((r) => {
         const [label, tone] = r.state === 'approved' ? [t.detail.approved, '']
-          : r.state === 'changes_requested' ? [t.detail.changesRequested, 'bad'] : [t.detail.notLooked, 'quiet']
+          : r.state === 'changes_requested' ? [t.detail.changesRequested, 'bad']
+          : [r.state === 'commented' ? t.github.reviewCommented : t.detail.notLooked, 'quiet']
         return <div className="line" key={r.user.id}>
           <span className="k">{r.user.displayName}</span><span className={tone}>{label}</span>
         </div>

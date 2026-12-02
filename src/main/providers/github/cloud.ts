@@ -1,10 +1,10 @@
-import type { DiffFile, DiffStat, GitHubInstallation, GitHubRepository, MergeChecks, Pipeline, PipelineStatus, PipelineStep, PrActivity, PrComment, PrRole, PrState, PullRequest, Reviewer, UserRef } from '@shared/types'
+import type { DiffFile, DiffStat, GitHubInstallation, GitHubRepository, GitHubWorkflowRun, MergeChecks, Pipeline, PipelineStatus, PipelineStep, PrActivity, PrComment, PrRole, PrState, PullRequest, Reviewer, StepLog, UserRef } from '@shared/types'
 import { githubRepoId } from '@shared/domain/repoIdentity'
 import type { PullRequestProvider, RepoRef } from '../pullRequests'
-import type { GitHubSession } from './session'
+import { GitHubHttpError, type GitHubSession } from './session'
 
 interface User { id: number; login: string }
-interface Repo { id: number; name: string; full_name: string; owner: User }
+interface Repo { id: number; name: string; full_name: string; owner: User; private?: boolean }
 interface Installation { id: number; account: { login: string } | null; html_url?: string }
 interface Branch { ref: string; sha: string; repo: Repo | null }
 interface Pull {
@@ -38,15 +38,35 @@ interface Comment {
   original_line?: number | null
 }
 interface File { filename: string; status: string; additions: number; deletions: number }
-interface Check {
-  id: number
-  name: string
+interface GitHubResult {
   status: string
   conclusion: string | null
+}
+interface Check extends GitHubResult {
+  id: number
+  name: string
   started_at: string | null
   completed_at: string | null
   html_url?: string
   head_sha: string
+}
+interface WorkflowRun extends GitHubResult {
+  id: number
+  name: string
+  head_sha: string
+  run_attempt: number
+  html_url: string
+}
+interface WorkflowStep extends GitHubResult {
+  number: number
+  name: string
+  started_at: string | null
+  completed_at: string | null
+}
+interface WorkflowJob extends Check {
+  run_id: number
+  workflow_name?: string
+  steps?: WorkflowStep[]
 }
 interface Status { id: number; context: string; state: string; created_at: string; updated_at: string; target_url?: string }
 interface ThreadNode { isResolved: boolean; comments: { nodes: { id: string }[] } }
@@ -96,7 +116,9 @@ function reviewers(pr: PullRequest, reviews: Review[]): Reviewer[] {
         user: author,
         state: r.state === 'APPROVED' ? 'approved' : r.state === 'CHANGES_REQUESTED' ? 'changes_requested' : 'none'
       })
-    } else if (!byUser.has(author.id)) byUser.set(author.id, { user: author, state: 'none' })
+    } else if (r.state === 'COMMENTED' && (!byUser.has(author.id) || byUser.get(author.id)?.state === 'none')) {
+      byUser.set(author.id, { user: author, state: 'commented' })
+    }
   }
   return [...byUser.values()]
 }
@@ -114,12 +136,47 @@ function comment(c: Comment, kind: 0 | 1 | 2, resolved = false): PrComment {
   }
 }
 
-function checkStatus(c: Check): PipelineStatus {
+function checkStatus(c: GitHubResult): PipelineStatus {
   if (c.status === 'in_progress') return 'running'
   if (c.status !== 'completed') return 'pending'
   if (c.conclusion === 'success' || c.conclusion === 'skipped' || c.conclusion === 'neutral') return 'passed'
   if (c.conclusion === 'cancelled') return 'stopped'
   return c.conclusion ? 'failed' : 'pending'
+}
+
+function checkConclusion(c: GitHubResult): PipelineStep['conclusion'] {
+  return c.conclusion === 'skipped' || c.conclusion === 'neutral' ? c.conclusion : undefined
+}
+
+function timedStep(id: string, value: WorkflowStep | Check): PipelineStep {
+  const start = value.started_at
+  const end = value.completed_at
+  return {
+    id, name: value.name, status: checkStatus(value), conclusion: checkConclusion(value),
+    startedOn: start ?? undefined, completedOn: end ?? undefined,
+    durationSec: start && end ? Math.max(0, (Date.parse(end) - Date.parse(start)) / 1000) : undefined
+  }
+}
+
+async function logTail(response: Response, maxLength: number): Promise<{ text: string; truncated: boolean }> {
+  if (!response.body) return { text: '', truncated: false }
+  const decoder = new TextDecoder()
+  let text = ''
+  let truncated = false
+  for await (const chunk of response.body) {
+    text += decoder.decode(chunk, { stream: true })
+    if (text.length > maxLength) {
+      truncated = true
+      text = text.slice(-maxLength)
+    }
+  }
+  text += decoder.decode()
+  if (text.length > maxLength) {
+    truncated = true
+    text = text.slice(-maxLength)
+  }
+  if (truncated) text = text.slice(text.indexOf('\n') + 1)
+  return { text, truncated }
 }
 
 function statusState(c: Status): PipelineStatus {
@@ -141,19 +198,19 @@ export class GitHubProvider implements PullRequestProvider {
     return this.session.request(path).then((r) => r.json() as Promise<T>)
   }
 
-  private async *pages<T, Page = T[]>(path: string, items: (page: Page) => T[] = (p) => p as T[]): AsyncGenerator<T[]> {
+  private async *pages<T, Page = T[]>(path: string, items: (page: Page) => T[] = (p) => p as T[], publicActions = false): AsyncGenerator<T[]> {
     let next: string | undefined = path + (path.includes('?') ? '&' : '?') + 'per_page=100'
     while (next) {
-      const response = await this.session.request(next)
+      const response: Response = publicActions ? await this.session.publicActions(next) : await this.session.request(next)
       const page = (await response.json()) as Page
       yield items(page)
       next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1]
     }
   }
 
-  private async all<T, Page = T[]>(path: string, items?: (page: Page) => T[]): Promise<T[]> {
+  private async all<T, Page = T[]>(path: string, items?: (page: Page) => T[], publicActions = false): Promise<T[]> {
     const result: T[] = []
-    for await (const page of this.pages<T, Page>(path, items)) result.push(...page)
+    for await (const page of this.pages<T, Page>(path, items, publicActions)) result.push(...page)
     return result
   }
 
@@ -175,7 +232,7 @@ export class GitHubProvider implements PullRequestProvider {
       settingsUrl: html_url && /^https:\/\/github\.com\/(?:organizations\/[\w.-]+\/)?settings\/installations\/\d+$/.test(html_url)
         ? html_url : `https://github.com/settings/installations/${id}`,
       repositories: (await this.all<Repo, { repositories: Repo[] }>(`/user/installations/${id}/repositories`, (p) => p.repositories))
-        .map((r) => ({ id: r.id, name: r.name, owner: r.owner.login }))
+        .map((r) => ({ id: r.id, name: r.name, owner: r.owner.login, private: r.private }))
         .sort((a, b) => `${a.owner}/${a.name}`.localeCompare(`${b.owner}/${b.name}`))
     })))
   }
@@ -188,10 +245,11 @@ export class GitHubProvider implements PullRequestProvider {
     throw new Error('github-access')
   }
 
-  private async route(ref: RepoRef): Promise<{ ref: RepoRef; path: string }> {
-    const { owner, name } = await this.repository(ref.id ?? '')
+  private async route(ref: RepoRef): Promise<{ ref: RepoRef; path: string; publicRepo: boolean }> {
+    const { owner, name, private: isPrivate } = await this.repository(ref.id ?? '')
     return {
       ref: { id: ref.id, workspace: owner, slug: name },
+      publicRepo: isPrivate === false,
       path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
     }
   }
@@ -333,10 +391,7 @@ export class GitHubProvider implements PullRequestProvider {
     const latestStatuses = new Map<string, Status>()
     for (const s of statuses ?? []) if (!latestStatuses.has(s.context)) latestStatuses.set(s.context, s)
     const steps: PipelineStep[] = [
-      ...(checks ?? []).filter((c) => c.head_sha === pr.headCommit).map((c) => ({
-        id: `check:${c.id}`, name: c.name, status: checkStatus(c),
-        startedOn: c.started_at ?? undefined, completedOn: c.completed_at ?? undefined, url: c.html_url
-      })),
+      ...(checks ?? []).filter((c) => c.head_sha === pr.headCommit).map((c) => ({ ...timedStep(`check:${c.id}`, c), url: c.html_url })),
       ...[...latestStatuses.values()].map((s) => ({
         id: `status:${s.id}`, name: s.context, status: statusState(s),
         startedOn: s.created_at, completedOn: s.state === 'pending' ? undefined : s.updated_at, url: s.target_url
@@ -354,6 +409,62 @@ export class GitHubProvider implements PullRequestProvider {
   listRepoPipelines = async (): Promise<Pipeline[]> => []
   listPipelineSteps = async (): Promise<PipelineStep[]> => []
   getStepLog = async (): Promise<null> => null
+
+  async listWorkflows(repo: RepoRef, pr: PullRequest): Promise<GitHubWorkflowRun[]> {
+    const r = await this.route(repo)
+    const runs = await this.all<WorkflowRun, { workflow_runs: WorkflowRun[] }>(
+      `${r.path}/actions/runs?head_sha=${encodeURIComponent(pr.headCommit)}`, (p) => p.workflow_runs, r.publicRepo
+    )
+    return runs.filter((run) => run.head_sha === pr.headCommit).map((run) => ({
+      id: `${run.id}:${run.run_attempt}`, name: run.name, attempt: run.run_attempt,
+      status: checkStatus(run), conclusion: checkConclusion(run), url: run.html_url
+    }))
+  }
+
+  private async workflowJobs(r: { path: string; publicRepo: boolean }, pr: PullRequest, runId: string): Promise<WorkflowJob[]> {
+    const match = /^(\d+):([1-9]\d*)$/.exec(runId)
+    if (!match) throw new Error('github-request')
+    const jobs = await this.all<WorkflowJob, { jobs: WorkflowJob[] }>(
+      `${r.path}/actions/runs/${match[1]}/attempts/${match[2]}/jobs`, (p) => p.jobs, r.publicRepo
+    )
+    return jobs.filter((job) => job.head_sha === pr.headCommit && String(job.run_id) === match[1])
+  }
+
+  async listWorkflowJobs(repo: RepoRef, pr: PullRequest, runId: string): Promise<PipelineStep[]> {
+    const jobs = await this.workflowJobs(await this.route(repo), pr, runId)
+    return jobs.map((job) => ({ ...timedStep(`actions:${runId}:${job.id}`, job), url: job.html_url }))
+  }
+
+  async workflowLog(repo: RepoRef, pr: PullRequest, pipelineId: string, stepId: string, maxLength: number): Promise<StepLog> {
+    const match = /^actions:(\d+:[1-9]\d*):(\d+)$/.exec(pipelineId)
+    if (!match) throw new Error('github-request')
+    const r = await this.route(repo)
+    const jobs = await this.workflowJobs(r, pr, match[1]!)
+    const job = jobs.find((entry) => String(entry.id) === match[2])
+    if (!job) throw new Error('github-actions-job-missing')
+    const wholeJob = timedStep('job', job)
+    const steps = [wholeJob, ...(job.steps ?? []).map((step) => timedStep(String(step.number), step))]
+    const selected = steps.find((step) => step.id === stepId)
+    if (!selected) throw new Error('github-actions-job-missing')
+    const metadata = {
+      name: job.workflow_name || job.name, id: pipelineId, buildNumber: job.run_id, status: wholeJob.status,
+      commit: job.head_sha, createdOn: job.started_at ?? pr.updatedOn, completedOn: wholeJob.completedOn,
+      durationSec: wholeJob.durationSec, url: job.html_url, steps
+    }
+    const base = { steps, job: metadata }
+    if (!selected.startedOn || selected.conclusion === 'skipped') return { ...base, text: '', truncated: false, missing: true }
+    const path = `${r.path}/actions/jobs/${job.id}${stepId === 'job' ? '' : `/steps/${stepId}`}/logs`
+    try {
+      const log = await logTail(await this.session.actionLog(path, stepId !== 'job'), maxLength)
+      return { ...base, ...log, missing: !log.text }
+    } catch (e) {
+      if (e instanceof GitHubHttpError && e.status === 403 && e.message === 'github-access') {
+        return { ...base, text: '', truncated: false, missing: true, unavailable: 'permissions' }
+      }
+      if (e instanceof GitHubHttpError && [404, 410].includes(e.status)) return { ...base, text: '', truncated: false, missing: true }
+      throw e
+    }
+  }
 
   async listActivity(repo: RepoRef, id: number): Promise<PrActivity[]> {
     const r = await this.route(repo)

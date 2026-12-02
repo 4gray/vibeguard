@@ -55,7 +55,9 @@ function setup() {
   const fixture = {
     installed: true, checks: 'success', statuses: 'success',
     signals: { headRefOid: head, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: 'APPROVED' },
-    signalError: false
+    signalError: false, publicRepo: false, actionsDenied: false, logDenied: false,
+    logUrl: 'https://fixture.blob.core.windows.net/actions/fixtures?signature=synthetic',
+    logText: 'Prepare fixture\nCheck fixture output\nDone\n'
   }
   const route = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input))
@@ -67,8 +69,18 @@ function setup() {
       if (p.endsWith('/pullrequests/413/diffstat')) return recorded('diffstat-413.json')
       return Response.json({ values: [] })
     }
+    const headers = new Headers(init?.headers)
+    if (url.hostname === 'fixture.blob.core.windows.net') {
+      expect(headers.has('Authorization')).toBe(false)
+      expect(init?.credentials).toBe('omit')
+      expect(init?.redirect).toBe('error')
+      return new Response(fixture.logText)
+    }
     expect(url.origin).toBe('https://api.github.com')
-    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer ghu_synthetic_test')
+    if (p.includes('/actions/') && !p.endsWith('/logs') && fixture.actionsDenied) {
+      if (headers.has('Authorization')) return Response.json({}, { status: 403 })
+      expect(fixture.publicRepo).toBe(true)
+    } else expect(headers.get('Authorization')).toBe('Bearer ghu_synthetic_test')
     if (p === '/user') return Response.json(user)
     if (p === '/user/installations' && !url.searchParams.has('page')) {
       const link = '<https://api.github.com/user/installations?per_page=100&page=2>; rel="next"'
@@ -77,7 +89,28 @@ function setup() {
     if (p === '/user/installations') return Response.json({ installations: fixture.installed ? [
       { id: 54, account: { login: 'acme' }, html_url: 'https://github.com/organizations/acme/settings/installations/54' }
     ] : [] })
-    if (p === '/user/installations/54/repositories') return Response.json({ repositories: [repo] })
+    if (p === '/user/installations/54/repositories') return Response.json({ repositories: [{ ...repo, private: !fixture.publicRepo }] })
+    if (p.endsWith('/actions/runs')) {
+      expect(url.searchParams.get('head_sha')).toBe(head)
+      const run = { id: 700, name: 'CI', head_sha: head, run_attempt: 2, status: 'completed', conclusion: 'success', html_url: 'https://github.com/acme/payments-api/actions/runs/700' }
+      return Response.json({ workflow_runs: [run, { ...run, id: 701, head_sha: 'f'.repeat(40) }] })
+    }
+    if (p.endsWith('/actions/runs/700/attempts/2/jobs')) {
+      const job = {
+        id: 810, run_id: 700, head_sha: head, name: 'Unit tests', workflow_name: 'CI', status: 'completed', conclusion: 'success',
+        started_at: date, completed_at: date, html_url: 'https://github.com/acme/payments-api/actions/runs/700/job/810',
+        steps: [
+          { number: 1, name: 'Run the suite', status: 'completed', conclusion: 'success', started_at: date, completed_at: date },
+          { number: 2, name: 'Publish test data', status: 'completed', conclusion: 'skipped', started_at: null, completed_at: null }
+        ]
+      }
+      return Response.json({ jobs: [job, { ...job, id: 811, head_sha: 'f'.repeat(40) }] })
+    }
+    if (/\/actions\/jobs\/810(?:\/steps\/1)?\/logs$/.test(p)) {
+      expect(headers.get('X-GitHub-Api-Version')).toBe(p.includes('/steps/') ? '2026-03-10' : '2022-11-28')
+      expect(init?.redirect).toBe('manual')
+      return fixture.logDenied ? Response.json({}, { status: 403 }) : new Response(null, { status: 302, headers: { Location: fixture.logUrl } })
+    }
     if (p === '/repos/acme/payments-api/pulls') return Response.json(url.searchParams.get('state') === 'open' ? [
       pull,
       { ...pull, number: 414, title: 'Verify the reporting rule', user: reviewer, requested_reviewers: [user] }
@@ -85,11 +118,17 @@ function setup() {
     const prNumber = /\/pulls\/(413|414|415)(?:\/|$)/.exec(p)?.[1]
     if (p === `/repos/acme/payments-api/pulls/${prNumber}`) {
       if (new Headers(init?.headers).get('accept') === 'application/vnd.github.diff') return new Response(patch)
-      return Response.json({ ...pull, number: Number(prNumber), state: prNumber === '415' ? 'closed' : 'open', ...(prNumber === '414'
+      return Response.json({ ...pull, number: Number(prNumber), ...(prNumber === '415' ? { state: 'closed', merged_at: date } : {}), ...(prNumber === '414'
         ? { title: 'Verify the reporting rule', user: reviewer, requested_reviewers: [user] } : {}) })
     }
     if (p.endsWith('/files')) return Response.json([{ filename: 'src/ledger.ts', status: 'modified', additions: 1, deletions: 1 }])
-    if (p.endsWith('/reviews')) return Response.json([{ id: 10, state: 'APPROVED', user: reviewer, body: 'Looks correct.', submitted_at: date }])
+    if (p.endsWith('/reviews')) return Response.json([
+      { id: 10, state: 'APPROVED', user: reviewer, body: 'Looks correct.', submitted_at: date },
+      ...(prNumber === '415' ? [
+        { id: 11, state: 'COMMENTED', user: reviewer, body: 'One more note.', submitted_at: date },
+        { id: 12, state: 'COMMENTED', user: { id: 35, login: 'fixture-commenter' }, body: 'An example review.', submitted_at: date }
+      ] : [])
+    ])
     if (p.includes('/issues/') && p.endsWith('/comments')) return Response.json([{ id: 10, user, body: 'Example discussion.', created_at: date }])
     if (p.endsWith('/comments')) return Response.json([
       { id: 10, node_id: 'fixture-comment', user: reviewer, body: 'Example inline note.', created_at: date, path: 'src/ledger.ts', line: 1 },
@@ -143,7 +182,7 @@ describe('GitHub import alongside Bitbucket', () => {
     await api.saveBitbucket({ email: 'fixture@example.com', token: 'fixture-bb-token', workspace: 'acme' })
     expect((await api.getAccount()).demoMode).toBe(true)
     const installations = await api.listGitHubInstallations()
-    expect(installations[0]?.repositories).toEqual([{ id: 42, owner: 'acme', name: 'payments-api' }])
+    expect(installations[0]?.repositories).toEqual([{ id: 42, owner: 'acme', name: 'payments-api', private: true }])
     await api.openGitHubInstallation(54)
     expect(opened.at(-1)).toBe('https://github.com/organizations/acme/settings/installations/54')
     await api.openGitHubInstallation()
@@ -187,6 +226,69 @@ describe('GitHub import alongside Bitbucket', () => {
     await api.disconnectGitHub()
     expect(await api.getRepos()).toHaveLength(2)
     expect((await api.getAccount()).connections.bitbucket.configured).toBe(true)
+  })
+
+  it('uses the fetched checks for the merged PR detail summary', async () => {
+    const { api, route } = setup()
+    await api.importGitHubRepository(42)
+    const list = await api.listPrs({ state: 'MERGED', filter: { kind: 'repo', repoId }, sort: 'readiness' })
+    expect(list.groups.flatMap((group) => group.rows).map((row) => row.id)).toEqual([415])
+    expect(route.mock.calls.some(([url]) => new URL(String(url)).pathname.endsWith('/pulls/415'))).toBe(false)
+
+    const detail = await api.getPr('github:42#415')
+    expect(detail.pr.state).toBe('MERGED')
+    expect(detail.pr.reviewers.map((review) => review.state)).toEqual(['approved', 'commented'])
+    expect(detail.pipeline?.status).toBe('passed')
+    expect(detail.row.pipeline.status).toBe('passed')
+    expect(gateById(detail.row.readiness, 'pipeline')).toMatchObject({ state: 'pass', detail: { status: 'passed' } })
+
+    await api.importGitHubRepository(42)
+    route.mockClear()
+    expect((await api.getPr('github:42#415')).row.pipeline.status).toBe('passed')
+    expect(route.mock.calls.some(([url]) => new URL(String(url)).pathname.endsWith('/pulls'))).toBe(false)
+  })
+
+  it('reads the current head’s workflow and pinned attempt, job, and step logs', async () => {
+    const { api, route, fixture, vault } = setup()
+    await api.importGitHubRepository(42)
+    const runs = await api.listGitHubWorkflows(key)
+    expect(runs).toMatchObject([{ id: '700:2', attempt: 2, name: 'CI', status: 'passed' }])
+    const jobs = await api.listGitHubJobs(key, runs[0]!.id)
+    expect(jobs).toMatchObject([{ id: 'actions:700:2:810', name: 'Unit tests', status: 'passed' }])
+    const pipeline = jobs[0]!.id
+    const full = await api.getStepLog(key, pipeline, 'job')
+    expect(full).toMatchObject({ job: { name: 'CI', status: 'passed' }, missing: false, text: fixture.logText })
+    expect(full.steps.map((s) => [s.id, s.conclusion])).toEqual([['job', undefined], ['1', undefined], ['2', 'skipped']])
+    expect((await api.getStepLog(key, pipeline, '1')).text).toBe(fixture.logText)
+    expect((await api.getStepLog(key, pipeline, '2')).missing).toBe(true)
+    await expect(api.getStepLog(key, 'actions:700:2:811', 'job')).rejects.toThrow('github-actions-job-missing')
+    expect(route.mock.calls.some(([url]) => String(url).includes('/steps/2/logs'))).toBe(false)
+
+    const provider = new GitHubProvider(new GitHubSession(vault, registration, route))
+    const ref = { id: repoId, workspace: repo.owner.login, slug: repo.name }
+    const pr = await provider.getPullRequest(ref, 413)
+    expect(await provider.workflowLog(ref, pr, pipeline, 'job', 12)).toMatchObject({ text: 'Done\n', truncated: true })
+
+    fixture.logDenied = true
+    expect(await api.getStepLog(key, pipeline, 'job')).toMatchObject({
+      unavailable: 'permissions', missing: true, job: { name: 'CI' }
+    })
+    fixture.logDenied = false
+    fixture.logUrl = 'http://localhost:1200/not-a-log'
+    await expect(api.getStepLog(key, pipeline, 'job')).rejects.toThrow('github-request')
+    expect(route.mock.calls.some(([url]) => String(url).includes('localhost:1200'))).toBe(false)
+  })
+
+  it('reads public workflow metadata when the installed app lacks Actions access', async () => {
+    const { api, route, fixture } = setup()
+    fixture.actionsDenied = true
+    await api.importGitHubRepository(42)
+    await expect(api.listGitHubWorkflows(key)).rejects.toThrow('github-access')
+    fixture.publicRepo = true
+    await api.listGitHubInstallations()
+    expect(await api.listGitHubWorkflows(key)).toMatchObject([{ id: '700:2' }])
+    expect(await api.listGitHubJobs(key, '700:2')).toMatchObject([{ id: 'actions:700:2:810' }])
+    expect(route.mock.calls.filter(([url, init]) => String(url).includes('/actions/runs') && !new Headers(init?.headers).has('Authorization'))).toHaveLength(2)
   })
 
   it('validates a matching remote before binding a checkout and keeps GitHub worktrees separate', async () => {

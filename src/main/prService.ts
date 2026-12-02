@@ -277,7 +277,7 @@ export class PrService {
   }
 
   /** Builds rows for a set of PRs, with stacks detected among them. */
-  private async rowsFor(prs: PullRequest[]): Promise<{ rows: PrRow[]; stacks: Stack[] }> {
+  private async rowsFor(prs: PullRequest[], detail?: PrSnapshot): Promise<{ rows: PrRow[]; stacks: Stack[] }> {
     const stacks: Stack[] = []
     const byRepo = new Map<string, PullRequest[]>()
     for (const pr of prs) {
@@ -299,8 +299,9 @@ export class PrService {
     const rows = await Promise.all(
       prs.map(async (pr) => {
         const settings = this.settingsFor(prRepoId(pr))
-        const snap =
-          pr.state === 'OPEN'
+        const snap = detail?.pr.key === pr.key
+          ? detail
+          : pr.state === 'OPEN'
             ? await this.snapshot(pr)
             : {
                 pr,
@@ -460,12 +461,13 @@ export class PrService {
   }
 
   private async findPr(key: string): Promise<PullRequest> {
-    const listing = await this.load()
-    for (const list of listing.prs.values()) {
+    const { repoId, id } = parseKey(key)
+    // A GitHub PR can open while the repository's paginated history is refreshing.
+    const listing = isGitHubRepo(repoId) ? this.listing : await this.load()
+    for (const list of listing?.prs.values() ?? []) {
       const pr = list.find((p) => p.key === key)
       if (pr) return pr
     }
-    const { repoId, id } = parseKey(key)
     return this.provider(repoId).getPullRequest(repoRef(this.settingsFor(repoId)), id)
   }
 
@@ -474,14 +476,15 @@ export class PrService {
     const { pr } = snap
     const repoId = prRepoId(pr)
     const settings = this.settingsFor(repoId)
-    const listing = await this.load()
+    const github = isGitHubRepo(repoId)
+    const listing = github ? this.listing : await this.load()
     const siblings = pr.state === 'OPEN'
-      ? (listing.prs.get(isGitHubRepo(repoId) ? `${repoId}:OPEN` : 'author:OPEN') ?? []).filter((p) => prRepoId(p) === repoId)
+      ? (listing?.prs.get(github ? `${repoId}:OPEN` : 'author:OPEN') ?? []).filter((p) => prRepoId(p) === repoId)
       : [pr]
     const candidates = [...siblings.filter((p) => p.key !== pr.key), pr]
-    const stackKeys = isGitHubRepo(repoId) ? this.d.git.detectStacks(candidates).find((stack) => stack.prKeys.includes(key))?.prKeys : undefined
+    const stackKeys = github ? this.d.git.detectStacks(candidates).find((stack) => stack.prKeys.includes(key))?.prKeys : undefined
     const scope = stackKeys ? candidates.filter((p) => stackKeys.includes(p.key)) : candidates
-    const { rows, stacks } = await this.rowsFor(scope)
+    const { rows, stacks } = await this.rowsFor(scope, snap)
     const row = rows.find((r) => r.key === key) as PrRow
     const stack = stacks.find((s) => s.prKeys.includes(key))
     const assessment = this.assessment(key)
@@ -893,6 +896,9 @@ export class PrService {
   async stepLog(key: string, pipelineId: string, stepId: string): Promise<StepLog> {
     const { repoId } = parseKey(key)
     const repo = repoRef(this.settingsFor(repoId))
+    if (isGitHubRepo(repoId) && this.d.github) {
+      return this.d.github.workflowLog(repo, await this.findPr(key), pipelineId, stepId, STEP_LOG_CAP)
+    }
     const provider = this.provider(repoId)
     const [steps, log] = await Promise.all([
       provider.listPipelineSteps(repo, pipelineId, { excerpts: false }),

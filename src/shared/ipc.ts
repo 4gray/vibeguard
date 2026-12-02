@@ -1,4 +1,4 @@
-import type { GitHubDeviceCode, GitHubInstallation, PrComment } from './types'
+import type { GitHubDeviceCode, GitHubInstallation, GitHubWorkflowRun, PipelineStep, PrComment } from './types'
 import type { LinkedRequirement, RequirementAction, RequirementImport, RequirementImportInput } from './requirements'
 import type { Appearance } from './themes'
 import type { WatchEvent, WatchPrefs } from './domain/watch'
@@ -328,6 +328,8 @@ export interface VibeApi {
   getPrDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'github' | 'demo' | 'none' }>
   /** one pipeline step's log, with the pipeline's steps as they are now */
   getStepLog(key: string, pipelineId: string, stepId: string): Promise<StepLog>
+  listGitHubWorkflows(key: string): Promise<GitHubWorkflowRun[]>
+  listGitHubJobs(key: string, runId: string): Promise<PipelineStep[]>
   applyTarget(key: string): Promise<ApplyTarget>
   /** writes the selected files of the change into the local clone, uncommitted */
   applyChange(key: string, id: string, files: string[]): Promise<ChangeProposal>
@@ -478,6 +480,8 @@ export const API_METHODS = [
   'getChange',
   'getPrDiff',
   'getStepLog',
+  'listGitHubWorkflows',
+  'listGitHubJobs',
   'applyTarget',
   'applyChange',
   'discardChange',

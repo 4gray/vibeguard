@@ -12,6 +12,7 @@ import { SEVERITIES } from '@shared/types'
 import { HARNESS_PATH, toHarnessYaml, triggerFromYaml } from '@shared/domain/harness'
 import { githubRepoId, isGitHubRepo, prRepoId } from '@shared/domain/repoIdentity'
 import { GitHubProvider } from './providers/github/cloud'
+import { repoRef } from './providers/pullRequests'
 import { DEVICE_URL, GitHubSession, type GitHubRegistration } from './providers/github/session'
 import type { BitbucketProvider } from './providers/bitbucket/types'
 import { FixtureBitbucketProvider } from './providers/bitbucket/fixture'
@@ -741,6 +742,14 @@ export class AppController {
       getChange: (key, id) => this.service.getChange(key, id),
       getPrDiff: (key) => this.service.prDiff(key),
       getStepLog: (key, pipelineId, stepId) => this.service.stepLog(key, pipelineId, stepId),
+      listGitHubWorkflows: async (key) => {
+        const pr = await this.service.pullRequest(key)
+        return this.github.listWorkflows(repoRef(this.repoById(prRepoId(pr))), pr)
+      },
+      listGitHubJobs: async (key, runId) => {
+        const pr = await this.service.pullRequest(key)
+        return this.github.listWorkflowJobs(repoRef(this.repoById(prRepoId(pr))), pr, runId)
+      },
       applyTarget: (key) => this.service.applyTarget(key),
       applyChange: (key, id, files) => this.service.applyChange(key, id, files),
       discardChange: (key, id) => this.service.discardChange(key, id),

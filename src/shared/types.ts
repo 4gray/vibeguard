@@ -13,8 +13,7 @@ export interface UserRef {
 
 export interface Reviewer {
   user: UserRef
-  /** approved / changes_requested / none */
-  state: 'approved' | 'changes_requested' | 'none'
+  state: 'approved' | 'changes_requested' | 'commented' | 'none'
 }
 
 export interface PullRequest {
@@ -67,7 +66,7 @@ export interface PrComment {
 export type PipelineStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped'
 
 export interface PipelineStep {
-  /** Bitbucket step uuid, with braces */
+  /** Provider step or job identifier. */
   id: string
   name: string
   status: PipelineStatus
@@ -78,6 +77,7 @@ export interface PipelineStep {
   /** short failure excerpt for failed steps */
   failureExcerpt?: string
   url?: string
+  conclusion?: 'skipped' | 'neutral'
 }
 
 export interface Pipeline {
@@ -90,7 +90,7 @@ export interface Pipeline {
   durationSec?: number
   createdOn: string
   completedOn?: string
-  /** the build on bitbucket.org */
+  /** The build or job on its provider. */
   url?: string
   /** branch it ran on; set by the repo-wide listing the metrics read */
   branch?: string
@@ -104,8 +104,15 @@ export interface StepLog {
   text: string
   /** the log was longer than the cap; `text` is its tail */
   truncated: boolean
-  /** Bitbucket has no log for this step yet (pending, or still starting) */
+  /** The provider has no log for this step. */
   missing: boolean
+  /** GitHub Actions job details for the log viewer. */
+  job?: Pipeline & { name: string }
+  unavailable?: 'permissions'
+}
+
+export interface GitHubWorkflowRun extends Pick<PipelineStep, 'id' | 'name' | 'status' | 'url' | 'conclusion'> {
+  attempt: number
 }
 
 export interface MergeChecks {
@@ -437,6 +444,7 @@ export interface GitHubRepository {
   id: number
   owner: string
   name: string
+  private?: boolean
 }
 
 export interface GitHubDeviceCode {

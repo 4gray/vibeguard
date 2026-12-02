@@ -1,15 +1,16 @@
-import type { MetricsScope, Pipeline, PipelineRun, PrFlow, PrJourney, PullRequest, RepoMetrics, RepoSettings, UserRef } from '@shared/types'
+import type { MetricsScope, Pipeline, PipelineRun, PrFlow, PrJourney, PullRequest, RepoMetrics, RepoSettings } from '@shared/types'
 import { computeMetrics, flowFrom, journeyFrom } from '@shared/domain/metrics'
-import type { BitbucketProvider } from './providers/bitbucket/types'
+import type { PullRequestProvider } from './providers/pullRequests'
+import { repoRef } from './providers/pullRequests'
+import { prRepoId } from '@shared/domain/repoIdentity'
 import type { Store } from './store/types'
 import type { SpendLedger } from './prService'
 
 export interface MetricsDeps {
   /** getters: the app swaps them when demo mode is switched */
   store: () => Store
-  bitbucket: () => BitbucketProvider
+  provider: (repoId: string) => PullRequestProvider
   repos: () => RepoSettings[]
-  me: () => Promise<UserRef>
   now?: () => number
 }
 
@@ -107,7 +108,7 @@ export class MetricsBox {
       runs: cache.runs,
       assessments,
       scope: opts.scope,
-      me: await this.d.me(),
+      me: await this.d.provider(repoId).whoAmI(),
       weeks,
       now: this.now()
     })
@@ -133,7 +134,7 @@ export class MetricsBox {
 
   private async doSync(repoId: string, weeks: number, force: boolean): Promise<MetricsCache> {
     const settings = this.settings(repoId)
-    const repo = { workspace: settings.workspace, slug: settings.slug }
+    const repo = repoRef(settings)
     const cache = this.cache(repoId)
     const now = this.now()
     const need = now - weeks * WEEK
@@ -144,7 +145,7 @@ export class MetricsBox {
     // new since the last sync (a day of overlap for clock skew), or the whole window the first time
     const from = covered && cache.syncedAt ? Date.parse(cache.syncedAt) - DAY : need
     const fromIso = new Date(from).toISOString()
-    const bb = this.d.bitbucket()
+    const bb = this.d.provider(repoId)
     try {
       const [merged, declined] = await Promise.all([
         bb.listRepoPullRequests(repo, 'MERGED', fromIso),
@@ -191,14 +192,16 @@ export class MetricsBox {
 
   /** One PR's path and how it compares; reads its feed fresh, the repo history from the cache. */
   async journey(pr: PullRequest): Promise<PrJourney> {
-    const repoId = `${pr.workspace}/${pr.repo}`
+    const repoId = prRepoId(pr)
     const settings = this.settings(repoId)
-    const repo = { workspace: pr.workspace, slug: pr.repo }
-    const bb = this.d.bitbucket()
+    const repo = repoRef(settings)
+    const bb = this.d.provider(repoId)
     const [activity, diff, pipelines] = await Promise.all([
       bb.listActivity(repo, pr.id),
       bb.getDiffStat(repo, pr.id).catch(() => null),
-      bb.listPipelines(repo, pr.sourceBranch).catch(() => [] as Pipeline[])
+      bb.getHeadChecks
+        ? bb.getHeadChecks(repo, pr).then((checks) => checks ? [checks] : []).catch(() => [])
+        : bb.listPipelines(repo, pr.sourceBranch).catch(() => [] as Pipeline[])
     ])
     const runs = await Promise.all(
       pipelines.map(async (p) => {

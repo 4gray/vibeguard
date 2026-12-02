@@ -1,11 +1,11 @@
 <div align="center">
   <img src="build/icon.png" width="128" height="128" alt="VibeGuard app icon">
   <h1>VibeGuard</h1>
-  <p>A macOS desktop app for reviewing Bitbucket Cloud pull requests.</p>
+  <p>A macOS desktop app for reviewing Bitbucket Cloud and GitHub.com pull requests.</p>
   <p><a href="#install"><img src="https://img.shields.io/badge/Install_on-macOS-24292f?style=for-the-badge&logo=apple&logoColor=white" alt="Install VibeGuard on macOS"></a></p>
 </div>
 
-See which pull requests are ready to merge, what’s blocking them, and which changes raise merge risk. VibeGuard brings Bitbucket pipelines and reviews, Jira tickets, Confluence rules, and Cursor into one workspace.
+See which pull requests are ready to merge, what’s blocking them, and which changes raise merge risk. VibeGuard brings pull requests, checks and reviews, Jira tickets, Confluence rules, and Cursor into one workspace.
 
 ## Key features
 

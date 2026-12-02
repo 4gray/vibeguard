@@ -21,6 +21,17 @@ Open Settings from the avatar at the bottom of the sidebar. Use **Settings → C
 
 Reading Bitbucket branch restrictions requires repository admin access. When VibeGuard cannot read those restrictions, it assumes zero required approvals.
 
+## Connect GitHub.com
+
+1. In **Settings → Connections → GitHub**, select **Sign in to GitHub** and enter the one-time code on GitHub in your browser.
+2. Select **Choose repositories**. Install the GitHub App on the repositories you want to review, request access if needed, or change an existing installation with **Manage access**.
+3. Choose **Refresh access**, select a repository, and open it to see its PRs.
+4. To use local rules and PR worktrees, open that repository’s settings and **Attach folder**. Choose an existing checkout with a matching GitHub remote.
+
+GitHub and Bitbucket repositories can be open in the same workspace. Builds without a GitHub App registration show a setup message in Connections. [Configure a development or release build](DEVELOPMENT.md#githubcom-device-flow).
+
+Open **Checks** on a GitHub PR to see its check runs and commit statuses. In the adjacent **GitHub Actions** section, expand a workflow to see jobs and open a job or step log. Private repositories need **Actions: Read-only**. If a log is unavailable, you can open the job on GitHub.
+
 ## Connect Cursor
 
 1. In **Settings → Connections**, select **Sign in with Cursor** or paste an API key from **Cursor Dashboard → API Keys**. Browser sign-in creates a key named **VibeGuard** in the dashboard. Connections shows when the key expires.

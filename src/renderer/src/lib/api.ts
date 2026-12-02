@@ -181,7 +181,7 @@ export function errorText(e: unknown): string {
 /** "acme/x#1: cursor-auth" → "acme/x#1: Cursor rejected the key…" */
 export function codeText(m: string): string {
   const codes = t.errors.codes as Record<string, string>
-  const pre = /^(.+#\d+): (.+)$/.exec(m)
+  const pre = /^(.+): ((?:github|bitbucket)-[a-z-]+)$/.exec(m) ?? /^(.+#\d+): (.+)$/.exec(m)
   if (pre) return `${pre[1]}: ${codes[pre[2] as string] ?? pre[2]}`
   // "jira-missing: Team" → "Fill in: Team"
   const withDetail = /^([a-z][a-z-]+): (.+)$/.exec(m)

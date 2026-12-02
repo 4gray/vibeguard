@@ -12,7 +12,7 @@ export type Route =
   | { screen: 'metrics'; repoId: string }
   | { screen: 'health'; repoId: string }
   | { screen: 'rules'; repoId: string; id?: string }
-  | { screen: 'add-repo' }
+  | { screen: 'add-repo'; provider?: 'github' }
   | { screen: 'account' }
   | { screen: 'models' }
   | { screen: 'company-rules' }
@@ -46,7 +46,7 @@ export function parseRoute(hash: string): Route {
     case 'rules':
       return parts[2] ? { screen: 'rules', repoId: parts[1] ?? '', id: parts[2] } : { screen: 'rules', repoId: parts[1] ?? '' }
     case 'add-repo':
-      return { screen: 'add-repo' }
+      return parts[1] === 'github' ? { screen: 'add-repo', provider: 'github' } : { screen: 'add-repo' }
     case 'account':
       return { screen: 'account' }
     case 'models':
@@ -103,7 +103,7 @@ export function href(r: Route): string {
     case 'rules':
       return `#/rules/${e(r.repoId)}${r.id ? `/${e(r.id)}` : ''}`
     case 'add-repo':
-      return '#/add-repo'
+      return r.provider ? '#/add-repo/github' : '#/add-repo'
     case 'account':
       return '#/account'
     case 'models':

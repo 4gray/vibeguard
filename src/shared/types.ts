@@ -13,12 +13,11 @@ export interface UserRef {
 
 export interface Reviewer {
   user: UserRef
-  /** approved / changes_requested / none */
-  state: 'approved' | 'changes_requested' | 'none'
+  state: 'approved' | 'changes_requested' | 'commented' | 'none'
 }
 
 export interface PullRequest {
-  /** "<workspace>/<repo>#<id>" — unique across repos */
+  /** "<repo ID>#<number>" */
   key: string
   workspace: string
   repo: string
@@ -36,6 +35,8 @@ export interface PullRequest {
   url: string
   reviewers: Reviewer[]
   commentCount: number
+  /** Owner and repository of a GitHub fork head, when present. */
+  headRepository?: string
 }
 
 export interface DiffFile {
@@ -65,7 +66,7 @@ export interface PrComment {
 export type PipelineStatus = 'pending' | 'running' | 'passed' | 'failed' | 'stopped'
 
 export interface PipelineStep {
-  /** Bitbucket step uuid, with braces */
+  /** Provider step or job identifier. */
   id: string
   name: string
   status: PipelineStatus
@@ -75,18 +76,21 @@ export interface PipelineStep {
   completedOn?: string
   /** short failure excerpt for failed steps */
   failureExcerpt?: string
+  url?: string
+  conclusion?: 'skipped' | 'neutral'
 }
 
 export interface Pipeline {
   id: string
   buildNumber: number
+  checksIncomplete?: boolean
   status: PipelineStatus
   commit: string
   /** wall-clock, start to finish (Bitbucket's duration_in_seconds), not the sum of the steps */
   durationSec?: number
   createdOn: string
   completedOn?: string
-  /** the build on bitbucket.org */
+  /** The build or job on its provider. */
   url?: string
   /** branch it ran on; set by the repo-wide listing the metrics read */
   branch?: string
@@ -100,12 +104,21 @@ export interface StepLog {
   text: string
   /** the log was longer than the cap; `text` is its tail */
   truncated: boolean
-  /** Bitbucket has no log for this step yet (pending, or still starting) */
+  /** The provider has no log for this step. */
   missing: boolean
+  /** GitHub Actions job details for the log viewer. */
+  job?: Pipeline & { name: string }
+  unavailable?: 'permissions'
+}
+
+export interface GitHubWorkflowRun extends Pick<PipelineStep, 'id' | 'name' | 'status' | 'url' | 'conclusion'> {
+  attempt: number
 }
 
 export interface MergeChecks {
   requiredApprovals: number
+  reviewDecision?: 'approved' | 'required' | 'changes-requested' | 'unknown'
+  mergeState?: 'clean' | 'blocked' | 'behind' | 'draft' | 'checks' | 'unknown'
   hasConflicts: boolean
   conflictedFiles: string[]
 }
@@ -302,10 +315,10 @@ export type GateState = 'pass' | 'warn' | 'fail' | 'pending'
 
 export type GateDetail =
   | { gate: 'pipeline'; status: PipelineStatus | 'none'; failedStep?: string }
-  | { gate: 'review'; approved: number; required: number; changesRequested: boolean }
+  | { gate: 'review'; approved: number; required: number; changesRequested: boolean; decision?: MergeChecks['reviewDecision'] }
   | { gate: 'bugbot'; reviewed: boolean; open: Partial<Record<Severity, number>>; blocking: number; worst: Severity | null }
   | { gate: 'rules'; assessed: boolean; stale: boolean; fail: number; warn: number }
-  | { gate: 'merge'; hasConflicts: boolean; files: string[] }
+  | { gate: 'merge'; hasConflicts: boolean; files: string[]; state?: MergeChecks['mergeState'] }
 
 export interface Gate {
   id: GateId
@@ -372,7 +385,7 @@ export interface CriticalPath {
 }
 
 export interface RepoSettings {
-  /** "<workspace>/<repo>" */
+  /** Bitbucket workspace/slug or the stable GitHub repository ID, prefixed with github:. */
   id: string
   workspace: string
   slug: string
@@ -415,7 +428,32 @@ export interface CursorConnection {
   expiresAt?: number
 }
 
+export interface GitHubConnection {
+  available: boolean
+  login?: string
+}
+
+export interface GitHubInstallation {
+  id: number
+  account: string
+  settingsUrl: string
+  repositories: GitHubRepository[]
+}
+
+export interface GitHubRepository {
+  id: number
+  owner: string
+  name: string
+  private?: boolean
+}
+
+export interface GitHubDeviceCode {
+  code: string
+  expiresAt: number
+}
+
 export interface ConnectionStatus {
+  github: GitHubConnection
   bitbucket: { configured: boolean; email?: string; workspace?: string }
   cursor: CursorConnection
   /** Jira and Confluence Cloud: site, email and an API token */

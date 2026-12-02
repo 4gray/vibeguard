@@ -1,3 +1,4 @@
+import type { GitHubDeviceCode, GitHubInstallation, GitHubWorkflowRun, PipelineStep, PrComment } from './types'
 import type { LinkedRequirement, RequirementAction, RequirementImport, RequirementImportInput } from './requirements'
 import type { Appearance } from './themes'
 import type { WatchEvent, WatchPrefs } from './domain/watch'
@@ -144,6 +145,7 @@ export interface PrDetail {
   diff: DiffStat
   pipeline: Pipeline | null
   mergeChecks: MergeChecks
+  github?: { unavailable: { files: boolean; comments: boolean }; comments: PrComment[] }
   bugbotNotes: BugbotNote[]
   openDiscussions: number
   /** open root comments by people other than the author, newest last */
@@ -323,9 +325,11 @@ export interface VibeApi {
   recentPrs(): Promise<RecentPr[]>
   getChange(key: string, id: string): Promise<ChangeProposal>
   /** the PR's own diff by file; source 'none' when there is no local clone to diff */
-  getPrDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'demo' | 'none' }>
+  getPrDiff(key: string): Promise<{ files: ChangeFile[]; source: 'git' | 'github' | 'demo' | 'none' }>
   /** one pipeline step's log, with the pipeline's steps as they are now */
   getStepLog(key: string, pipelineId: string, stepId: string): Promise<StepLog>
+  listGitHubWorkflows(key: string): Promise<GitHubWorkflowRun[]>
+  listGitHubJobs(key: string, runId: string): Promise<PipelineStep[]>
   applyTarget(key: string): Promise<ApplyTarget>
   /** writes the selected files of the change into the local clone, uncommitted */
   applyChange(key: string, id: string, files: string[]): Promise<ChangeProposal>
@@ -336,6 +340,15 @@ export interface VibeApi {
   saveRepo(settings: RepoSettings): Promise<RepoSettings>
   addRepo(input: { workspace: string; slug: string; localPath: string }): Promise<RepoSettings>
   pickFolder(): Promise<string | null>
+  startGitHubLogin(): Promise<GitHubDeviceCode>
+  openGitHubDevicePage(): Promise<void>
+  finishGitHubLogin(): Promise<AccountState>
+  cancelGitHubLogin(): Promise<void>
+  disconnectGitHub(): Promise<AccountState>
+  listGitHubInstallations(): Promise<GitHubInstallation[]>
+  openGitHubInstallation(id?: number): Promise<void>
+  importGitHubRepository(id: number): Promise<RepoSettings>
+  attachGitHubFolder(repoId: string): Promise<RepoSettings | null>
   getRulesOverview(repoId: string): Promise<RulesOverview>
   harnessYaml(repoId: string): Promise<string>
   exportHarness(repoId: string): Promise<{ path: string } | null>
@@ -467,6 +480,8 @@ export const API_METHODS = [
   'getChange',
   'getPrDiff',
   'getStepLog',
+  'listGitHubWorkflows',
+  'listGitHubJobs',
   'applyTarget',
   'applyChange',
   'discardChange',
@@ -475,6 +490,15 @@ export const API_METHODS = [
   'saveRepo',
   'addRepo',
   'pickFolder',
+  'startGitHubLogin',
+  'openGitHubDevicePage',
+  'finishGitHubLogin',
+  'cancelGitHubLogin',
+  'disconnectGitHub',
+  'listGitHubInstallations',
+  'openGitHubInstallation',
+  'importGitHubRepository',
+  'attachGitHubFolder',
   'getRulesOverview',
   'harnessYaml',
   'exportHarness',

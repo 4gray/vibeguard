@@ -1,3 +1,4 @@
+import { GitHubConnection } from './GitHub'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AccountState } from '@shared/types'
@@ -107,6 +108,7 @@ function AccountForm({ acc }: { acc: AccountState }) {
   const cur = acc.connections.cursor
   const secure = acc.connections.secureStorage
   const bb = acc.connections.bitbucket
+  const githubAvailable = acc.connections.github?.available
 
   return (
     <div className="form">
@@ -122,6 +124,8 @@ function AccountForm({ acc }: { acc: AccountState }) {
           </div>
         </div>
       </div>
+
+      <GitHubConnection account={acc} onAccount={onAccount} />
 
       <div className="sect">
         <h2>{t.account.bitbucket}</h2>
@@ -163,7 +167,7 @@ function AccountForm({ acc }: { acc: AccountState }) {
         <div className="row-actions">
           <button
             type="button"
-            className="btn primary"
+            className="btn"
             disabled={!secure || !email.trim() || (!token && !bb.configured) || saveBb.isPending}
             onClick={() => saveBb.mutate()}
           >
@@ -204,7 +208,7 @@ function AccountForm({ acc }: { acc: AccountState }) {
               </button>
             </>
           ) : (
-            <button type="button" className={cur.configured ? 'btn' : 'btn primary'} disabled={!secure} onClick={() => login.mutate()}>
+            <button type="button" className={cur.configured || githubAvailable ? 'btn' : 'btn primary'} disabled={!secure} onClick={() => login.mutate()}>
               {t.account.cursorLogin}
             </button>
           )}
@@ -319,7 +323,7 @@ function AccountForm({ acc }: { acc: AccountState }) {
         <div className="row-actions">
           <button
             type="button"
-            className="btn primary"
+            className="btn"
             disabled={!secure || !site.trim() || !atlEmail.trim() || (!atlToken && !atl.configured) || saveAtl.isPending}
             onClick={() => saveAtl.mutate()}
           >

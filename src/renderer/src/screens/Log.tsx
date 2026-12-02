@@ -32,21 +32,29 @@ const typing = (e: KeyboardEvent) => {
 
 export function LogScreen({ prKey, pipelineId, stepId, line, lineEnd }: { prKey: string; pipelineId: string; stepId: string; line?: number; lineEnd?: number }) {
   const pr = usePr(prKey).data
-  const pipeline = pr?.pipeline?.id === pipelineId ? pr.pipeline : null
+  const github = pipelineId.startsWith('actions:')
   const q = useQuery({
     queryKey: ['step-log', prKey, pipelineId, stepId],
     queryFn: () => api.getStepLog(prKey, pipelineId, stepId),
     // a running step's log grows; poll until it settles
-    refetchInterval: (query) => (query.state.data?.steps.find((s) => s.id === stepId)?.status === 'running' ? 5000 : false),
+    refetchInterval: (query) => {
+      const current = query.state.data
+      const status = current?.steps.find((s) => s.id === stepId)?.status
+      return !current?.unavailable && (status === 'running' || (github && status === 'pending')) ? 5000 : false
+    },
     placeholderData: (prev) => (prev ? { ...prev, text: '', missing: false } : prev)
   })
+  const job = q.data?.job?.id === pipelineId ? q.data.job : undefined
+  const pipeline = job ?? (pr?.pipeline?.id === pipelineId ? pr.pipeline : null)
   const steps: PipelineStep[] = q.data?.steps.length ? q.data.steps : (pipeline?.steps ?? [])
+  const jobLog = github ? steps.find((s) => s.id === 'job') : undefined
+  const timelineSteps = jobLog ? steps.filter((s) => s !== jobLog) : steps
   const step = steps.find((s) => s.id === stepId)
 
   const open = (s: PipelineStep) => replaceRoute({ screen: 'log', key: prKey, pipelineId, stepId: s.id })
   const back = useCallback(() => go({ screen: 'pr', key: prKey }), [prKey])
-  const web = pipeline?.url ? stepUrl(pipeline.url, stepId) : null
-  const note = pipeline ? buildTimeNote(pipeline, steps) : null
+  const web = pipeline?.url ? github ? pipeline.url : stepUrl(pipeline.url, stepId) : null
+  const note = pipeline && !github ? buildTimeNote(pipeline, steps) : null
 
   return (
     <Shell
@@ -55,7 +63,7 @@ export function LogScreen({ prKey, pipelineId, stepId, line, lineEnd }: { prKey:
           parts={[
             { label: pr?.pr.repo ?? '', onClick: () => pr && go({ screen: 'list', filter: { kind: 'repo', repoId: pr.row.repoId } }) },
             { label: `#${pr?.pr.id ?? ''}`, onClick: back },
-            { label: pipeline ? t.log.crumb(pipeline.buildNumber) : '', bold: true }
+            { label: job?.name ?? (pipeline ? t.log.crumb(pipeline.buildNumber) : ''), bold: true }
           ]}
         />
       }
@@ -71,7 +79,11 @@ export function LogScreen({ prKey, pipelineId, stepId, line, lineEnd }: { prKey:
             <span>{t.log.steps}</span>
             {pipeline?.durationSec ? <span title={t.detail.wallClock}>{dur(pipeline.durationSec)}</span> : null}
           </h6>
-          <div className="scroll">{pipeline && <PipelineSteps pipeline={pipeline} steps={steps} current={stepId} onOpen={open} />}</div>
+          <div className="scroll">
+            {jobLog && <button type="button" className="item" aria-current={stepId === 'job' ? 'true' : undefined}
+              onClick={() => open(jobLog)}>{t.github.fullJobLog}</button>}
+            {pipeline && <PipelineSteps pipeline={pipeline} steps={timelineSteps} current={stepId} onOpen={open} />}
+          </div>
           {pipeline && (
             <div className="meter">
               {note && (
@@ -82,7 +94,7 @@ export function LogScreen({ prKey, pipelineId, stepId, line, lineEnd }: { prKey:
               )}
               {pipeline.url && (
                 <button type="button" className="linkish" onClick={() => void api.openExternal(pipeline.url as string)}>
-                  {t.detail.openBuild}
+                  {github ? t.github.openJob : t.detail.openBuild}
                 </button>
               )}
             </div>
@@ -101,7 +113,8 @@ export function LogScreen({ prKey, pipelineId, stepId, line, lineEnd }: { prKey:
             loading={q.isLoading || (q.isPlaceholderData && !q.data?.text)}
             error={q.error}
             web={web}
-            parallel={!!step && isParallel(steps, step)}
+            parallel={!github && !!step && isParallel(steps, step)}
+            github={github}
             onBack={back}
           />
         </main>
@@ -137,6 +150,7 @@ function Viewer({
   error,
   web,
   parallel,
+  github,
   onBack
 }: {
   pr: PrDetail | undefined
@@ -151,6 +165,7 @@ function Viewer({
   error: unknown
   web: string | null
   parallel: boolean
+  github: boolean
   onBack: () => void
 }) {
   const text = data?.text ?? ''
@@ -173,7 +188,7 @@ function Viewer({
       // clipboard refused: the button stays as it was
     }
   }
-  const status = step ? statusLine(step, parallel) : ''
+  const status = step?.conclusion && github ? t.github.checkStatus[step.conclusion] : step ? statusLine(step, parallel) : ''
 
   return (
     <div className="logsplit">
@@ -188,8 +203,8 @@ function Viewer({
         </div>
         <div className="acts">
           {web && (
-            <button type="button" className="btn ghost" title={t.detail.openBuild} onClick={() => void api.openExternal(web)}>
-              {t.log.openInBitbucket}
+            <button type="button" className="btn ghost" title={github ? t.github.openJob : t.detail.openBuild} onClick={() => void api.openExternal(web)}>
+              {github ? t.github.name : t.log.openInBitbucket}
               <Icon name="ext" />
             </button>
           )}
@@ -198,7 +213,7 @@ function Viewer({
           </button>
         </div>
       </header>
-      {data?.truncated && <div className="lognote">{t.log.truncated}</div>}
+      {data?.truncated && <div className="lognote">{github ? t.github.logTruncated : t.log.truncated}</div>}
       {!!error && <div className="errline">{errorText(error)}</div>}
       {lines.length ? (
         <Reader
@@ -213,7 +228,7 @@ function Viewer({
         />
       ) : (
         <div className="logscroll">
-          <p className="logempty">{loading ? t.log.loading : error ? '' : emptyText(step, data)}</p>
+          <p className="logempty">{loading ? t.log.loading : error ? '' : emptyText(step, data, github)}</p>
         </div>
       )}
     </div>
@@ -666,9 +681,10 @@ function statusLine(s: PipelineStep, parallel: boolean): string {
   return parts.join(' · ')
 }
 
-function emptyText(step: PipelineStep | undefined, data: StepLog | undefined): string {
+function emptyText(step: PipelineStep | undefined, data: StepLog | undefined, github: boolean): string {
+  if (data?.unavailable === 'permissions') return t.github.logAccess
+  if (github && step?.conclusion === 'skipped') return t.log.notRun
   if (step?.status === 'pending') return t.log.notStarted
   if (step?.status === 'stopped' && !step.startedOn) return t.log.notRun
-  if (data?.missing) return t.log.missing
-  return t.log.missing
+  return github ? t.github.logMissing : t.log.missing
 }

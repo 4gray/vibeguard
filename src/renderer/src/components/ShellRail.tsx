@@ -1,3 +1,4 @@
+import { isGitHubRepo } from '@shared/domain/repoIdentity'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
@@ -36,9 +37,18 @@ const ACCOUNT_LINKS: { route: Route; icon: IconName; name: string }[] = [
   { route: { screen: 'notifications' }, icon: 'bell', name: t.watch.rail }
 ]
 
-function connections(account: AccountState | undefined) {
+function connectionRows(account: AccountState | undefined): [string, boolean][] {
   const c = account?.connections
-  return Number(!!c?.bitbucket.configured) + Number(!!c?.cursor.configured) + Number(!!c?.atlassian.configured)
+  return [
+    ...(c?.github?.available ? [[t.github.name, !!c.github.login] as [string, boolean]] : []),
+    [t.settings.meterBitbucket, !!c?.bitbucket.configured],
+    [t.settings.meterCursor, !!c?.cursor.configured],
+    [t.settings.meterAtlassian, !!c?.atlassian.configured]
+  ]
+}
+
+function connections(account: AccountState | undefined) {
+  return connectionRows(account).filter(([, configured]) => configured).length
 }
 
 function NavItem({ label, icon, onClick, active, count, fail, sub }: {
@@ -100,7 +110,7 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
   const contextRepo = 'repoId' in route ? route.repoId : route.screen === 'list' && route.filter.kind === 'repo' ? route.filter.repoId : undefined
   const repoItems = repos.map((r) => settings
     ? <SettingsRepo key={r.id} repo={r} active={r.id === contextRepo} rules={route.screen === 'rules'} />
-    : <NavItem key={r.id} label={r.slug} icon="repo" active={r.id === contextRepo} count={counts?.repos.find((x) => x.id === r.id)?.count}
+    : <NavItem key={r.id} label={isGitHubRepo(r.id) ? `${r.slug} · ${t.github.name}` : r.slug} icon="repo" active={r.id === contextRepo} count={counts?.repos.find((x) => x.id === r.id)?.count}
         onClick={() => go({ screen: 'list', filter: { kind: 'repo', repoId: r.id } })} />
   )
   const sections = [
@@ -128,7 +138,7 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
           <Group title={t.rail.account} section="settingsAccount" collapsed={collapsed}>
             {ACCOUNT_LINKS.map((item) => <NavItem key={item.route.screen} label={item.name} icon={item.icon}
               onClick={() => go(item.route)} active={route.screen === item.route.screen}
-              count={item.route.screen === 'account' ? connections(account) + '/3' : item.route.screen === 'self-check' ? checkFails || undefined : undefined}
+              count={item.route.screen === 'account' ? `${connections(account)}/${connectionRows(account).length}` : item.route.screen === 'self-check' ? checkFails || undefined : undefined}
               fail={item.route.screen === 'self-check' && checkFails > 0} />)}
           </Group>
         ) : <>
@@ -183,17 +193,13 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
 function SettingsRepo({ repo, active, rules }: { repo: RepoSettings; active: boolean; rules: boolean }) {
   const q = useRuleSuggestions(active ? repo.id : undefined)
   return <>
-    <NavItem label={repo.slug} icon="repo" active={active && !rules} onClick={() => go({ screen: 'settings', repoId: repo.id })} />
+    <NavItem label={isGitHubRepo(repo.id) ? `${repo.slug} · ${t.github.name}` : repo.slug} icon="repo" active={active && !rules} onClick={() => go({ screen: 'settings', repoId: repo.id })} />
     {active && <NavItem label={t.rules.title} count={q.data?.open || undefined} active={rules} sub onClick={() => go({ screen: 'rules', repoId: repo.id })} />}
   </>
 }
 
 function ConnectionStatus({ account, collapsed }: { account: AccountState; collapsed: boolean }) {
-  const bits = [
-    [t.settings.meterBitbucket, account.connections.bitbucket.configured],
-    [t.settings.meterCursor, account.connections.cursor.configured],
-    [t.settings.meterAtlassian, account.connections.atlassian.configured]
-  ] as const
+  const bits = connectionRows(account)
   const missing = bits.filter(([, configured]) => !configured)
   const label = !missing.length ? t.shell.allConnected : account.demoMode ? t.shell.demo : t.shell.missingConnections(missing.map(([name]) => name).join(', '))
   return (
@@ -230,10 +236,10 @@ function AccountMenu({ account, repos, collapsed, usage }: {
         return <>
           <div className="account-heading">
             <span className="who">{initials(name)}</span>
-            <div><b>{name}</b><div className="quiet">{account.connections.bitbucket.workspace ?? (account.demoMode ? t.shell.demo : '')}</div></div>
+            <div><b>{name}</b><div className="quiet">{account.connections.bitbucket.workspace ?? account.connections.github?.login ?? (account.demoMode ? t.shell.demo : '')}</div></div>
           </div>
           <div className="pop-section">
-            {link(t.rail.connections, 'plug', { screen: 'account' }, connections(account) + '/3')}
+            {link(t.rail.connections, 'plug', { screen: 'account' }, `${connections(account)}/${connectionRows(account).length}`)}
             {link(t.rail.modelsBudget, 'wallet', { screen: 'models' }, usage ? usd(usage.usd) : undefined)}
             {link(t.rail.companyRules, 'building', { screen: 'company-rules' })}
             {link(t.rail.repos, 'repo', repos[0] ? { screen: 'settings', repoId: repos[0].id } : { screen: 'add-repo' }, repos.length)}
@@ -308,7 +314,7 @@ function WorktreeMenu({ repo, repos, detail, collapsed, demo }: {
           {selection && <NavItem label={t.shell.worktree} icon="branch" onClick={() => { op.reset(); select(null) }} />}
           {otherTrees.map((w) => <NavItem key={w.path} label={w.branch ?? homeShort(w.path)} icon="branch"
             onClick={() => { op.reset(); select({ repoId, path: w.path }) }} />)}
-          {otherRepos.map((r) => <NavItem key={r.id} label={r.slug} icon="repo" onClick={() => { op.reset(); select({ repoId: r.id, path: r.localPath }) }} />)}
+          {otherRepos.map((r) => <NavItem key={r.id} label={isGitHubRepo(r.id) ? `${r.slug} · ${t.github.name}` : r.slug} icon="repo" onClick={() => { op.reset(); select({ repoId: r.id, path: r.localPath }) }} />)}
         </div>}
       </div>
     </Popover>

@@ -1,3 +1,4 @@
+import { prRepoId } from './repoIdentity'
 import type { PullRequest, Stack } from '../types'
 
 /**
@@ -9,7 +10,10 @@ import type { PullRequest, Stack } from '../types'
 export function detectStacks(prs: readonly PullRequest[]): Stack[] {
   const open = prs.filter((p) => p.state === 'OPEN')
   const bySource = new Map<string, PullRequest>()
-  for (const pr of open) bySource.set(repoBranch(pr, pr.sourceBranch), pr)
+  for (const pr of open) {
+    if (pr.headRepository !== undefined && pr.headRepository.toLowerCase() !== `${pr.workspace}/${pr.repo}`.toLowerCase()) continue
+    bySource.set(repoBranch(pr, pr.sourceBranch), pr)
+  }
 
   const parentOf = new Map<string, PullRequest>()
   const children = new Map<string, PullRequest[]>()
@@ -69,5 +73,5 @@ export function commonBranchPrefix(branches: readonly string[]): string | undefi
 }
 
 function repoBranch(pr: PullRequest, branch: string): string {
-  return `${pr.workspace}/${pr.repo}:${branch}`
+  return `${prRepoId(pr)}:${branch}`
 }

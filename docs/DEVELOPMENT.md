@@ -55,3 +55,35 @@ Follow the [design system](DESIGN_SYSTEM.md) when editing the renderer. Palette 
 - Notifications and fixes from review comments · [Phase 9](PHASE9.md)
 
 Automated integration tests use Bitbucket, Jira, and Confluence fixtures. To validate live responses for your account and local clones, use [Self-check](GETTING_STARTED.md#diagnostics). The [Cursor integration notes](PHASE2.md#live-check-on-the-work-mac-not-possible-here) describe the outstanding live edit-tool check.
+
+## GitHub.com device flow
+
+Register a GitHub App on GitHub.com. Enable **Device Flow** and **Expire user authorization tokens**. Disable webhooks and leave callback and setup URLs empty. Choose where the app can be installed. For a first installation on a repository owned by the registering account, an owner-only registration is enough. An organization may require an owner’s approval.
+
+Grant these repository permissions as **Read-only**.
+
+| Permission | What VibeGuard reads |
+| --- | --- |
+| Metadata | Repositories and their installation access. GitHub grants this automatically. |
+| Pull requests | Pull requests, files, reviews, review and discussion comments, and merge signals. |
+| Checks | Check runs for the PR head commit. |
+| Commit statuses | Commit status contexts for the PR head commit. |
+| Actions | Optional. Workflow attempts, jobs, steps and log downloads. A private repository needs this permission for any Actions data. |
+
+For local development, set the public client ID from the app registration and the app’s installation URL when starting VibeGuard.
+
+```bash
+VG_GITHUB_APP_CLIENT_ID='<client-id>' \
+VG_GITHUB_APP_INSTALL_URL='https://github.com/apps/<app-slug>/installations/new' \
+pnpm dev
+```
+
+To include this public configuration in a distributable build, set `MAIN_VITE_GITHUB_APP_CLIENT_ID` and `MAIN_VITE_GITHUB_APP_INSTALL_URL` during the build. VibeGuard uses GitHub App user access tokens and saves the access and refresh tokens in the encrypted desktop vault. A client secret, private key, server, and GitHub CLI are unnecessary.
+
+In **Settings → Connections → GitHub**, start sign-in, copy the one-time code, and open GitHub in the browser. Under **Choose repositories**, select **Install or request access** and grant access to **Only select repositories**. Select **Refresh access** back in VibeGuard, choose a repository, and open it. For an existing installation, use **Manage access** beside its account. Open an existing checkout through **Attach folder** under that repository’s settings. VibeGuard checks that one of its fetch remotes points to the imported GitHub repository.
+
+For private repositories or if GitHub denies the log download, edit the app under **Developer settings → GitHub Apps → Permissions & events → Repository permissions** and set **Actions → Read-only**. Save the change and approve the updated permissions for the installation on GitHub. In VibeGuard expand a workflow under **GitHub Actions** in a PR and open a job log. Choose an individual step to read its log. VibeGuard shows the current attempt for each workflow on the PR head commit and opens an exact attempt’s jobs. Check runs and commit statuses remain available through their own permissions. Opening a workflow or reading a log makes read-only requests.
+
+For a live smoke check, select VibeGuard first, followed by IPTVnator. In each repository, open a PR with reviews and CI results. Compare the changed files, review decision, comments, and the head commit’s checks with GitHub. Verify that pending or unavailable merge signals leave the PR waiting. Restart VibeGuard and re-open the repository to check that the sign-in and import persist. Verify a known Bitbucket PR in the same session if Bitbucket is connected.
+
+[Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) · [Device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) · [Changing installation access](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps)

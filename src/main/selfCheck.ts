@@ -1,3 +1,4 @@
+import { isGitHubRepo } from '@shared/domain/repoIdentity'
 import { execFile } from 'node:child_process'
 import { access, mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
@@ -213,14 +214,15 @@ export class SelfCheck {
       },
       (e) => bbHint(e) ?? note('connectBitbucket')
     )
-    const repos = this.d.repos.slice(0, MAX_REPOS)
+    const bitbucketRepos = this.d.repos.filter((repo) => !isGitHubRepo(repo.id))
+    const repos = bitbucketRepos.slice(0, MAX_REPOS)
     if (auth.status === 'fail' || !repos.length) {
       if (!repos.length) await this.skip('bitbucket', 'bb-prs', undefined, note('noRepos'), note('addRepo'))
       return []
     }
     const samples: Sample[] = []
     for (const repo of repos) samples.push(await this.repoChecks(repo))
-    if (this.d.repos.length > MAX_REPOS) await this.skip('bitbucket', 'bb-prs', undefined, note('moreRepos', { n: this.d.repos.length - MAX_REPOS }))
+    if (bitbucketRepos.length > MAX_REPOS) await this.skip('bitbucket', 'bb-prs', undefined, note('moreRepos', { n: bitbucketRepos.length - MAX_REPOS }))
 
     await this.row('bitbucket', 'bb-shape', undefined, async () => {
       if (this.d.demo) return { status: 'skip', notes: [note('shapesDemo')] }

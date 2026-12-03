@@ -11,6 +11,7 @@ import type {
   UiLanguage,
   AccountState,
   AgentKind,
+  AgentSelection,
   CursorTestResult,
   CompanyRules,
   CompanyRulesOverview,
@@ -308,6 +309,7 @@ export interface VibeApi {
   markAssessmentsSeen(prKey?: string): Promise<AssessNotice[]>
   /** ref: the question is about these diff lines; threadId: a follow-up in the thread that question opened */
   sendChat(key: string, text: string, model: string, ref?: LineRef, threadId?: string): Promise<ChatMessage[]>
+  cancelChat(key: string): Promise<void>
   /** the agent edits a scratch copy of the PR head; `revises`: build on top of that change */
   proposeChange(
     key: string,
@@ -354,6 +356,10 @@ export interface VibeApi {
   exportHarness(repoId: string): Promise<{ path: string } | null>
 
   getAccount(): Promise<AccountState>
+  setAgent(agent: AgentSelection): Promise<AccountState>
+  codexLogin(): Promise<AccountState>
+  codexLoginCancel(): Promise<void>
+  setDemoWithCodex(on: boolean): Promise<AccountState>
   setDemoMode(on: boolean): Promise<AccountState>
   saveBitbucket(input: { email: string; token: string; workspace: string }): Promise<AccountState>
   saveCursorKey(key: string): Promise<AccountState>
@@ -450,7 +456,7 @@ export interface VibeApi {
   /** a made-up "ready" notification about my newest PR, to check that notifications get through */
   testNotification(): Promise<void>
 
-  /** the live checks from the phase briefs; `agentRun` adds one tiny paid Cursor run */
+  /** diagnostics; `agentRun` adds one short request to the selected agent */
   runSelfCheck(opts?: { agentRun?: boolean }): Promise<SelfCheckReport>
   lastSelfCheck(): Promise<SelfCheckReport | null>
   selfCheckRunning(): Promise<boolean>
@@ -473,6 +479,7 @@ export const API_METHODS = [
   'recentAssessments',
   'markAssessmentsSeen',
   'sendChat',
+  'cancelChat',
   'proposeChange',
   'fixComments',
   'summarizeDescription',
@@ -503,6 +510,10 @@ export const API_METHODS = [
   'harnessYaml',
   'exportHarness',
   'getAccount',
+  'setAgent',
+  'codexLogin',
+  'codexLoginCancel',
+  'setDemoWithCodex',
   'setDemoMode',
   'saveBitbucket',
   'saveCursorKey',

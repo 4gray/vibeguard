@@ -34,7 +34,7 @@ Open **Checks** on a GitHub PR to see its check runs and commit statuses. In the
 
 ## Connect Cursor
 
-1. In **Settings → Connections**, select **Sign in with Cursor** or paste an API key from **Cursor Dashboard → API Keys**. Browser sign-in creates a key named **VibeGuard** in the dashboard. Connections shows when the key expires.
+1. In **Settings → Connections → Coding agent**, select **Cursor**. Under **Cursor**, select **Sign in with Cursor** or paste an API key from **Cursor Dashboard → API Keys**. Browser sign-in creates a key named **VibeGuard** in the dashboard. Connections shows when the key expires.
 2. Click **Test** to check your connection and model catalog.
 3. To try Cursor with sample PRs, keep demo mode on, enable **Assess demo PRs with real Cursor**, and reassess a PR. This uses your Cursor plan.
 4. Pick models in each repository’s settings. Set the daily limit and check usage in **Settings → Models and budget**.
@@ -43,11 +43,20 @@ Assessments and chat run through the [Cursor TypeScript SDK](https://cursor.com/
 
 ![Connections settings showing the Cursor sign-in option](screenshots/5-cursor-connection.png)
 
+## Connect Codex
+
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli/) (VibeGuard was verified with 0.162.1).
+2. In **Settings → Connections → Coding agent**, select **Codex**. VibeGuard detects an existing Codex CLI sign-in with ChatGPT. Use **Sign in with ChatGPT** to start local Codex’s browser sign-in, or **Check connection** after installing or signing in from the CLI.
+3. Pick review and chat models in the repository settings. The initial `auto` setting uses the default model from your Codex catalog. Switching agents restores that agent’s model choices for each repository. The active agent applies to both GitHub and Bitbucket repositories.
+4. To try it with synthetic PRs, leave demo mode on and enable **Assess demo PRs with real Codex**. Real PR review, chat and patch proposals use an attached local checkout.
+
+VibeGuard uses the [Codex App Server](https://developers.openai.com/codex/app-server/). Review and chat read the PR worktree. Proposals edit a separate worktree and open as a patch for approval. Codex reports model and token counts. The dollar budget applies to reported charges, and ChatGPT plan usage is available in Codex.
+
 ## Connect Jira and Confluence
 
 In **Settings → Connections → Jira and Confluence**, enter your Atlassian site, account email, and an Atlassian API token without scopes. Click **Save** and **Test**. VibeGuard reads Jira issues linked to PRs and can load Confluence rule pages configured in **Settings → Company rules**.
 
-VibeGuard encrypts connection credentials with Electron `safeStorage` backed by the macOS Keychain and stores the encrypted values in its local SQLite database. Saving credentials requires encryption to be available.
+VibeGuard encrypts the connection credentials it manages with Electron `safeStorage` backed by the macOS Keychain and stores the encrypted values in its local SQLite database. Saving credentials requires encryption to be available.
 
 ## Appearance
 
@@ -57,4 +66,4 @@ The default is **Midnight** in dark mode, with an English interface. **Settings 
 
 ## Diagnostics
 
-**Settings → Self-check** tests Bitbucket, Cursor, Jira, Confluence, and local clones. It also compares live Bitbucket responses with the fields VibeGuard reads. **Copy report** produces an English Markdown report that omits tokens, email addresses, and code. See the [self-check notes](PHASE8.md) for details.
+**Settings → Self-check** tests Bitbucket, the selected coding agent, Jira, Confluence, and local clones. It also compares live Bitbucket responses with the fields VibeGuard reads. **Copy report** produces an English Markdown report that omits tokens, email addresses, and code. See the [self-check notes](PHASE8.md) for details.

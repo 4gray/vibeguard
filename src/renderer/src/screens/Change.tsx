@@ -177,7 +177,7 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
             <div className="meter">
               {t.change.base} <span className="mono">{sha7(c.baseCommit)}</span>
               <br />
-              <b>{c.model}</b> · {thousands(c.tokens)} tokens · {usd(c.costUsd)}
+              <b>{c.model}</b> · {t.detail.tokens(thousands(c.tokens))} · {c.costReported === false ? t.detail.codexCost : usd(c.costUsd)}
             </div>
           )}
         </nav>

@@ -41,6 +41,7 @@ function Catalog() {
         </button>
         <br />
         {acc?.agent === 'fake' ? t.budget.catalogDemo : acc?.agent === 'unavailable' ? t.budget.catalogEmpty : t.budget.catalogHelp}
+        {acc?.agent === 'codex' && <> {t.budget.catalogCodexHelp}</>}
       </div>
       {rows.length > 0 && (
         <table className="layers budget">

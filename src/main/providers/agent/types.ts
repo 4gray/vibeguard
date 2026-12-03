@@ -58,6 +58,7 @@ export interface ChatInput {
   memories?: Memory[]
   /** streamed assistant text, in chunks, before the final reply */
   onText?: (chunk: string) => void
+  signal?: AbortSignal
 }
 
 /** One learning run over a repo's recent review comments and tickets. */
@@ -98,6 +99,7 @@ export interface SummarizeInput {
 }
 
 export interface SummarizeReply {
+  model?: string
   /** Markdown bullets in the UI language */
   text: string
   tokens: number
@@ -148,6 +150,8 @@ export interface HealthScanReply {
 }
 
 export interface ProposeReply {
+  model?: string
+  costReported?: boolean
   /** what the agent says it changed, in the UI language */
   summary: string
   tokens: number
@@ -162,7 +166,8 @@ export interface ChatReply {
 
 /** The coding agent behind assessments and chat: FakeAgentProvider (demo) or CursorAgentProvider. */
 export interface AgentProvider {
-  readonly kind: 'fake' | 'unavailable' | 'cursor'
+  readonly kind: 'fake' | 'unavailable' | 'cursor' | 'codex'
+  available?(): Promise<boolean>
   analyzeRequirements(input: RequirementsInput): Promise<RequirementsReply>
   listModels(): Promise<string[]>
   assess(input: AssessInput): Promise<Assessment>
@@ -190,7 +195,7 @@ export class AgentUnavailableError extends Error {
   }
 }
 
-/** Used when no Cursor key is saved: never invents results. */
+/** Used when the selected agent has no connection: never invents results. */
 export class UnavailableAgentProvider implements AgentProvider {
   readonly kind = 'unavailable' as const
   async analyzeRequirements(): Promise<RequirementsReply> {

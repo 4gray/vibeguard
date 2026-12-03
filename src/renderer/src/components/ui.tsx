@@ -141,19 +141,21 @@ export function SelectField<T extends string>({
   value,
   options,
   onChange,
-  label
+  label,
+  disabled
 }: {
   value: T
   options: { value: T; label: string }[]
   onChange: (v: T) => void
   label: string
+  disabled?: boolean
 }) {
   const current = options.find((o) => o.value === value)?.label ?? value
   return (
     <div className="input">
       <span className="val">{current}</span>
       <Icon name="chev" />
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value as T)}>
+      <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value as T)}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}

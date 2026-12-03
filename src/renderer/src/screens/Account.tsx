@@ -7,7 +7,7 @@ import { api, codeText, errorText, keys, useAccount } from '../lib/api'
 import { clearLoginUrl, useLive } from '../lib/events'
 import { longDate } from '../lib/format'
 import { Crumb, Shell } from '../components/Shell'
-import { Switch } from '../components/ui'
+import { SelectField, Switch } from '../components/ui'
 
 const TOKEN_URL = 'https://id.atlassian.com/manage-profile/security/api-tokens'
 
@@ -105,6 +105,7 @@ function AccountForm({ acc }: { acc: AccountState }) {
       )
   })
   const demoCursor = useMutation({ mutationFn: (on: boolean) => api.setDemoWithCursor(on), onSuccess: onAccount })
+  const agent = useMutation({ mutationFn: (id: AccountState['selectedAgent']) => api.setAgent(id), onSuccess: onAccount })
   const cur = acc.connections.cursor
   const secure = acc.connections.secureStorage
   const bb = acc.connections.bitbucket
@@ -188,6 +189,18 @@ function AccountForm({ acc }: { acc: AccountState }) {
       </div>
 
       <div className="sect">
+        <h2>{t.account.agentTitle}</h2>
+        <div className="field">
+          <SelectField label={t.account.agentTitle} value={acc.selectedAgent}
+            options={[{ value: 'cursor', label: t.account.cursor }, { value: 'codex', label: t.account.codex }]}
+            disabled={agent.isPending}
+            onChange={(value) => agent.mutate(value === 'codex' ? 'codex' : 'cursor')} />
+          <div className="help">{t.account.agentHelp}</div>
+        </div>
+        {agent.error && <p className="err" role="alert">{errorText(agent.error)}</p>}
+      </div>
+      {acc.selectedAgent === 'codex' && <CodexConnection acc={acc} onAccount={onAccount} />}
+      {acc.selectedAgent === 'cursor' && <div className="sect">
         <h2>{t.account.cursor}</h2>
         <div className="help" style={{ marginTop: -4, marginBottom: 12 }}>
           {t.account.cursorHelp}
@@ -270,7 +283,7 @@ function AccountForm({ acc }: { acc: AccountState }) {
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       {captureConfig.data && (
         <div className="sect">
@@ -346,3 +359,43 @@ function AccountForm({ acc }: { acc: AccountState }) {
   )
 }
 
+
+function CodexConnection({ acc, onAccount }: { acc: AccountState; onAccount: (a: AccountState) => void }) {
+  const login = useMutation({ mutationFn: () => api.codexLogin(), onSuccess: onAccount })
+  const refresh = useMutation({ mutationFn: () => api.getAccount(), onSuccess: (a) => { login.reset(); onAccount(a) } })
+  const demo = useMutation({ mutationFn: (on: boolean) => api.setDemoWithCodex(on), onSuccess: onAccount })
+  const connection = acc.connections.codex
+  const status = connection?.status ?? 'unavailable'
+  const connected = status === 'connected'
+  const error = login.error ?? refresh.error ?? demo.error
+
+  return (
+    <div className="sect">
+      <h2>{t.account.codex}</h2>
+      <p className="help">{t.account.codexHelp}</p>
+      <div className="conn-line" role="status">
+        <b className={connected ? undefined : 'warn'}>{t.account.codexStatus[status]}</b>
+        {connection?.email && <span>{connection.email}</span>}
+      </div>
+      <div className="row-actions">
+        {login.isPending ? <>
+          <span className="waiting">{t.account.cursorLoginWaiting}</span>
+          <button type="button" className="btn ghost" onClick={() => void api.codexLoginCancel()}>{t.account.cursorCancel}</button>
+        </> : <>
+          {status === 'signed-out' && <button type="button" className="btn" onClick={() => login.mutate()}>
+            {t.account.codexLogin}
+          </button>}
+          <button type="button" className="btn" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
+            {t.account.codexRefresh}
+          </button>
+        </>}
+      </div>
+      {error && <p className="err" role="alert">{errorText(error)}</p>}
+      {acc.demoMode && <div className="toggle-line" style={{ marginTop: 20 }}>
+        <Switch on={acc.demoWithCodex} label={t.account.codexDemo} onChange={(value) => demo.mutate(value)}
+          disabled={!connected || demo.isPending} />
+        <div><b>{t.account.codexDemo}</b><div className="help">{t.account.codexDemoHelp}</div></div>
+      </div>}
+    </div>
+  )
+}

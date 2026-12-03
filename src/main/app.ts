@@ -7,7 +7,7 @@ import { isAbsolute, join } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import type { RulesOverview, VibeApi } from '@shared/ipc'
 import { homedir } from 'node:os'
-import type { CompanyRules, PullRequest, RecentPr, UiLanguage, AccountState, AgentKind, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
+import type { CompanyRules, PullRequest, RecentPr, UiLanguage, AccountState, AgentSelection, CursorTestResult, RepoSettings, RuleLayer, Severity, UserRef, VibeEvent } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { HARNESS_PATH, toHarnessYaml, triggerFromYaml } from '@shared/domain/harness'
 import { githubRepoId, isGitHubRepo, prRepoId } from '@shared/domain/repoIdentity'
@@ -21,6 +21,8 @@ import type { AgentProvider } from './providers/agent/types'
 import { UnavailableAgentProvider } from './providers/agent/types'
 import { FakeAgentProvider } from './providers/agent/fake'
 import { CursorAgentProvider } from './providers/agent/cursor'
+import { CODEX_DEFAULT_MODEL, CodexAgentProvider } from './providers/agent/codex'
+import type { CodexRpc } from './providers/agent/codexRpc'
 import { AgentError, classifyAgentError } from './providers/agent/errors'
 import { loadCursorSdk, type CursorSdk } from './providers/agent/sdk'
 import { WorktreeManager } from './worktree'
@@ -91,6 +93,7 @@ export interface AppDeps {
   agentDelayMs?: number
   /** @cursor/sdk or the mock; loaded on first use */
   cursorSdk?: () => Promise<CursorSdk>
+  codexConnect?: () => Promise<CodexRpc>
   /** where PR worktrees go, default ~/.vibeguard/wt */
   worktreeBase?: string
   /** fetch before creating a worktree; off in tests */
@@ -112,6 +115,8 @@ const K = {
   repos: 'repos',
   demoRepos: 'demo.repos',
   demoCursor: 'demo.withCursor',
+  demoCodex: 'demo.withCodex',
+  agent: 'agent.selection',
   lang: 'ui.language',
   appearance: 'ui.appearance',
   cursorMeta: 'cursor.meta',
@@ -228,6 +233,8 @@ export class AppController {
   private readonly githubSession: GitHubSession
   private readonly github: GitHubProvider
   private agent!: AgentProvider
+  private codex!: CodexAgentProvider
+  private demoSnapshots?: Store
   private atlassian!: AtlassianContext
   private me: UserRef | null = null
   private readonly sdk: CursorSdk
@@ -297,6 +304,15 @@ export class AppController {
     this.rebuild()
   }
 
+  dispose(): void {
+    this.watcher?.stop()
+    this.requirements?.cancelAll()
+    this.service?.cancelAgentRuns()
+    this.login?.abort()
+    if (this.agent?.kind !== 'codex') this.agent?.dispose?.()
+    this.codex.dispose()
+  }
+
   /** last appearance the window chose; main paints the window background with it before the renderer loads */
   appearance(): Appearance {
     return normalizeAppearance(this.d.store.getJson<Appearance>(K.appearance))
@@ -308,6 +324,18 @@ export class AppController {
 
   private get demoWithCursor(): boolean {
     return this.d.store.getJson<boolean>(K.demoCursor) ?? false
+  }
+
+  private get selectedAgent(): AgentSelection {
+    return this.d.store.getJson(K.agent) === 'codex' ? 'codex' : 'cursor'
+  }
+
+  private get demoWithCodex(): boolean {
+    return this.d.store.getJson<boolean>(K.demoCodex) ?? false
+  }
+
+  private get useCodexModels(): boolean {
+    return this.selectedAgent === 'codex' && (!this.demoMode || this.demoWithCodex)
   }
 
   private cursorAgent(snapshots: Store): AgentProvider | null {
@@ -329,30 +357,65 @@ export class AppController {
     return this.d.store.getJson<boolean>(K.demo) ?? true
   }
 
-  private repos(): RepoSettings[] {
+  private storedRepos(): RepoSettings[] {
     if (this.demoMode) return this.d.store.getJson<RepoSettings[]>(K.demoRepos) ?? demoRepoSettings(this.d.fixturesDir)
     return this.d.store.getJson<RepoSettings[]>(K.repos) ?? []
   }
 
+  private codexModelsKey(repoId: string): string {
+    return `${this.demoMode ? 'demo.' : ''}codex.models:${repoId}`
+  }
+
+  private repos(): RepoSettings[] {
+    const repos = this.storedRepos()
+    if (!this.useCodexModels) return repos
+    return repos.map((repo) => ({
+      ...repo,
+      reviewModel: CODEX_DEFAULT_MODEL,
+      chatModel: CODEX_DEFAULT_MODEL,
+      ...this.d.store.getJson<Pick<RepoSettings, 'reviewModel' | 'chatModel'>>(this.codexModelsKey(repo.id))
+    }))
+  }
+
   private saveRepos(list: RepoSettings[]): void {
-    this.d.store.setJson(this.demoMode ? K.demoRepos : K.repos, list)
+    const original = this.useCodexModels ? new Map(this.storedRepos().map((repo) => [repo.id, repo])) : null
+    const saved = original ? list.map((repo) => {
+      const cursor = original.get(repo.id)
+      return cursor ? { ...repo, reviewModel: cursor.reviewModel, chatModel: cursor.chatModel } : repo
+    }) : list
+    this.d.store.setJson(this.demoMode ? K.demoRepos : K.repos, saved)
     this.service.invalidateRepos()
   }
 
   private rebuild(): void {
     this.me = null
     this.requirements?.cancelAll()
-    this.agent?.dispose?.()
+    this.service?.cancelAgentRuns()
+    if (this.agent?.kind !== 'codex') this.agent?.dispose?.()
+    this.codex?.dispose()
+    const chatStore = this.demoMode ? (this.demoSnapshots ??= new MemoryStore()) : this.d.store
+    this.codex = new CodexAgentProvider({
+      connect: this.d.codexConnect,
+      language: () => this.language,
+      chats: {
+        get: (key) => chatStore.getJson(`codex.chat:${key}`) ?? undefined,
+        set: (key, session) => chatStore.setJson(`codex.chat:${key}`, session)
+      }
+    })
     let snapshots: Store
     if (this.demoMode) {
       const data = buildDemoDataset()
       this.bitbucket = new FixtureBitbucketProvider(data)
       // demo snapshots live in memory so demo assessments never mix with real ones
-      snapshots = new MemoryStore()
+      snapshots = chatStore
+      const firstDemo = !snapshots.getJson('demo.seeded')
       this.snapshots = snapshots
-      this.agent = (this.demoWithCursor && this.cursorAgent(snapshots)) || new FakeAgentProvider(this.d.agentDelayMs ?? 0)
-      const repos = this.repos()
-      for (const { pr } of data) {
+      const realAgent = this.selectedAgent === 'codex'
+        ? this.demoWithCodex && this.codex
+        : this.demoWithCursor && this.cursorAgent(snapshots)
+      this.agent = realAgent || new FakeAgentProvider(this.d.agentDelayMs ?? 0)
+      const repos = this.storedRepos()
+      if (firstDemo) for (const { pr } of data) {
         const ref = `${pr.repo}#${pr.id}`
         const canned = CANNED_ASSESSMENTS[ref]
         if (canned && pr.state === 'OPEN') {
@@ -377,18 +440,22 @@ export class AppController {
           })
         }
       }
-      for (const m of demoMemories()) snapshots.putMemory(m)
-      for (const run of demoLearnRuns()) snapshots.setJson(`learn.run:${run.repoId}`, run)
-      for (const a of demoRuleHistory()) snapshots.putAssessment(a)
-      snapshots.setJson(`rules.notRelevant:${WORKSPACE}/payments-api`, demoRuleDecisions())
-      snapshots.addUsage(today(Date.now()), 412_000, 0.31)
+      if (firstDemo) {
+        for (const m of demoMemories()) snapshots.putMemory(m)
+        for (const run of demoLearnRuns()) snapshots.setJson(`learn.run:${run.repoId}`, run)
+        for (const a of demoRuleHistory()) snapshots.putAssessment(a)
+        snapshots.setJson(`rules.notRelevant:${WORKSPACE}/payments-api`, demoRuleDecisions())
+        snapshots.addUsage(today(Date.now()), 412_000, 0.31)
+        snapshots.setJson('demo.seeded', true)
+      }
       this.atlassian = new AtlassianContext(new FixtureAtlassianProvider(), snapshots, () => this.companyRules())
     } else {
       const email = this.d.store.getJson<string>(K.email)
       const token = this.d.vault.get('bitbucket.token')
       this.bitbucket = email && token ? new CloudBitbucketProvider({ email, token }) : new NotConfiguredBitbucket()
       snapshots = this.d.store
-      this.agent = this.cursorAgent(snapshots) ?? new UnavailableAgentProvider()
+      this.demoSnapshots = undefined
+      this.agent = this.selectedAgent === 'codex' ? this.codex : this.cursorAgent(snapshots) ?? new UnavailableAgentProvider()
       this.atlassian = new AtlassianContext(this.atlassianProvider(), snapshots, () => this.companyRules())
     }
     this.snapshots = snapshots
@@ -483,6 +550,8 @@ export class AppController {
     }
     const email = this.d.store.getJson<string>(K.email)
     const workspace = this.d.store.getJson<string>(K.workspace)
+    const selectedAgent = this.selectedAgent
+    const codex = selectedAgent === 'codex' ? await this.codex.connection() : undefined
     return {
       demoMode: this.demoMode,
       me: this.me,
@@ -499,6 +568,7 @@ export class AppController {
           ...(this.cursorMeta()?.email ? { email: this.cursorMeta()?.email } : {}),
           ...(this.cursorMeta()?.expiresAt ? { expiresAt: this.cursorMeta()?.expiresAt } : {})
         },
+        ...(codex ? { codex } : {}),
         atlassian: {
           configured: this.d.vault.has('atlassian.token') && !!this.d.store.getJson<string>(K.atlSite),
           ...(this.d.store.getJson<string>(K.atlSite) ? { site: this.d.store.getJson<string>(K.atlSite) } : {}),
@@ -507,7 +577,9 @@ export class AppController {
         secureStorage: this.d.vault.available()
       },
       demoWithCursor: this.demoWithCursor,
-      agent: this.agent.kind as AgentKind,
+      demoWithCodex: this.demoWithCodex,
+      selectedAgent,
+      agent: this.agent.kind === 'codex' && codex?.status !== 'connected' ? 'unavailable' : this.agent.kind,
       language: this.language
     }
   }
@@ -608,7 +680,7 @@ export class AppController {
       if (email && token) bitbucket = new CloudBitbucketProvider({ email, token, fetch: recordingFetch(globalThis.fetch as never, records) })
     }
     const apiKey = this.d.vault.get('cursor.apiKey')
-    const useCursor = apiKey && (!this.demoMode || this.demoWithCursor)
+    const useCursor = this.selectedAgent === 'cursor' && apiKey && (!this.demoMode || this.demoWithCursor)
     const meta = this.cursorMeta()
     const report = await new SelfCheck({
       demo: this.demoMode,
@@ -619,7 +691,8 @@ export class AppController {
       loadRules: loadRepoRules,
       secureStorage: this.d.vault.available(),
       cursor: useCursor ? { sdk: this.sdk, apiKey, ...(meta?.via ? { via: meta.via } : {}), ...(meta?.expiresAt ? { expiresAt: meta.expiresAt } : {}) } : null,
-      demoAgent: this.demoMode && !useCursor,
+      ...(this.selectedAgent === 'codex' ? { codex: this.codex } : {}),
+      demoAgent: this.agent.kind === 'fake',
       atlassian: this.atlassian.provider,
       companySources: this.companyRules().sources,
       env: this.d.platform.env?.() ?? { os: process.platform, arch: process.arch },
@@ -736,6 +809,7 @@ export class AppController {
       recentAssessments: async () => this.service.recentAssessments(),
       markAssessmentsSeen: async (key) => this.service.markAssessmentsSeen(key),
       sendChat: (key, text, model, ref, threadId) => this.service.sendChat(key, text, model, ref, threadId),
+      cancelChat: async (key) => this.service.cancelChat(key),
       proposeChange: (key, request, model, revises, ref, threadId) =>
         this.service.proposeChange(key, request, model, revises, ref, threadId),
       fixComments: (key, ids, model) => this.service.fixComments(key, ids, model),
@@ -762,6 +836,7 @@ export class AppController {
         if (i < 0) throw new Error(`Unknown repo ${settings.id}`)
         const repo = list[i]!
         const saved = isGitHubRepo(repo.id) ? { ...settings, workspace: repo.workspace, slug: repo.slug, localPath: repo.localPath } : settings
+        if (this.useCodexModels) this.d.store.setJson(this.codexModelsKey(saved.id), { reviewModel: saved.reviewModel, chatModel: saved.chatModel })
         list[i] = saved
         this.saveRepos(list)
         return saved
@@ -848,6 +923,26 @@ export class AppController {
       },
 
       getAccount: () => this.account(),
+      setAgent: async (agent) => {
+        if (agent !== 'cursor' && agent !== 'codex') throw new Error('agent-unavailable')
+        if (this.selectedAgent !== agent) {
+          this.login?.abort()
+          this.d.store.setJson(K.agent, agent)
+          this.rebuild()
+        }
+        return this.account()
+      },
+      codexLogin: async () => {
+        if (this.selectedAgent !== 'codex') throw new AgentError('agent-unavailable')
+        await this.codex.login((url) => this.d.platform.openExternal(url))
+        return this.account()
+      },
+      codexLoginCancel: async () => this.codex.cancelLogin(),
+      setDemoWithCodex: async (on) => {
+        this.d.store.setJson(K.demoCodex, on)
+        this.rebuild()
+        return this.account()
+      },
       setDemoMode: async (on) => {
         this.d.store.setJson(K.demo, on)
         this.rebuild()

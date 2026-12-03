@@ -42,7 +42,9 @@ function connectionRows(account: AccountState | undefined): [string, boolean][] 
   return [
     ...(c?.github?.available ? [[t.github.name, !!c.github.login] as [string, boolean]] : []),
     [t.settings.meterBitbucket, !!c?.bitbucket.configured],
-    [t.settings.meterCursor, !!c?.cursor.configured],
+    account?.selectedAgent === 'codex'
+      ? [t.account.codex, c?.codex?.status === 'connected']
+      : [t.settings.meterCursor, !!c?.cursor.configured],
     [t.settings.meterAtlassian, !!c?.atlassian.configured]
   ]
 }

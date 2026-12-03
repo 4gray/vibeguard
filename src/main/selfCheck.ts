@@ -27,6 +27,7 @@ import type { BitbucketProvider, RepoRef } from './providers/bitbucket/types'
 import type { FetchLike } from './providers/bitbucket/cloud'
 import { BitbucketHttpError } from './providers/bitbucket/cloud'
 import type { AtlassianProvider } from './providers/atlassian/types'
+import type { CodexAgentProvider } from './providers/agent/codex'
 import type { CursorSdk } from './providers/agent/sdk'
 import { classifyAgentError } from './providers/agent/errors'
 
@@ -54,6 +55,7 @@ export interface SelfCheckDeps {
   secureStorage: boolean
   /** null: not configured; demo without real Cursor is `demoAgent` */
   cursor: { sdk: CursorSdk; apiKey: string; via?: 'login' | 'key'; expiresAt?: number } | null
+  codex?: CodexAgentProvider
   demoAgent: boolean
   atlassian: AtlassianProvider
   companySources: ConfluenceSource[]
@@ -130,7 +132,8 @@ export class SelfCheck {
     await this.app()
     const samples = await this.bitbucket()
     await this.gitChecks(samples)
-    await this.cursor(opts.agentRun)
+    if (this.d.codex) await this.codex(this.d.codex, opts.agentRun)
+    else await this.cursor(opts.agentRun)
     await this.atlassianChecks(samples)
     return {
       startedAt: new Date(started).toISOString(),
@@ -529,6 +532,34 @@ export class SelfCheck {
     } finally {
       await rm(dir, { recursive: true, force: true }).catch(() => undefined)
     }
+  }
+
+  private async codex(agent: CodexAgentProvider, agentRun: boolean): Promise<void> {
+    if (this.d.demoAgent) {
+      await this.skip('codex', 'codex-account', undefined, note('demoAgent'))
+      return
+    }
+    const account = await this.row('codex', 'codex-account', undefined, async () => {
+      const connection = await agent.connection()
+      if (connection.status !== 'connected') return { status: 'fail', notes: [note(`codex-${connection.status}`)] }
+      const models = await agent.listModels()
+      return { status: 'ok', notes: [note('cursorModels', { n: Math.max(0, models.length - 1) })] }
+    })
+    if (account.status === 'fail') return
+    if (!agentRun) {
+      await this.skip('codex', 'codex-run', undefined, note('runOff'))
+      return
+    }
+    await this.row('codex', 'codex-run', undefined, async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'vibeguard-check-'))
+      const start = this.now()
+      try {
+        const { model, tokens } = await agent.probe(dir)
+        return { status: 'ok', notes: [note('runDone', { model, tokens, ms: this.now() - start })] }
+      } finally {
+        await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+      }
+    })
   }
 
   // ---------- Jira and Confluence ----------

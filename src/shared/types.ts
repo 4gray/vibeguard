@@ -267,6 +267,8 @@ export interface Assessment {
   prKey: string
   commit: string
   model: string
+  provider?: 'codex'
+  requestedModel?: string
   createdOn: string
   summary: string
   rules: RuleResult[]
@@ -279,7 +281,7 @@ export interface Assessment {
   epic?: { key: string; title: string; done: number; total: number }
   tokens: number
   costUsd: number
-  /** false when Cursor reported no cost for the run (absent on old assessments and in demo) */
+  /** false when the provider did not report a cost */
   costReported?: boolean
   /** where the tokens went, when the SDK reports it */
   usage?: TokenBreakdown
@@ -456,6 +458,7 @@ export interface ConnectionStatus {
   github: GitHubConnection
   bitbucket: { configured: boolean; email?: string; workspace?: string }
   cursor: CursorConnection
+  codex?: CodexConnection
   /** Jira and Confluence Cloud: site, email and an API token */
   atlassian: { configured: boolean; site?: string; email?: string }
   secureStorage: boolean
@@ -464,12 +467,20 @@ export interface ConnectionStatus {
 export type UiLanguage = 'en' | 'ru'
 
 /** Which agent answers right now; shown next to the model everywhere. */
-export type AgentKind = 'fake' | 'cursor' | 'unavailable'
+export type AgentSelection = 'cursor' | 'codex'
+export type AgentKind = AgentSelection | 'fake' | 'unavailable'
+
+export interface CodexConnection {
+  status: 'connected' | 'signed-out' | 'missing' | 'unavailable'
+  email?: string
+}
 
 export interface AccountState {
   demoMode: boolean
   /** demo PRs, but assessed and discussed by the real Cursor agent */
   demoWithCursor: boolean
+  demoWithCodex: boolean
+  selectedAgent: AgentSelection
   agent: AgentKind
   /** language of the UI and of the agent's answers */
   language: UiLanguage
@@ -488,6 +499,14 @@ export type AgentErrorCode =
   | 'cursor-bad-output'
   | 'cursor-busy'
   | 'cursor-login-cancelled'
+  | 'codex-not-installed'
+  | 'codex-unavailable'
+  | 'codex-auth'
+  | 'codex-busy'
+  | 'codex-login-cancelled'
+  | 'codex-rate-limit'
+  | 'codex-model'
+  | 'chat-cancelled'
   | 'budget-exceeded'
   | 'no-local-clone'
   | 'commit-missing'
@@ -568,6 +587,8 @@ export interface ChatMessage {
   role: 'user' | 'agent'
   text: string
   model?: string
+  provider?: 'codex'
+  usage?: { tokens: number; costUsd?: number }
   createdOn: string
   /** follow-up actions the agent offers */
   offers?: string[]
@@ -659,6 +680,7 @@ export interface ChangeProposal {
   applied?: { files: string[]; on: string; branch: string | null; path: string | null; demo?: boolean }
   tokens: number
   costUsd: number
+  costReported?: boolean
 }
 
 /** Where "Apply" writes: the repo's local clone, as it is now. */
@@ -1198,8 +1220,8 @@ export interface HealthSuggestion {
 // ---------- self-check ----------
 
 export type SelfCheckStatus = 'ok' | 'warn' | 'fail' | 'skip'
-export type SelfCheckGroup = 'app' | 'bitbucket' | 'git' | 'cursor' | 'atlassian'
-export const SELF_CHECK_GROUPS: readonly SelfCheckGroup[] = ['app', 'bitbucket', 'git', 'cursor', 'atlassian']
+export type SelfCheckGroup = 'app' | 'bitbucket' | 'git' | 'cursor' | 'codex' | 'atlassian'
+export const SELF_CHECK_GROUPS: readonly SelfCheckGroup[] = ['app', 'bitbucket', 'git', 'cursor', 'codex', 'atlassian']
 
 /** What a row checks; the title comes from i18n, with `subject` (a repo slug) where it has one. */
 export type SelfCheckCode =
@@ -1224,6 +1246,8 @@ export type SelfCheckCode =
   | 'cursor-account'
   | 'cursor-models'
   | 'cursor-run'
+  | 'codex-account'
+  | 'codex-run'
   | 'atl-auth'
   | 'atl-issue'
   | 'atl-company'

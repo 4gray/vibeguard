@@ -25,6 +25,8 @@ export function SelfCheckScreen() {
 function SelfCheckBody() {
   const qc = useQueryClient()
   const acc = useAccount().data
+  const codex = acc?.selectedAgent === 'codex'
+  const agentRunHelp = codex ? t.selfCheck.codexRunHelp : t.selfCheck.agentRunHelp
   const last = useLastSelfCheck().data ?? null
   const live = useLive((s) => s.selfCheck)
   const [agentRun, setAgentRun] = useState(false)
@@ -62,9 +64,9 @@ function SelfCheckBody() {
         <button type="button" className="btn primary" disabled={running} onClick={() => run.mutate()}>
           {last ? t.selfCheck.again : t.selfCheck.run}
         </button>
-        <label className="check" title={t.selfCheck.agentRunHelp}>
+        <label className="check" title={agentRunHelp}>
           <input type="checkbox" checked={agentRun} disabled={running} onChange={(e) => setAgentRun(e.target.checked)} />
-          {t.selfCheck.agentRun}
+          {codex ? t.selfCheck.codexRun : t.selfCheck.agentRun}
         </label>
         <span className="fill" />
         <button type="button" className="btn" disabled={!report} onClick={() => report && copy.mutate(report)}>
@@ -80,7 +82,7 @@ function SelfCheckBody() {
         {!running && !report && <span className="quiet">{t.selfCheck.never}</span>}
         {status.text && <span className={status.bad ? 'bad' : 'quiet'}>{status.text}</span>}
       </div>
-      {agentRun && !running && <div className="help sc-note">{t.selfCheck.agentRunHelp}</div>}
+      {agentRun && !running && <div className="help sc-note">{agentRunHelp}</div>}
 
       {rows.length > 0 && <Rows rows={rows} />}
       {report && report.shapes.length > 0 && <Shapes r={report} />}

@@ -5,13 +5,13 @@
   <p><a href="#install"><img src="https://img.shields.io/badge/Install_on-macOS-24292f?style=for-the-badge&logo=apple&logoColor=white" alt="Install VibeGuard on macOS"></a></p>
 </div>
 
-See which pull requests are ready to merge, what’s blocking them, and which changes raise merge risk. VibeGuard brings pull requests, checks and reviews, Jira tickets, Confluence rules, and Cursor into one workspace.
+See which pull requests are ready to merge, what’s blocking them, and which changes raise merge risk. VibeGuard brings pull requests, checks and reviews, Jira tickets, Confluence rules, and a coding agent into one workspace.
 
 ## Key features
 
 - **Merge readiness** checks pipeline results, approvals, Bugbot findings, repository rules, and merge conflicts.
 - **Explained risk** shows what contributes to each score and how stacked pull requests depend on one another.
-- **Cursor review and chat** checks PR changes against your repository’s rules and answers questions about diffs and pipeline logs.
+- **Agent review and chat** uses Cursor or Codex to check PR changes against your repository’s rules and answer questions about diffs and pipeline logs.
 - **Reviewable changes** lets you inspect a proposed patch, select files, and apply the edits to your local checkout.
 - **Command palette and Inbox** let you find pull requests, tickets, and branches with ⌘K and track follow-up work.
 

@@ -44,7 +44,7 @@ export function PrDetailScreen({ prKey }: { prKey: string }) {
   const [routeRepo = '', routeNumber] = prKey.split('#')
   const repoId = d?.row.repoId ?? routeRepo
   const [chatModel, setChatModel] = useState<string | null>(null)
-  const model = chatModel ?? d?.settings.chatModel ?? ''
+  const model = (chatModel && d?.models.includes(chatModel) ? chatModel : d?.settings.chatModel) ?? ''
   const layout = useChatLayout()
   const [tab, setTab] = useState<Tab>('overview')
   const diff = useQuery({
@@ -534,7 +534,9 @@ function Verdict({ d, onGate }: { d: PrDetail; onGate: (id: Gate['id']) => void 
                 {t.detail.tokens(thousands(a.tokens))}
               </span>
               {a.toolCalls ? <> · {t.detail.toolCalls(a.toolCalls)}</> : null} ·{' '}
-              {a.costReported === false ? <span title={t.detail.costUnknownHint}>{t.detail.costUnknown}</span> : usd(a.costUsd)}
+              {a.costReported === false ? <span title={a.provider === 'codex' ? t.detail.codexTokensHint : t.detail.costUnknownHint}>
+                {a.provider === 'codex' ? t.detail.codexCost : t.detail.costUnknown}
+              </span> : usd(a.costUsd)}
               {!!a.memory?.sent.length && (
                 <>
                   {' · '}
@@ -1236,9 +1238,11 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
       refresh()
     }
   })
+  const stop = useMutation({ mutationFn: () => api.cancelChat(d.row.key) })
   const busy = send.isPending || propose.isPending
   const pending = send.isPending ? send.variables : propose.isPending ? propose.variables : undefined
-  const error = send.error ?? propose.error
+  const error = send.error ?? propose.error ?? stop.error
+  const stopped = send.error?.message.endsWith('chat-cancelled') === true
 
   // one chat per PR, shown as conversations: line and log questions open threads
   const entries = useMemo(() => groupChat(d.chat), [d.chat])
@@ -1303,7 +1307,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     setFolded((f) => ({ ...f, [id]: false }))
     input.current?.focus()
   }
-  const models = d.models.length ? d.models : [model]
+  const models = [...new Set([...d.models, model])]
   // "Make this change" and Next only under the latest answer, so they read as a reply to it
   const lastAgent = [...d.chat].reverse().find((m) => m.role === 'agent' && !m.remembered)
   const lastAgentThread = lastAgent
@@ -1350,8 +1354,11 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
     return (
       <div className="msg" key={m.id}>
         <div className="who2">
-          <b>{t.detail.agent}</b> · {m.model}
+          <b>{m.provider === 'codex' ? t.account.codex : t.detail.agent}</b> · {m.model}
           {change && <> · {t.change.label(change.revision)}</>}
+          {m.usage && <div>
+            {t.detail.tokens(thousands(m.usage.tokens))} · {m.usage.costUsd === undefined ? t.detail.codexCost : usd(m.usage.costUsd)}
+          </div>}
         </div>
         <Markdown text={m.text} />
         {change && <ChangeCard change={change} head={d.pr.headCommit} />}
@@ -1505,7 +1512,8 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
         })}
         {!shown.length && !!d.chat.length && <p className="placeholder">{t.chat.noneHere}</p>}
         {pending !== undefined && !pending.threadId && pendingMsgs(pending)}
-        {error && (
+        {stopped && <p className="quiet" role="status">{t.errors.codes['chat-cancelled']}</p>}
+        {error && !stopped && (
           <p className="bad">
             {t.detail.chatError}: {errorText(error)}
           </p>
@@ -1568,7 +1576,9 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
             </span>
             <span className="hint">{mode === 'change' ? (layout.mode === 'full' ? t.change.changeHint : t.change.composeHint) : t.detail.readOnly}</span>
           </span>
-          <button
+          {send.isPending ? <button type="button" className="btn" disabled={stop.isPending} onClick={() => stop.mutate()}>
+            {t.detail.stopChat}
+          </button> : <button
             type="button"
             className="btn primary"
             aria-label={t.detail.send}
@@ -1576,7 +1586,7 @@ function ChatPanel({ d, model, setModel, layout }: { d: PrDetail; model: string;
             onClick={() => submit(text)}
           >
             <Icon name="send" />
-          </button>
+          </button>}
         </div>
       </div>
     </aside>

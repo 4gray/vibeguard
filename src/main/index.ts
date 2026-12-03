@@ -390,7 +390,10 @@ if (primary) void app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void loadRenderer(createWindow(controller.appearance()), '/list')
   })
-  app.on('will-quit', () => store.close())
+  app.on('will-quit', () => {
+    controller.dispose()
+    store.close()
+  })
   void setupMacUpdates(() => controller.language)
     .then((refreshMenu) => { updateMenuLanguage = refreshMenu })
     .catch((error: unknown) => console.error('[vibeguard] Update setup:', error))

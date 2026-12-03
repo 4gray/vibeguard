@@ -8,6 +8,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import type { VibeEvent } from '@shared/types'
+import type { CodexRpc } from './providers/agent/codexRpc'
+import { AgentError } from './providers/agent/errors'
 import { MockCursorSdk } from './providers/agent/mockSdk'
 
 const cipher: Cipher = {
@@ -16,7 +18,7 @@ const cipher: Cipher = {
   decryptString: (b) => Buffer.from([...b].map((x) => x ^ 0x5a)).toString()
 }
 
-function controller(sdk = new MockCursorSdk()) {
+function controller(sdk = new MockCursorSdk(), codexConnect?: () => Promise<CodexRpc>) {
   const store = new MemoryStore()
   const events: VibeEvent[] = []
   const opened: string[] = []
@@ -31,6 +33,7 @@ function controller(sdk = new MockCursorSdk()) {
     },
     fixturesDir: join(__dirname, '../../fixtures/sample-repos'),
     cursorSdk: async () => sdk,
+    codexConnect,
     worktreeBase: mkdtempSync(join(tmpdir(), 'vg-wt-')),
     gitFetch: false,
     emit: (e) => void events.push(e),
@@ -516,6 +519,34 @@ describe('Cursor agent (mock SDK)', () => {
     const { path } = await api.openInCursor('acme/payments-api#413')
     expect(opened).toEqual([path])
     expect(path).toContain('payments-api')
+  })
+
+  it('keeps the scratch copy reserved when the agent switches mid-edit', async () => {
+    let startEdit!: () => void
+    let finishEdit!: () => void
+    const started = new Promise<void>((resolve) => { startEdit = resolve })
+    const finish = new Promise<void>((resolve) => { finishEdit = resolve })
+    const sdk = new MockCursorSdk({
+      script: { edit: async (cwd) => {
+        startEdit()
+        await finish
+        writeFileSync(join(cwd, 'synthetic.txt'), 'First edit')
+      } }
+    })
+    const { api } = controller(sdk, async () => { throw new AgentError('codex-not-installed') })
+    await api.saveCursorKey('test-cursor')
+    await api.setDemoWithCursor(true)
+    const key = 'acme/payments-api#413'
+    const change = api.proposeChange(key, 'Add a synthetic file', 'grok-4.20')
+    await started
+    try {
+      await api.setAgent('codex')
+      await expect(api.proposeChange(key, 'Make a second edit', 'auto')).rejects.toThrow('change-in-progress')
+    } finally {
+      finishEdit()
+      await change
+    }
+    expect((await change).change?.patch).toContain('+First edit')
   })
 
   it('proposes changes with edit tools but no shell, and bills them', async () => {
@@ -1229,4 +1260,30 @@ describe('health scan', () => {
     // findings on files the rescan did not read are kept
     expect(after.findings.some((f) => f.where[0]?.path === 'src/webhooks/psp.controller.ts')).toBe(true)
   })
+})
+
+it('switches the agent globally for GitHub and Bitbucket and restores each provider’s models', async () => {
+  const sdk = new MockCursorSdk()
+  const { api, store } = controller(sdk, async () => { throw new AgentError('codex-not-installed') })
+  const bitbucket = defaultRepoSettings('acme', 'sample', '')
+  const github = { ...defaultRepoSettings('acme', 'sample', ''), id: 'github:42', chatModel: 'cursor-fixture' }
+  store.setJson('repos', [bitbucket, github])
+  await api.setDemoMode(false)
+  await api.saveCursorKey('test-cursor')
+  expect(await api.getAccount()).toMatchObject({ selectedAgent: 'cursor', agent: 'cursor' })
+  const cursorModels = await api.listModels()
+  const switched = await api.setAgent('codex')
+  expect(switched).toMatchObject({
+    selectedAgent: 'codex', agent: 'unavailable',
+    connections: { cursor: { configured: true }, codex: { status: 'missing' } }
+  })
+  expect(await api.listModels()).toEqual([])
+  const codexRepos = (await api.getRepos())
+  expect(codexRepos.map((repo) => repo.chatModel)).toEqual(['auto', 'auto'])
+  await api.saveRepo({ ...codexRepos[1]!, chatModel: 'codex-fixture', dailyBudgetUsd: 9 })
+  expect(await api.setAgent('cursor')).toMatchObject({ selectedAgent: 'cursor', agent: 'cursor' })
+  expect(await api.listModels()).toEqual(cursorModels)
+  expect(await api.getRepos()).toEqual([bitbucket, { ...github, dailyBudgetUsd: 9 }])
+  await api.setAgent('codex')
+  expect((await api.getRepos()).map((repo) => repo.chatModel)).toEqual(['auto', 'codex-fixture'])
 })

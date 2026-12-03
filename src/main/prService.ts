@@ -69,6 +69,8 @@ export interface PrServiceDeps {
   atlassian?: AtlassianContext
   /** PR worktrees; without it the agent gets no folder (fine for the fake) */
   workspaces?: WorkspaceProvider
+  /** Keep each scratch worktree reserved through agent switches and settings changes. */
+  changesInProgress: Set<string>
   emit?: (e: VibeEvent) => void
   /** language of the agent's answers; a description summary is kept per language */
   language?: () => UiLanguage
@@ -151,7 +153,8 @@ export class PrService {
   private gitRepos = new Map<string, boolean>()
   /** assessments running now, by PR key, so the PR screen can stop one */
   private running = new Map<string, AbortController>()
-  private readonly changing = new Set<string>()
+  private readonly chatting = new Map<string, AbortController>()
+  private stopped = false
   private learning = false
 
   constructor(private readonly d: PrServiceDeps) {}
@@ -553,7 +556,7 @@ export class PrService {
       changes,
       models: await this.d.agent.listModels().catch(() => []),
       settings,
-      agentAvailable: this.d.agent.kind !== 'unavailable',
+      agentAvailable: this.d.agent.available ? await this.d.agent.available() : this.d.agent.kind !== 'unavailable',
       agentKind: this.d.agent.kind,
       followUps: box?.forPr(key) ?? [],
       notRelevant: (this.d.snapshots.getJson<{ prKey: string; rule: string }[]>(`rules.notRelevant:${settings.id}`) ?? []).filter((x) => x.prKey === key).map((x) => x.rule)
@@ -564,7 +567,7 @@ export class PrService {
 
   /** Folder and diff for the agent. The fake needs neither, so demo mode never touches git. */
   private async workspace(pr: PullRequest, settings: RepoSettings): Promise<{ cwd: string | null; patch: string | null }> {
-    if (this.d.agent.kind !== 'cursor' || !this.d.workspaces) return { cwd: settings.localPath || null, patch: null }
+    if ((this.d.agent.kind !== 'cursor' && this.d.agent.kind !== 'codex') || !this.d.workspaces) return { cwd: settings.localPath || null, patch: null }
     const ws = await this.d.workspaces.ensure(pr, settings.localPath)
     return { cwd: ws.path, patch: await this.d.workspaces.diff(pr, ws) }
   }
@@ -616,6 +619,7 @@ export class PrService {
   async assess(keys: string[], opts: { force?: boolean } = {}): Promise<AssessResult> {
     const out: AssessResult = { assessed: [], cached: [], errors: [] }
     for (const key of keys) {
+      if (this.stopped) break
       try {
         const pr = await this.findPr(key)
         const settings = this.settingsFor(prRepoId(pr))
@@ -626,7 +630,8 @@ export class PrService {
           !opts.force &&
           latest &&
           latest.commit === pr.headCommit &&
-          latest.model === settings.reviewModel &&
+          (latest.requestedModel ?? latest.model) === settings.reviewModel &&
+          (latest.provider === 'codex') === (this.d.agent.kind === 'codex') &&
           (latest.rulesHash === undefined || latest.rulesHash === rulesHash(rules)) &&
           (latest.requirementsHash ?? '') === requirementsHash(linkedRequirements(this.d.snapshots, key)) &&
           (latest.memory?.hash ?? '') === (memories.length ? memoryHash(memories) : '')
@@ -671,7 +676,7 @@ export class PrService {
       hash,
       language,
       text: reply.text,
-      model,
+      model: reply.model ?? model,
       createdOn: new Date(this.now()).toISOString(),
       tokens: reply.tokens,
       costUsd: reply.costUsd
@@ -685,7 +690,8 @@ export class PrService {
   /** One assessment with live progress; the PR screen can stop it with `cancelAssess`. */
   private async runAssessment(pr: PullRequest, settings: RepoSettings, rules: RepoRule[], skipped: string[], memories: Memory[] = []): Promise<void> {
     const key = pr.key
-    if (this.running.has(key)) throw new AgentError('cursor-busy')
+    if (this.stopped) throw new AgentError('assess-cancelled')
+    if (this.running.has(key)) throw new AgentError(this.d.agent.kind === 'codex' ? 'codex-busy' : 'cursor-busy')
     const ctrl = new AbortController()
     this.running.set(key, ctrl)
     const step = (s: AssessStep): void => this.d.emit?.({ type: 'assess-progress', prKey: key, at: this.now(), step: s })
@@ -716,6 +722,7 @@ export class PrService {
         onProgress: step,
         onLateCost: (usd) => this.lateCost(key, created, day, usd)
       })
+      if (ctrl.signal.aborted) throw new AgentError('assess-cancelled')
       step({ kind: 'phase', phase: 'saving' })
       const a = withContext(raw, jira, rules)
       if (requirements.length) a.requirementsHash = requirementsHash(requirements)
@@ -790,7 +797,7 @@ export class PrService {
 
   /** Queues my open PRs whose head changed, per each repo's trigger. Only for the real agent. */
   private queueAutoAssess(prs: PullRequest[]): void {
-    if (this.d.agent.kind !== 'cursor') return
+    if (this.stopped || (this.d.agent.kind !== 'cursor' && this.d.agent.kind !== 'codex')) return
     for (const pr of prs) {
       const settings = this.d.repos().find((r) => r.id === prRepoId(pr))
       if (!settings || (isGitHubRepo(settings.id) && !settings.localPath)) continue
@@ -806,7 +813,12 @@ export class PrService {
   private async drainAutoQueue(): Promise<void> {
     this.autoRunning = true
     try {
-      while (this.autoQueue.length) {
+      if (this.d.agent.available && !(await this.d.agent.available())) {
+        this.autoQueue = []
+        this.autoTried.clear()
+        return
+      }
+      while (this.autoQueue.length && !this.stopped) {
         this.d.emit?.({ type: 'auto-assess', running: true, queued: this.autoQueue.length })
         const key = this.autoQueue.shift() as string
         const r = await this.assess([key])
@@ -834,20 +846,51 @@ export class PrService {
     while (this.autoRunning) await new Promise((r) => setTimeout(r, 5))
   }
 
+  cancelAgentRuns(): void {
+    this.stopped = true
+    for (const ctrl of this.running.values()) ctrl.abort()
+    for (const ctrl of this.chatting.values()) ctrl.abort()
+  }
+
+  cancelChat(key: string): void {
+    this.chatting.get(key)?.abort()
+  }
+
   async sendChat(key: string, text: string, model: string, ref?: LineRef, threadId?: string): Promise<ChatMessage[]> {
+    if (this.stopped) throw new AgentError('chat-cancelled')
+    if (this.chatting.has(key) || this.d.changesInProgress.has(key)) {
+      throw new AgentError(this.d.agent.kind === 'codex' ? 'codex-busy' : 'cursor-busy')
+    }
+    const ctrl = new AbortController()
+    this.chatting.set(key, ctrl)
+    try {
+      return await this.runChat(key, text, model, ctrl.signal, ref, threadId)
+    } catch (e) {
+      if (ctrl.signal.aborted) throw new AgentError('chat-cancelled')
+      throw e
+    } finally {
+      this.chatting.delete(key)
+    }
+  }
+
+  private async runChat(key: string, text: string, model: string, signal: AbortSignal, ref?: LineRef, threadId?: string): Promise<ChatMessage[]> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(prRepoId(pr))
     const history = this.d.snapshots.getChat(key)
+    const codex = this.d.agent.kind === 'codex'
+    const agentHistory = history.filter((entry) => (entry.provider === 'codex') === codex)
     // a follow-up stays in its thread; a new line question opens one of its own
     const root = ref ? undefined : threadRoot(history, threadId)
     const userMsg: ChatMessage = {
       id: `u-${this.now()}`,
       role: 'user',
       text,
+      ...(codex ? { provider: 'codex' } : {}),
       createdOn: new Date(this.now()).toISOString(),
       ...(ref ? { ref } : {}),
       ...(root ? { threadId: root.id } : {})
     }
+    signal.throwIfAborted()
     const remember = !ref && this.d.memory ? parseRemember(text) : null
     if (remember && this.d.memory) {
       const m = this.d.memory.remember({
@@ -869,17 +912,19 @@ export class PrService {
       return this.d.snapshots.getChat(key)
     }
     const { cwd } = await this.workspace(pr, settings)
-    const memories = this.d.memory && !history.length ? this.d.memory.forPrompt(await this.memoryContext(pr, settings)) : []
+    const memories = this.d.memory && !agentHistory.length ? this.d.memory.forPrompt(await this.memoryContext(pr, settings)) : []
     const reply = await this.d.agent.chat({
       pr,
       assessment: this.assessment(key),
-      history,
+      history: agentHistory,
       message: root ? inThread(text, root) : withRef(text, ref, ref?.changeId ? this.change(ref.changeId) : undefined),
-      model,
+      model: model || settings.chatModel,
       cwd,
+      signal,
       ...(memories.length ? { memories } : {}),
       onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
     })
+    signal.throwIfAborted()
     this.d.snapshots.appendChat(key, [userMsg, root ? { ...reply.message, threadId: root.id } : reply.message])
     this.d.snapshots.addUsage(today(this.now()), reply.tokens, reply.costUsd)
     recordSpend(this.d.snapshots, key, 'chat', reply.tokens, reply.costUsd)
@@ -966,12 +1011,12 @@ export class PrService {
     /** what the agent gets instead of `request`, which stays the short line the chat shows */
     prompt?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
-    if (this.changing.has(key)) throw new AgentError('change-in-progress')
-    this.changing.add(key)
+    if (this.d.changesInProgress.has(key) || this.chatting.has(key)) throw new AgentError('change-in-progress')
+    this.d.changesInProgress.add(key)
     try {
       return await this.runChange(key, request, model, revises, ref, threadId, prompt)
     } finally {
-      this.changing.delete(key)
+      this.d.changesInProgress.delete(key)
     }
   }
 
@@ -992,11 +1037,13 @@ export class PrService {
     if (base && base.state !== 'ready') throw new AgentError('change-closed')
 
     const history = this.d.snapshots.getChat(key)
+    const codex = this.d.agent.kind === 'codex'
     const root = ref ? undefined : threadRoot(history, threadId)
     const userMsg: ChatMessage = {
       id: `u-${this.now()}`,
       role: 'user',
       text: request,
+      ...(codex ? { provider: 'codex' } : {}),
       createdOn: new Date(this.now()).toISOString(),
       ...(ref ? { ref } : {}),
       ...(root ? { threadId: root.id } : {})
@@ -1007,9 +1054,9 @@ export class PrService {
       id,
       pr,
       assessment: this.assessment(key),
-      history,
+      history: history.filter((entry) => (entry.provider === 'codex') === codex),
       request: prompt ?? (root ? inThread(request, root) : withRef(request, ref, base)),
-      model,
+      model: model || settings.chatModel,
       cwd,
       ...(base ? { revises: { id: base.id, request: base.request, summary: base.summary } } : {}),
       onText: (chunk) => this.d.emit?.({ type: 'chat-delta', prKey: key, text: chunk })
@@ -1021,7 +1068,7 @@ export class PrService {
     const createdOn = new Date(this.now()).toISOString()
 
     let change: ChangeProposal | null = null
-    const agentMsg: ChatMessage = { id: `a-${id}`, role: 'agent', text: reply.summary, model, createdOn, ...(root ? { threadId: root.id } : {}) }
+    const agentMsg: ChatMessage = { id: `a-${id}`, role: 'agent', text: reply.summary, model: reply.model ?? (model || settings.chatModel), createdOn, ...(codex ? { provider: 'codex' } : {}), ...(root ? { threadId: root.id } : {}) }
     if (files.length) {
       change = this.saveChange({
         id,
@@ -1030,14 +1077,15 @@ export class PrService {
         ...(base ? { revises: base.id } : {}),
         request,
         summary: reply.summary,
-        model,
+        model: reply.model ?? (model || settings.chatModel),
         baseCommit: pr.headCommit,
         createdOn,
         files,
         patch,
         state: 'ready',
         tokens: reply.tokens,
-        costUsd: reply.costUsd
+        costUsd: reply.costUsd,
+        ...(reply.costReported === false ? { costReported: false } : {})
       })
       agentMsg.changeId = id
       if (base) {
@@ -1289,7 +1337,7 @@ export class PrService {
    * on does not spend tokens on old history ("Learn now" does that on request).
    */
   private queueLearn(listing: Listing): void {
-    if (!this.d.autoLearn || this.d.agent.kind !== 'cursor' || !this.d.memory || this.learning) return
+    if (this.stopped || !this.d.autoLearn || (this.d.agent.kind !== 'cursor' && this.d.agent.kind !== 'codex') || !this.d.memory || this.learning) return
     for (const settings of this.d.repos()) {
       if (settings.learning === false) continue
       const last = this.lastLearnRun(settings.id)

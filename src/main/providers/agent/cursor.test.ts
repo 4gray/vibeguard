@@ -189,6 +189,17 @@ describe('CursorAgentProvider.chat', () => {
     expect(store.map.get(PR.key)).toBe(sends[0]?.agentId)
   })
 
+  it('stops a streaming chat without resetting its session', async () => {
+    const sdk = new MockCursorSdk()
+    const store = ids()
+    const provider = new CursorAgentProvider({ sdk, apiKey: 'key', chatIds: store })
+    const controller = new AbortController()
+    await expect(provider.chat({ ...chatInput('Stop the synthetic reply'), signal: controller.signal, onText: () => controller.abort() }))
+      .rejects.toThrow('chat-cancelled')
+    await provider.chat(chatInput('Next question', 1))
+    expect(sdk.calls.filter((call) => call.kind === 'create')).toHaveLength(1)
+  })
+
   it('resumes the saved agent after a restart', async () => {
     const sdk = new MockCursorSdk()
     const store = ids()

@@ -1,6 +1,7 @@
 import type { ListArgs, PrDetail, PrFilter, PrGroup, PrListResult, PrRow, StackRailItem } from '@shared/ipc'
 import type {
   ApplyTarget,
+  ChangeCommit,
   SpendKind,
   Assessment,
   ChangeFile,
@@ -25,10 +26,11 @@ import type {
   VibeEvent
 } from '@shared/types'
 import { extractBugbotNotes, isBugbotAuthor } from '@shared/domain/bugbot'
-import { fixItems, fixLabel, fixPrompt, reviewNotes } from '@shared/domain/fix'
+import { fixItems, fixLabel, fixLine, fixPrompt, reviewNotes } from '@shared/domain/fix'
 import { commonBranchPrefix } from '@shared/domain/stack'
 import { parseUnifiedDiff } from '@shared/domain/diff'
 import { findJiraKey } from '@shared/domain/jira'
+import { commitMessage } from '@shared/domain/commitMessage'
 import type { AtlassianContext } from './atlassianContext'
 import { DEMO_PR_DIFFS } from './demo/prDiffs'
 import type { PullRequestProvider } from './providers/pullRequests'
@@ -96,6 +98,8 @@ export interface WorkspaceProvider {
   sandboxDiff(path: string): Promise<string>
   checkout(localPath: string): Promise<{ git: boolean; branch: string | null; dirty: string[] }>
   applyToCheckout(localPath: string, patch: string, files: string[]): Promise<void>
+  commitInCheckout(localPath: string, files: string[], message: string): Promise<string>
+  pushCheckout(localPath: string): Promise<void>
 }
 
 export interface AssessResult {
@@ -997,7 +1001,7 @@ export class PrService {
     const ids = [...new Set(commentIds)]
     const items = fixItems(comments, ids, settings.bugbotAuthor)
     if (!items.length || items.length !== ids.length) throw new AgentError('comment-not-found')
-    return this.proposeChange(key, fixLabel(items, this.d.language?.() ?? 'en'), model, undefined, undefined, undefined, fixPrompt(items))
+    return this.proposeChange(key, fixLabel(items, this.d.language?.() ?? 'en'), model, undefined, undefined, undefined, { prompt: fixPrompt(items), fixes: items.map(fixLine) })
   }
 
   /** Each PR shares one scratch copy. Keep it reserved until the proposal diff has been saved. */
@@ -1008,13 +1012,13 @@ export class PrService {
     revises?: string,
     ref?: LineRef,
     threadId?: string,
-    /** what the agent gets instead of `request`, which stays the short line the chat shows */
-    prompt?: string
+    /** prompt: what the agent gets instead of `request`, which stays the short line the chat shows; fixes: the notes it answers */
+    opts: { prompt?: string; fixes?: string[] } = {}
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     if (this.d.changesInProgress.has(key) || this.chatting.has(key)) throw new AgentError('change-in-progress')
     this.d.changesInProgress.add(key)
     try {
-      return await this.runChange(key, request, model, revises, ref, threadId, prompt)
+      return await this.runChange(key, request, model, revises, ref, threadId, opts)
     } finally {
       this.d.changesInProgress.delete(key)
     }
@@ -1027,7 +1031,7 @@ export class PrService {
     revises?: string,
     ref?: LineRef,
     threadId?: string,
-    prompt?: string
+    { prompt, fixes: asked }: { prompt?: string; fixes?: string[] } = {}
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
     const pr = await this.findPr(key)
     const settings = this.settingsFor(prRepoId(pr))
@@ -1035,6 +1039,8 @@ export class PrService {
     if (this.d.snapshots.getUsage(today(this.now())).usd >= settings.dailyBudgetUsd) throw new BudgetExceededError()
     const base = revises ? await this.getChange(key, revises) : undefined
     if (base && base.state !== 'ready') throw new AgentError('change-closed')
+    // a revision still answers the notes the first round was asked to fix
+    const fixes = asked ?? base?.fixes
 
     const history = this.d.snapshots.getChat(key)
     const codex = this.d.agent.kind === 'codex'
@@ -1075,6 +1081,7 @@ export class PrService {
         prKey: key,
         revision: (base?.revision ?? 0) + 1,
         ...(base ? { revises: base.id } : {}),
+        ...(fixes?.length ? { fixes } : {}),
         request,
         summary: reply.summary,
         model: reply.model ?? (model || settings.chatModel),
@@ -1135,6 +1142,72 @@ export class PrService {
     await (this.d.workspaces as WorkspaceProvider).applyToCheckout(target.path, c.patch, include)
     this.d.followUps?.changeApplied(id)
     return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+  }
+
+  /** What "Commit" suggests: a subject, the agent's summary, the notes or follow-up it answers, and the PR. */
+  async commitDraft(key: string, id: string): Promise<string> {
+    const c = await this.getChange(key, id)
+    const pr = await this.findPr(key)
+    const settings = this.settingsFor(prRepoId(pr))
+    const followUp = this.d.followUps?.all().find((f) => f.changeId === id)
+    return commitMessage({
+      request: c.request,
+      summary: c.summary,
+      ...(c.fixes ? { fixes: c.fixes } : {}),
+      followUp: followUp?.title ?? null,
+      jiraKey: findJiraKey(settings.jiraKeyPattern, pr.sourceBranch, pr.title, pr.description),
+      prUrl: pr.url
+    })
+  }
+
+  /**
+   * Commits the applied files of a change in the user's checkout, then pushes when asked.
+   * Only the files Apply wrote are committed; other edits stay as they are. A failed push keeps
+   * the commit and says why, so "Push" can try again.
+   */
+  async commitChange(key: string, id: string, message: string, push: boolean): Promise<ChangeProposal> {
+    const c = await this.getChange(key, id)
+    const applied = c.applied
+    if (c.state !== 'applied' || !applied || c.commit) throw new AgentError('commit-not-applied')
+    const msg = message.trim()
+    if (!msg) throw new AgentError('commit-failed')
+    const on = new Date(this.now()).toISOString()
+    if (applied.demo || !applied.path || !this.d.workspaces) {
+      const pr = await this.findPr(key)
+      return this.saveChange({ ...c, commit: { sha: 'demo', message: msg, on, branch: applied.branch ?? pr.sourceBranch, pushed: push, demo: true } })
+    }
+    const target = await this.applyTarget(key)
+    if (target.branch?.startsWith('gitbutler/')) throw new AgentError('commit-gitbutler')
+    if (!target.git || !target.branch || target.path !== applied.path || target.branch !== applied.branch) {
+      throw withDetail(new AgentError('commit-wrong-branch', target.branch ?? 'HEAD'))
+    }
+    const files = c.files.filter((f) => applied.files.includes(f.path)).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
+    const sha = await this.d.workspaces.commitInCheckout(target.path, files, msg).catch((e: unknown) => {
+      throw withDetail(e)
+    })
+    const saved = this.saveChange({ ...c, commit: { sha, message: msg, on, branch: target.branch, pushed: false } })
+    return push ? this.pushCommitted(saved) : saved
+  }
+
+  /** "Push" again after a push failed. */
+  async pushChange(key: string, id: string): Promise<ChangeProposal> {
+    const c = await this.getChange(key, id)
+    if (!c.commit) throw new AgentError('commit-not-applied')
+    if (c.commit.pushed) return c
+    if (c.commit.demo) return this.saveChange({ ...c, commit: { ...c.commit, pushed: true } })
+    return this.pushCommitted(c)
+  }
+
+  private async pushCommitted(c: ChangeProposal): Promise<ChangeProposal> {
+    const commit = c.commit as ChangeCommit
+    const { pushError: _, ...rest } = commit
+    try {
+      await (this.d.workspaces as WorkspaceProvider).pushCheckout(c.applied?.path as string)
+      return this.saveChange({ ...c, commit: { ...rest, pushed: true } })
+    } catch (e) {
+      const why = e instanceof AgentError ? (e.detail ?? e.code) : e instanceof Error ? e.message : String(e)
+      return this.saveChange({ ...c, commit: { ...rest, pushed: false, pushError: why } })
+    }
   }
 
   // ---------- follow-ups ----------
@@ -1540,4 +1613,9 @@ export function withContext(a: Assessment, jira: JiraIssue | null, rules: RepoRu
   // keep what the agent (or a canned demo assessment) already linked when the harness has nothing
   out.context = context.length ? context : a.context
   return out
+}
+
+/** "code: detail" crosses IPC whole, so the renderer shows what git or a hook said. */
+function withDetail(e: unknown): Error {
+  return e instanceof AgentError && e.detail ? new Error(`${e.code}: ${e.detail}`) : (e as Error)
 }

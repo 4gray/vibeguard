@@ -177,5 +177,35 @@ describe('WorktreeManager', () => {
       await expect(wt.applyToCheckout(dir, patch, [])).rejects.toThrow('apply-conflict')
       expect(existsSync(join(dir, 'b.txt'))).toBe(false)
     })
+
+    it('commits only the applied files as the user, then pushes and sets the upstream', async () => {
+      const { dir, c2 } = repo()
+      git(dir, 'checkout', '-q', 'feature')
+      git(dir, 'config', 'user.name', 'Sam B.')
+      git(dir, 'config', 'user.email', 'sam@example.com')
+      const remote = mkdtempSync(join(tmpdir(), 'vg-remote-'))
+      git(remote, 'init', '-q', '--bare')
+      git(dir, 'remote', 'add', 'origin', remote)
+      const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })
+      writeFileSync(join(dir, 'a.txt'), 'one\nTWO\nthree\n')
+      writeFileSync(join(dir, 'b.txt'), 'new\n')
+      // an edit of my own that the change did not make
+      writeFileSync(join(dir, 'mine.txt'), 'wip\n')
+
+      const sha = await wt.commitInCheckout(dir, ['a.txt', 'b.txt'], 'Fix the race\n\nPR: https://example.com/pr/7')
+      expect(git(dir, 'rev-parse', 'HEAD')).toBe(sha)
+      expect(git(dir, 'rev-parse', 'HEAD~1')).toBe(c2)
+      expect(git(dir, 'show', '--name-only', '--format=%an|%s', 'HEAD').split('\n').filter(Boolean)).toEqual(['Sam B.|Fix the race', 'a.txt', 'b.txt'])
+      expect(git(dir, 'status', '--porcelain')).toBe('?? mine.txt')
+
+      await wt.pushCheckout(dir)
+      expect(git(remote, 'rev-parse', 'feature')).toBe(sha)
+      expect(git(dir, 'rev-parse', '--abbrev-ref', '@{u}')).toBe('origin/feature')
+
+      // nothing to commit: git says so and nothing changes
+      await expect(wt.commitInCheckout(dir, ['a.txt'], 'again')).rejects.toThrow('commit-failed')
+      rmSync(remote, { recursive: true, force: true })
+      await expect(wt.pushCheckout(dir)).rejects.toThrow('push-failed')
+    })
   })
 })

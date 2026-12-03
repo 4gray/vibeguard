@@ -785,6 +785,25 @@ export const ru = {
     openRevision: 'Открыть правку',
     inChat: (path: string, label: string) => `${path} ${label}`
   },
+  commit: {
+    title: 'Коммит',
+    message: 'Сообщение коммита',
+    only: (n: number, branch: string) =>
+      `В коммит попадут только ${n} ${plural(n, 'применённый файл', 'применённых файла', 'применённых файлов')} на ветке ${branch}, от вашего имени: ваши имя в git, хуки и подпись. Остальные правки останутся незакоммиченными.`,
+    demo: 'Демо: ничего не коммитится и не пушится, правка только помечается.',
+    alsoPush: (branch: string) => `Запушить в ${branch}`,
+    commit: 'Закоммитить',
+    commitPush: 'Закоммитить и запушить',
+    committing: 'Коммичу…',
+    pushing: 'Пушу…',
+    push: (branch: string) => `Запушить в ${branch}`,
+    done: (sha: string, branch: string) => `Закоммичено ${sha} на ${branch}`,
+    doneDemo: (branch: string) => `Отмечено как закоммиченное на ${branch} (демо)`,
+    pushed: 'запушено',
+    notPushed: 'ещё не запушено',
+    pushFailed: 'Пуш не прошёл. Коммит остался; устраните причину и запушьте снова.',
+    gitbutler: 'Этот checkout — рабочее пространство GitButler: закоммитьте и запушьте правку в GitButler.'
+  },
   change: {
     modeAsk: 'Вопрос',
     modeChange: 'Правка',
@@ -817,7 +836,7 @@ export const ru = {
     backToPr: 'Назад к PR',
     selectAll: 'Все',
     selectNone: 'Ни одного',
-    target: (path: string, branch: string) => `Попадёт в ${path} на ветке ${branch} как несохранённые правки. Коммит и пуш делаете вы.`,
+    target: (path: string, branch: string) => `Попадёт в ${path} на ветке ${branch} как несохранённые правки. Потом их можно закоммитить и запушить отсюда.`,
     targetWrongBranch: (current: string | null, want: string) =>
       `Ваш checkout на ${current ?? 'detached HEAD'}. Переключитесь на ${want} (или откройте workspace GitButler), чтобы применить.`,
     targetDemo: 'Демо: папки фикстур не git-checkout, поэтому «Применить» только отмечает правку применённой.',
@@ -1665,6 +1684,11 @@ export const ru = {
       'comment-not-found': 'Этого комментария больше нет или он закрыт: обновите PR',
       'apply-wrong-branch': 'Ваш checkout не на ветке PR',
       'apply-conflict': 'Правка не применяется чисто к вашему checkout: скопируйте патч и примените вручную',
+      'commit-not-applied': 'Сначала примените правку. Коммит делается один раз',
+      'commit-wrong-branch': 'Checkout сейчас на другой ветке. Переключитесь на ветку, куда применяли правку',
+      'commit-gitbutler': 'Этот checkout — рабочее пространство GitButler: коммитьте в GitButler',
+      'commit-failed': 'git не сделал коммит',
+      'push-failed': 'Пуш не прошёл',
       'description-empty': 'У этого PR нет описания',
       'assess-cancelled': 'Оценка остановлена',
       'worktree-dirty': 'В worktree этого PR есть несохранённые правки: закоммитьте или откатите их',

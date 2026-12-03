@@ -23,6 +23,7 @@ VibeGuard [loads rules](../src/main/rules/loader.ts) from `.cursor/rules/**/*.md
 1. In PR chat, switch to **Change** or choose **Make this change** beneath an answer. The agent prepares edits in a scratch worktree based on the PR head.
 2. Choose **Review and apply** to inspect the diff. Select the files to apply or use **Ask for changes** to revise the patch.
 3. **Apply** writes the selected files as unstaged edits in your local clone. Use the PR branch or a GitButler workspace. The patch must apply cleanly. **Copy patch** is also available.
+4. **Commit** then commits only the applied files, as you (your git name, hooks and signing), with a suggested message: the ticket key, what the agent did, the review notes or follow-up it answers and a link to the PR. Edit it, and leave **Push** on to push the branch. A failed push keeps the commit and shows what git said; **Push** tries again. In a GitButler workspace, commit in GitButler.
 
 To ask about a line or range, select it in **Files changed** or a proposed diff. **Ask** answers in the thread and chat. **Change this** requests a patch for the selection.
 

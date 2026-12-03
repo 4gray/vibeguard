@@ -307,6 +307,29 @@ describe('changes proposed by the agent (demo)', () => {
     expect(both.chat.at(-2)?.text).toMatch(/^Fix 2 review comments: Why a Redis lock/)
   })
 
+  it('commits and pushes an applied fix with a message that names the note (demo)', async () => {
+    const { api } = controller()
+    const d = await api.getPr(key)
+    const { change } = await api.fixComments(key, [d.bugbotNotes[0]!.commentId], 'composer-2.5')
+    expect(change!.fixes).toEqual([expect.stringMatching(/^Bugbot note: .+ \(src\/refunds\/refund\.service\.ts:88\)$/)])
+    await expect(api.commitChange(key, change!.id, 'x', true)).rejects.toThrow('commit-not-applied')
+    // a revision still answers the same note
+    const rev = (await api.proposeChange(key, 'Also log it', 'composer-2.5', change!.id)).change!
+    expect(rev.fixes).toEqual(change!.fixes)
+    await api.applyChange(key, rev.id, [])
+
+    const draft = await api.commitDraft(key, rev.id)
+    const [subject] = draft.split('\n')
+    expect(subject).toMatch(/^PAY-1202 Fix Bugbot note: /)
+    expect(draft).toContain(`- ${change!.fixes![0]}`)
+    expect(draft).toMatch(/\nPR: https:\/\/\S+413$/)
+
+    const committed = await api.commitChange(key, rev.id, draft, false)
+    expect(committed.commit).toMatchObject({ demo: true, pushed: false, message: draft, branch: 'refunds/2-service' })
+    await expect(api.commitChange(key, rev.id, draft, true)).rejects.toThrow('commit-not-applied')
+    expect((await api.pushChange(key, rev.id)).commit?.pushed).toBe(true)
+  })
+
   it('keeps the scratch copy reserved while a change is running', async () => {
     const { api } = controller()
     const change = api.proposeChange(key, 'Use a unique key', 'composer-2.5')

@@ -165,7 +165,7 @@ function Notice({ notice }: { notice: NonNullable<PrListResult['notice']> }) {
   return (
     <div className="empty">
       <p>{notice === 'no-repos' ? t.list.noRepos : t.list.notConfigured}</p>
-      <button type="button" className="btn" onClick={() => go(notice === 'no-repos' ? { screen: 'add-repo' } : { screen: 'account' })}>
+      <button type="button" className="btn" onClick={() => go(notice === 'no-repos' ? { screen: 'add-repo' } : { screen: 'account', tab: 'bitbucket' })}>
         {t.list.openSettings}
       </button>
     </div>

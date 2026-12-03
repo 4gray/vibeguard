@@ -4,7 +4,7 @@ Use [the local build](#locally) for private repositories. To build on GitHub, us
 
 ## In-app release notes
 
-In [`releaseNotes.ts`](../src/renderer/src/lib/releaseNotes.ts), replace `null` on the prepared entry with the version you are about to package. Use the same version as the workflow input or local `extraMetadata.version` override, including when it differs from `package.json`. The app looks up notes by the version installed in its bundle. For later releases, add another entry with the exact version and put the matching title, summary and any image descriptions in both [`en.ts`](../src/renderer/src/i18n/en.ts) and [`ru.ts`](../src/renderer/src/i18n/ru.ts).
+In [`releaseNotes.ts`](../src/renderer/src/lib/releaseNotes.ts), add an entry for the version you are about to package. Use the same version as the workflow input or local `extraMetadata.version` override, including when it differs from `package.json`. The app looks up notes by the version installed in its bundle. Put the matching titles, summaries and any image descriptions in both [`en.ts`](../src/renderer/src/i18n/en.ts) and [`ru.ts`](../src/renderer/src/i18n/ru.ts).
 
 For optional screenshots, import local PNG or WebP files from the renderer with `?url` and include them in the entry as `images: [{ src, alt }]`, with `alt` from the localized strings. Use the English interface and synthetic data for every screenshot. Verify the notes in a packaged build using **VibeGuard → What’s new**. A version without a matching entry shows an empty state from the menu and opens without a dialog at startup.
 

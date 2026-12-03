@@ -194,6 +194,10 @@ table.rules { width: 100%; border-collapse: collapse; }
 .form { padding: 22px 32px 32px; overflow: auto; min-height: 0; }
 .form h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.025em; }
 .form .sub { color: var(--ink-3); margin-top: 2px; }
+.integration-tabs { margin: 20px 0 0; }
+.integration-panel { max-width: 860px; }
+.agent-provider { max-width: 320px; }
+.agent-provider .input:has(select:focus-visible) { outline: 2px solid var(--sel); outline-offset: 1px; }
 .sect { margin-top: 26px; max-width: 860px; }
 .sect h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; }

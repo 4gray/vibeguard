@@ -28,7 +28,8 @@ type RailProps = {
 }
 
 const ACCOUNT_LINKS: { route: Route; icon: IconName; name: string }[] = [
-  { route: { screen: 'account' }, icon: 'plug', name: t.rail.connections },
+  { route: { screen: 'account' }, icon: 'plug', name: t.account.title },
+  { route: { screen: 'agent' }, icon: 'cpu', name: t.account.agentPage },
   { route: { screen: 'models' }, icon: 'wallet', name: t.rail.modelsBudget },
   { route: { screen: 'company-rules' }, icon: 'building', name: t.rail.companyRules },
   { route: { screen: 'appearance' }, icon: 'contrast', name: t.rail.appearance },
@@ -37,20 +38,18 @@ const ACCOUNT_LINKS: { route: Route; icon: IconName; name: string }[] = [
   { route: { screen: 'notifications' }, icon: 'bell', name: t.watch.rail }
 ]
 
-function connectionRows(account: AccountState | undefined): [string, boolean][] {
+function integrationRows(account: AccountState | undefined): [string, boolean][] {
   const c = account?.connections
   return [
     ...(c?.github?.available ? [[t.github.name, !!c.github.login] as [string, boolean]] : []),
     [t.settings.meterBitbucket, !!c?.bitbucket.configured],
-    account?.selectedAgent === 'codex'
-      ? [t.account.codex, c?.codex?.status === 'connected']
-      : [t.settings.meterCursor, !!c?.cursor.configured],
     [t.settings.meterAtlassian, !!c?.atlassian.configured]
   ]
 }
 
-function connections(account: AccountState | undefined) {
-  return connectionRows(account).filter(([, configured]) => configured).length
+function integrationCount(account: AccountState | undefined) {
+  const rows = integrationRows(account)
+  return `${rows.filter(([, configured]) => configured).length}/${rows.length}`
 }
 
 function NavItem({ label, icon, onClick, active, count, fail, sub }: {
@@ -140,7 +139,7 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
           <Group title={t.rail.account} section="settingsAccount" collapsed={collapsed}>
             {ACCOUNT_LINKS.map((item) => <NavItem key={item.route.screen} label={item.name} icon={item.icon}
               onClick={() => go(item.route)} active={route.screen === item.route.screen}
-              count={item.route.screen === 'account' ? `${connections(account)}/${connectionRows(account).length}` : item.route.screen === 'self-check' ? checkFails || undefined : undefined}
+              count={item.route.screen === 'account' ? integrationCount(account) : item.route.screen === 'self-check' ? checkFails || undefined : undefined}
               fail={item.route.screen === 'self-check' && checkFails > 0} />)}
           </Group>
         ) : <>
@@ -201,7 +200,12 @@ function SettingsRepo({ repo, active, rules }: { repo: RepoSettings; active: boo
 }
 
 function ConnectionStatus({ account, collapsed }: { account: AccountState; collapsed: boolean }) {
-  const bits = connectionRows(account)
+  const bits: [string, boolean][] = [
+    ...integrationRows(account),
+    account.selectedAgent === 'codex'
+      ? [t.account.codex, account.connections.codex?.status === 'connected']
+      : [t.account.cursor, account.connections.cursor.configured]
+  ]
   const missing = bits.filter(([, configured]) => !configured)
   const label = !missing.length ? t.shell.allConnected : account.demoMode ? t.shell.demo : t.shell.missingConnections(missing.map(([name]) => name).join(', '))
   return (
@@ -241,7 +245,8 @@ function AccountMenu({ account, repos, collapsed, usage }: {
             <div><b>{name}</b><div className="quiet">{account.connections.bitbucket.workspace ?? account.connections.github?.login ?? (account.demoMode ? t.shell.demo : '')}</div></div>
           </div>
           <div className="pop-section">
-            {link(t.rail.connections, 'plug', { screen: 'account' }, `${connections(account)}/${connectionRows(account).length}`)}
+            {link(t.account.title, 'plug', { screen: 'account' }, integrationCount(account))}
+            {link(t.account.agentPage, 'cpu', { screen: 'agent' })}
             {link(t.rail.modelsBudget, 'wallet', { screen: 'models' }, usage ? usd(usage.usd) : undefined)}
             {link(t.rail.companyRules, 'building', { screen: 'company-rules' })}
             {link(t.rail.repos, 'repo', repos[0] ? { screen: 'settings', repoId: repos[0].id } : { screen: 'add-repo' }, repos.length)}

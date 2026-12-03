@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { isNewRelease } from './releaseNotes'
+import { isNewRelease, notesForVersion } from './releaseNotes'
+
+describe('notesForVersion', () => {
+  it('uses the packaged release version to select notes and an illustration', () => {
+    const notes = notesForVersion('1.1.0')
+    expect(notes?.changes).toHaveLength(4)
+    expect(notes?.images?.[0]?.alt).toBe('Agent settings with Codex selected')
+    expect(notesForVersion('1.0.0')).toBeUndefined()
+  })
+})
 
 describe('isNewRelease', () => {
   it('recognizes an upgrade for a profile without a version marker', () => {

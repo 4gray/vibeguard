@@ -3,6 +3,9 @@ import type { PrFilter } from '@shared/ipc'
 import type { FollowUpStatus, MemoryStatus } from '@shared/types'
 import { FOLLOW_UP_STATUSES, MEMORY_STATUSES } from '@shared/types'
 
+export const integrationTabs = ['github', 'bitbucket', 'atlassian'] as const
+export type IntegrationTab = typeof integrationTabs[number]
+
 export type Route =
   | { screen: 'list'; filter: PrFilter }
   | { screen: 'pr'; key: string }
@@ -13,7 +16,8 @@ export type Route =
   | { screen: 'health'; repoId: string }
   | { screen: 'rules'; repoId: string; id?: string }
   | { screen: 'add-repo'; provider?: 'github' }
-  | { screen: 'account' }
+  | { screen: 'account'; tab?: IntegrationTab }
+  | { screen: 'agent' }
   | { screen: 'models' }
   | { screen: 'company-rules' }
   | { screen: 'appearance' }
@@ -47,8 +51,12 @@ export function parseRoute(hash: string): Route {
       return parts[2] ? { screen: 'rules', repoId: parts[1] ?? '', id: parts[2] } : { screen: 'rules', repoId: parts[1] ?? '' }
     case 'add-repo':
       return parts[1] === 'github' ? { screen: 'add-repo', provider: 'github' } : { screen: 'add-repo' }
-    case 'account':
-      return { screen: 'account' }
+    case 'account': {
+      const tab = integrationTabs.find((id) => id === parts[1])
+      return tab ? { screen: 'account', tab } : { screen: 'account' }
+    }
+    case 'agent':
+      return { screen: 'agent' }
     case 'models':
       return { screen: 'models' }
     case 'company-rules':
@@ -105,7 +113,9 @@ export function href(r: Route): string {
     case 'add-repo':
       return r.provider ? '#/add-repo/github' : '#/add-repo'
     case 'account':
-      return '#/account'
+      return r.tab ? `#/account/${r.tab}` : '#/account'
+    case 'agent':
+      return '#/agent'
     case 'models':
       return '#/models'
     case 'company-rules':

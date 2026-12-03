@@ -15,7 +15,7 @@ import { Popover } from './Popover'
 import { CommandPalette, type Command } from './CommandPalette'
 import { MY_PRS, ShellRail } from './ShellRail'
 
-const SETTINGS = ['account', 'models', 'company-rules', 'appearance', 'self-check', 'shortcuts', 'notifications', 'settings', 'rules', 'add-repo']
+const SETTINGS = ['account', 'agent', 'models', 'company-rules', 'appearance', 'self-check', 'shortcuts', 'notifications', 'settings', 'rules', 'add-repo']
 
 export function Utility({ icon, label, onClick, disabled, pressed }: {
   icon: IconName; label: string; onClick: () => void; disabled?: boolean; pressed?: boolean

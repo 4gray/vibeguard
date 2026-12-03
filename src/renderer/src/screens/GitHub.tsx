@@ -48,7 +48,13 @@ export function GitHubConnection({ account, onAccount }: { account: AccountState
     <section className="sect">
       <h2>{g.name}</h2>
       {!device && <p className="help">{github?.available ? g.connectHelp : g.registration}</p>}
-      {github?.login && <div className="conn-line"><b>{g.signedIn}</b><span>{github.login}</span></div>}
+      {!device && github?.available && (
+        <div className="conn-line" role="status">
+          <b>{github.login ? g.signedIn : t.account.notConnected}</b>
+          {github.login && <span>{github.login}</span>}
+        </div>
+      )}
+      {!device && github?.available && !account.connections.secureStorage && <p className="bad" role="alert">{t.account.secureOff}</p>}
       {device ? (
         <>
           <p className="help">{g.deviceHelp}</p>
@@ -99,7 +105,7 @@ export function GitHubImport({ account }: { account: AccountState }) {
   if (!github.login) return (
     <section className="sect">
       <p className="help">{g.connectFirst}</p>
-      <button type="button" className="btn primary" onClick={() => go({ screen: 'account' })}>{g.openConnections}</button>
+      <button type="button" className="btn primary" onClick={() => go({ screen: 'account', tab: 'github' })}>{g.openIntegration}</button>
     </section>
   )
   const list = installations.data ?? []

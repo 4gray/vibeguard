@@ -9,7 +9,8 @@ import { PrListScreen } from './screens/PrList'
 import { PrDetailScreen } from './screens/PrDetail'
 import { AddRepoScreen, RepoSettingsScreen } from './screens/Settings'
 import { RuleSuggestionsScreen } from './screens/RuleSuggestions'
-import { AccountScreen } from './screens/Account'
+import { IntegrationsScreen } from './screens/Integrations'
+import { AgentScreen } from './screens/Agent'
 import { BudgetScreen } from './screens/Budget'
 import { ChangeScreen } from './screens/Change'
 import { LogScreen } from './screens/Log'
@@ -91,7 +92,9 @@ function Screen({ onReplay }: { onReplay: () => void }) {
     case 'add-repo':
       return <AddRepoScreen provider={route.provider} />
     case 'account':
-      return <AccountScreen />
+      return <IntegrationsScreen tab={route.tab ?? 'github'} />
+    case 'agent':
+      return <AgentScreen />
     case 'models':
       return <BudgetScreen />
     case 'company-rules':

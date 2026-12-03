@@ -64,7 +64,7 @@ function CompanyForm({ overview }: { overview: CompanyRulesOverview }) {
       {!overview.available && (
         <div className="errline" style={{ margin: '0 0 16px' }}>
           {t.company.noAtlassian}{' '}
-          <button type="button" className="linkish" onClick={() => go({ screen: 'account' })}>
+          <button type="button" className="linkish" onClick={() => go({ screen: 'account', tab: 'atlassian' })}>
             {t.company.connect}
           </button>
         </div>

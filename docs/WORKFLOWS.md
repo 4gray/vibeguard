@@ -56,4 +56,4 @@ Open **Inbox → Add material** and select a repository. Paste Jira keys or link
 
 From a finding you can create an Inbox task, link an existing one, propose a Memory note, or record a decision. Use **Link requirements** in the import or PR to select the criteria to assess for that PR. When selected criteria change, reassess to see the current results.
 
-On macOS, use **Settings → Connections → Send to VibeGuard from Cursor** to copy the local MCP configuration. Add it in Cursor and ask the agent to add a task or analyze requirements for the open workspace. Set up the local clone in VibeGuard and turn off demo mode first. The tool starts VibeGuard if needed and returns a link to the saved task or import.
+On macOS, use **Settings → Agent → Send to VibeGuard from Cursor** to copy the local MCP configuration. Add it in Cursor and ask the agent to add a task or analyze requirements for the open workspace. Set up the local clone in VibeGuard and turn off demo mode first. The tool starts VibeGuard if needed and returns a link to the saved task or import.

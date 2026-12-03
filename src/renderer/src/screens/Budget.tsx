@@ -3,11 +3,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { RepoSettings } from '@shared/types'
 import { t } from '../i18n'
 import { api, errorText, useAccount, useModels, useRepos, useUsageHistory } from '../lib/api'
-import { go } from '../lib/route'
+import { go, href } from '../lib/route'
 import { shortDate, thousands, usd } from '../lib/format'
 import { Crumb, Shell } from '../components/Shell'
 
-/** Models and budget: the Cursor catalog, which repo uses which model, spend per day, daily limits. */
+/** Models and budget: the active agent's catalog, which repo uses which model, spend per day, daily limits. */
 export function BudgetScreen() {
   return (
     <Shell crumb={<Crumb parts={[{ label: t.settingsTitle, onClick: () => go({ screen: 'account' }) }, { label: t.budget.title, bold: true }]} />}>
@@ -36,9 +36,7 @@ function Catalog() {
       <h2>{t.budget.catalog}</h2>
       <div className="help" style={{ marginTop: -4, marginBottom: 12 }}>
         {t.budget.agent}: <b>{acc ? t.agentVia[acc.agent] : '…'}</b> ·{' '}
-        <button type="button" className="linkish" onClick={() => go({ screen: 'account' })}>
-          {t.budget.agentLink}
-        </button>
+        <a className="linkish" href={href({ screen: 'agent' })}>{t.account.agentPage}</a>
         <br />
         {acc?.agent === 'fake' ? t.budget.catalogDemo : acc?.agent === 'unavailable' ? t.budget.catalogEmpty : t.budget.catalogHelp}
         {acc?.agent === 'codex' && <> {t.budget.catalogCodexHelp}</>}

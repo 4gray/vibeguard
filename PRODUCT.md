@@ -38,7 +38,7 @@ Readiness is decided by fixed, inspectable gates, not by an LLM: pipeline · rev
 
 - Phase 1: demo mode with fixture data; the real Bitbucket provider is implemented and unit-tested against recorded JSON only.
 - The agent provider is an interface plus a fake. Cursor SDK, Confluence and Jira come later.
-- UI language: English by default, Russian as a switch in Settings → Connections. Strings live in `src/renderer/src/i18n/en.ts` and `ru.ts` with the same shape.
+- UI language: English by default, Russian as a switch in Settings → Appearance. Strings live in `src/renderer/src/i18n/en.ts` and `ru.ts` with the same shape.
 - Tokens are stored only encrypted via `safeStorage`; no plaintext fallback.
 - Undecided: GitButler metadata for stacks; how "Waiting for my review" and "Blocking me" should behave beyond simple filters.
 

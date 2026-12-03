@@ -542,6 +542,7 @@ export type VibeEvent =
   | { type: 'requirements-changed' }
   | { type: 'open-requirement-route'; route: string }
   | { type: 'open-pr'; prKey: string }
+  | { type: 'open-whats-new' }
   /** a health scan read another file; `done` when it ended (the report is re-read then) */
   | { type: 'health-progress'; repoId: string; read: number; files: number; tokens: number; target?: string; done?: boolean }
   /** the self-check finished one row; `done` when the whole run ended */

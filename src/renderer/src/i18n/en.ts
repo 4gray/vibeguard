@@ -24,6 +24,17 @@ export const en: Strings = {
   locale: 'en-GB',
   app: 'VibeGuard',
   loading: 'Loading…',
+  whatsNew: {
+    title: 'What’s new',
+    version: (version: string) => `Version ${version}`,
+    changes: 'Release notes',
+    empty: 'There are no release notes for this version.',
+    close: 'Close',
+    githubAndCodex: [
+      { title: 'GitHub pull requests', detail: 'Connect GitHub through the VibeGuard GitHub App to review pull requests and read GitHub Actions logs in VibeGuard.' },
+      { title: 'Codex coding agent', detail: 'Use Codex alongside Cursor to review pull requests, ask about diffs and logs, and preview proposed edits before applying them.' }
+    ]
+  },
   tour: {
     title: 'Welcome to VibeGuard',
     intro: 'VibeGuard keeps an eye on your pull request. If a build fails or an approval is missing, you’ll see what needs attention. When the checks pass, you can click Merge with confidence.',

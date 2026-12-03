@@ -828,6 +828,9 @@ export class AppController {
       },
       applyTarget: (key) => this.service.applyTarget(key),
       applyChange: (key, id, files) => this.service.applyChange(key, id, files),
+      commitDraft: (key, id) => this.service.commitDraft(key, id),
+      commitChange: (key, id, message, push) => this.service.commitChange(key, id, message, push),
+      pushChange: (key, id) => this.service.pushChange(key, id),
       discardChange: (key, id) => this.service.discardChange(key, id),
       listModels: () => this.agent.listModels().catch(() => []),
 

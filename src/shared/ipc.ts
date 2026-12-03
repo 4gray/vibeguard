@@ -335,6 +335,12 @@ export interface VibeApi {
   applyTarget(key: string): Promise<ApplyTarget>
   /** writes the selected files of the change into the local clone, uncommitted */
   applyChange(key: string, id: string, files: string[]): Promise<ChangeProposal>
+  /** the suggested message for committing an applied change */
+  commitDraft(key: string, id: string): Promise<string>
+  /** commits the applied files in the checkout, then pushes when asked */
+  commitChange(key: string, id: string, message: string, push: boolean): Promise<ChangeProposal>
+  /** pushes a committed change again after a failed push */
+  pushChange(key: string, id: string): Promise<ChangeProposal>
   discardChange(key: string, id: string): Promise<ChangeProposal>
   listModels(): Promise<string[]>
 
@@ -491,6 +497,9 @@ export const API_METHODS = [
   'listGitHubJobs',
   'applyTarget',
   'applyChange',
+  'commitDraft',
+  'commitChange',
+  'pushChange',
   'discardChange',
   'listModels',
   'getRepos',

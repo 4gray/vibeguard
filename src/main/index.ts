@@ -130,6 +130,18 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
       setTimeout(() => document.querySelector('#pr-fold-bugbot')?.scrollIntoView({ block: 'start' }), 150)
     `],
     ['f2-fix-change', detail, `document.querySelector('.bugbot-finding .fix-link')?.click()`],
+    // commit after Apply: Fix, Apply, then the commit form with the suggested message; then committed
+    ['k1-commit', detail, `
+      document.querySelector('.bugbot-finding .fix-link')?.click();
+      setTimeout(() => document.querySelector('.applyband .btn.primary')?.click(), 2500);
+      setTimeout(() => document.querySelector('.commitpanel')?.scrollIntoView({ block: 'center' }), 3500)
+    `],
+    ['k2-committed', detail, `
+      document.querySelector('.bugbot-finding .fix-link')?.click();
+      setTimeout(() => document.querySelector('.applyband .btn.primary')?.click(), 2500);
+      setTimeout(() => document.querySelector('.commitpanel .btn.primary')?.click(), 3500);
+      setTimeout(() => document.querySelector('.commitpanel')?.scrollIntoView({ block: 'center' }), 4000)
+    `],
     ['s1-self-check', '/self-check', `document.querySelector('.sc-actions .btn.primary')?.click()`],
     ['8-pr-files', detail, `document.querySelectorAll('[role="tab"]')[1]?.click(); setTimeout(() => document.querySelectorAll('.df')[1]?.scrollIntoView(), 300)`],
     ['l1-step-log', `${detail}/log/${encodeURIComponent('{pipe-1873}')}/${encodeURIComponent('{step-test-integration}')}`],
@@ -199,7 +211,7 @@ async function captureScreens(win: BrowserWindow, dir: string): Promise<void> {
     await win.webContents.executeJavaScript("document.querySelector('dialog.welcome-tour[open]')?.close()")
     if (script) {
       await win.webContents.executeJavaScript(script)
-      await new Promise((r) => setTimeout(r, name.startsWith('l4-') || name.startsWith('s1-') || name.startsWith('f2-') ? 3000 : 800))
+      await new Promise((r) => setTimeout(r, name.startsWith('l4-') || name.startsWith('s1-') || name.startsWith('f2-') ? 3000 : name.startsWith('k') ? 4800 : 800))
     }
     const img = await win.webContents.capturePage()
     await writeFile(join(dir, `${name}.png`), img.toPNG())

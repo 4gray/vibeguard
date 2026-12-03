@@ -105,3 +105,9 @@ export function fixLabel(items: readonly FixItem[], lang: UiLanguage): string {
   if (lang === 'ru') return bots ? `Исправить заметки Bugbot (${items.length}): ${titles}` : `Исправить комментарии (${items.length}): ${titles}`
   return bots ? `Fix ${items.length} Bugbot notes: ${titles}` : `Fix ${items.length} review comments: ${titles}`
 }
+
+/** One line per fixed note for the commit message, in English like the rest of the history. */
+export function fixLine(it: FixItem): string {
+  const where = it.path ? ` (${it.path}${it.line ? `:${it.line}` : ''})` : ''
+  return it.kind === 'bugbot' ? `Bugbot note: ${it.title}${where}` : `${it.author}'s comment: ${it.title}${where}`
+}

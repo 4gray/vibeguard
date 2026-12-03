@@ -264,6 +264,44 @@ export class WorktreeManager {
     await this.applyPatch(localPath, patch, files)
   }
 
+  /**
+   * Commits the given files in the user's checkout, as the user: their name, hooks and signing,
+   * not the VibeGuard identity of the scratch copies. Other edits in the checkout stay uncommitted.
+   */
+  async commitInCheckout(localPath: string, files: string[], message: string): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), 'vg-commit-'))
+    const file = join(dir, 'message.txt')
+    try {
+      await writeFile(file, message.endsWith('\n') ? message : `${message}\n`)
+      await this.userGit(localPath, ['add', '-A', '--', ...files])
+      await this.userGit(localPath, ['commit', '-F', file, '--', ...files])
+    } catch (e) {
+      throw new AgentError('commit-failed', gitError(e))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+    return (await this.userGit(localPath, ['rev-parse', 'HEAD'])).trim()
+  }
+
+  /** Pushes the checkout's branch; sets the upstream to origin when it has none yet. */
+  async pushCheckout(localPath: string): Promise<void> {
+    const upstream = await this.userGit(localPath, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']).catch(() => '')
+    try {
+      await this.userGit(localPath, upstream.trim() ? ['push'] : ['push', '-u', 'origin', 'HEAD'])
+    } catch (e) {
+      throw new AgentError('push-failed', gitError(e))
+    }
+  }
+
+  /** git as the user would run it, without prompts that would hang (no terminal to answer them) */
+  private userGit(cwd: string, args: string[]): Promise<string> {
+    return run(this.o.git ?? 'git', ['-C', cwd, ...args], {
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 5 * 60_000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    }).then((r) => r.stdout)
+  }
+
   /** Removes a PR worktree, e.g. after merge. */
   async remove(pr: PullRequest, localPath: string): Promise<void> {
     for (const path of [this.pathFor(pr), this.editPathFor(pr)]) {
@@ -272,6 +310,13 @@ export class WorktreeManager {
       await rm(path, { recursive: true, force: true })
     }
   }
+}
+
+/** The last lines git wrote to stderr: what a hook or the remote said. */
+function gitError(e: unknown): string {
+  const err = e as { stderr?: string; message?: string }
+  const text = (err.stderr || err.message || String(e)).trim()
+  return text.split('\n').slice(-6).join('\n')
 }
 
 export function githubRemotePath(remote: string): string | null {

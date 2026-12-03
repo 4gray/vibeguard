@@ -1,0 +1,32 @@
+.whats-new {
+  width: min(516px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: var(--sheet);
+  color: var(--ink);
+}
+.whats-new[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.whats-new::backdrop { background: color-mix(in srgb, var(--rail) 78%, transparent); }
+.whats-new-header, .whats-new-body, .whats-new-footer { padding-inline: clamp(14px, 5vw, 28px); }
+.whats-new-header { padding-block: 18px 12px; border-bottom: 1px solid var(--rule); }
+.whats-new-header h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.025em; }
+.whats-new-header p { margin: 2px 0 0; color: var(--ink-3); font-size: 12px; }
+.whats-new-body { min-width: 0; overflow: auto; overscroll-behavior: contain; padding-block: 14px; }
+.whats-new-body:focus-visible { outline-offset: -2px; }
+.whats-new-body p { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.whats-new-changes { margin: 0; padding: 0; list-style: none; }
+.whats-new-changes li + li { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.whats-new-changes h2 { margin: 0 0 3px; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.whats-new-body img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(320px, 42dvh);
+  object-fit: contain;
+  margin: 14px auto 0;
+}
+.whats-new-footer { display: flex; justify-content: flex-end; padding-block: 12px; border-top: 1px solid var(--rule); }

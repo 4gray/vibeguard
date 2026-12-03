@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, Notification, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, MenuItem, nativeTheme, Notification, safeStorage, shell } from 'electron'
 import { spawn } from 'node:child_process'
 import { access, mkdir, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -14,6 +14,8 @@ import { noticeText, watchMoreText, watchText } from './notify'
 import { setupMacUpdates } from './macUpdates'
 import type { WatchEvent } from '@shared/domain/watch'
 import { normalizeAppearance, palette, type Appearance } from '@shared/themes'
+import { en } from '../renderer/src/i18n/en'
+import { ru } from '../renderer/src/i18n/ru'
 
 async function openStore(): Promise<Store> {
   const dir = app.getPath('userData')
@@ -86,6 +88,7 @@ function createWindow(appearance: Appearance): BrowserWindow {
       : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
+      additionalArguments: [`--vg-version=${app.getVersion()}`],
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false
@@ -324,11 +327,13 @@ if (primary) void app.whenReady().then(async () => {
     note.show()
   }
   const api = controller.api()
-  let updateMenuLanguage: (() => void) | undefined
+  let refreshWhatsNewMenu: (() => void) | undefined
+  let refreshUpdateMenu: (() => void) | undefined
   const setLanguage = api.setLanguage
   api.setLanguage = async (language) => {
     const account = await setLanguage(language)
-    updateMenuLanguage?.()
+    refreshWhatsNewMenu?.()
+    refreshUpdateMenu?.()
     return account
   }
   for (const name of API_METHODS) {
@@ -394,8 +399,35 @@ if (primary) void app.whenReady().then(async () => {
     controller.dispose()
     store.close()
   })
+
+  const menu = Menu.getApplicationMenu()
+  const submenu = process.platform === 'darwin' ? menu?.items[0]?.submenu : menu?.items.find((item) => item.role === 'help')?.submenu
+  if (menu && submenu) {
+    const label = () => (controller.language === 'ru' ? ru : en).whatsNew.title
+    const item = new MenuItem({
+      id: 'whats-new',
+      label: label(),
+      click: () => {
+        const window = BrowserWindow.getAllWindows()[0]
+        if (!window) {
+          void loadRenderer(createWindow(controller.appearance()), '/list/whats-new')
+          return
+        }
+        if (window.isMinimized()) window.restore()
+        window.show()
+        window.focus()
+        window.webContents.send(IPC_EVENT, { type: 'open-whats-new' })
+      }
+    })
+    submenu.insert(process.platform === 'darwin' ? 1 : 0, item)
+    refreshWhatsNewMenu = () => {
+      item.label = label()
+      Menu.setApplicationMenu(menu)
+    }
+    refreshWhatsNewMenu()
+  }
   void setupMacUpdates(() => controller.language)
-    .then((refreshMenu) => { updateMenuLanguage = refreshMenu })
+    .then((refreshMenu) => { refreshUpdateMenu = refreshMenu })
     .catch((error: unknown) => console.error('[vibeguard] Update setup:', error))
 })
 

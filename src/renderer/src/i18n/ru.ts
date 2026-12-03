@@ -29,6 +29,17 @@ export const ru = {
   locale: 'ru-RU',
   app: 'VibeGuard',
   loading: 'Загрузка…',
+  whatsNew: {
+    title: 'Что нового',
+    version: (version: string) => `Версия ${version}`,
+    changes: 'Заметки о выпуске',
+    empty: 'Для этой версии нет заметок о выпуске.',
+    close: 'Закрыть',
+    githubAndCodex: [
+      { title: 'Пул-реквесты GitHub', detail: 'Подключите GitHub через приложение VibeGuard для GitHub, чтобы проверять пул-реквесты и читать логи GitHub Actions в VibeGuard.' },
+      { title: 'Агент Codex', detail: 'Используйте Codex наряду с Cursor, чтобы проверять пул-реквесты, задавать вопросы о diff и логах и просматривать предложенные правки перед применением.' }
+    ]
+  },
   tour: {
     title: 'Добро пожаловать в VibeGuard',
     intro: 'VibeGuard следит за проверками вашего PR. Если сборка упала или не хватает одобрения, вы сразу увидите, что мешает слиянию. Когда всё готово, можно уверенно нажать Merge.',

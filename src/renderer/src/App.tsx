@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { WelcomeTour } from './components/WelcomeTour'
+import { WhatsNew } from './components/WhatsNew'
 import { usePreference } from './lib/shellPreferences'
+import { isNewRelease, notesForVersion } from './lib/releaseNotes'
 import { useRoute } from './lib/route'
 import { useVibeEvents } from './lib/events'
 import { PrListScreen } from './screens/PrList'
@@ -25,6 +27,23 @@ import { NotificationsScreen } from './screens/Notifications'
 export function App() {
   const [tourSeen, setTourSeen] = usePreference('welcomeTourSeen', false)
   const [replay, setReplay] = useState(false)
+  const [lastVersion, setLastVersion] = usePreference<string | null>('whatsNewLastVersion', null)
+  const version = window.vibeVersion
+  const notes = version ? notesForVersion(version) : undefined
+  const advanced = !!version && isNewRelease(version, lastVersion)
+  const [whatsNewOpen, setWhatsNewOpen] = useState(() =>
+    window.location.hash === '#/list/whats-new' || (tourSeen && advanced && !!notes)
+  )
+
+  useLayoutEffect(() => {
+    if (version && advanced) setLastVersion(version)
+    if (window.location.hash === '#/list/whats-new') window.history.replaceState(null, '', '#/list')
+  }, [advanced, setLastVersion, version])
+  useLayoutEffect(() => window.vibeEvents.on((event) => {
+    if (event.type === 'open-whats-new') setWhatsNewOpen(true)
+  }), [])
+
+  const showTour = !tourSeen || replay
   const closeTour = () => {
     setTourSeen(true)
     setReplay(false)
@@ -33,7 +52,9 @@ export function App() {
     <>
       <Screen onReplay={() => setReplay(true)} />
       <AssessToasts />
-      {(!tourSeen || replay) && <WelcomeTour onDismiss={closeTour} />}
+      {showTour ? <WelcomeTour onDismiss={closeTour} /> : whatsNewOpen && version && (
+        <WhatsNew version={version} notes={notes} onDismiss={() => setWhatsNewOpen(false)} />
+      )}
     </>
   )
 }

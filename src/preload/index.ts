@@ -17,3 +17,4 @@ const events = {
 contextBridge.exposeInMainWorld('vibe', api)
 contextBridge.exposeInMainWorld('vibeEvents', events)
 contextBridge.exposeInMainWorld('vibePlatform', process.platform)
+contextBridge.exposeInMainWorld('vibeVersion', process.argv.find((arg) => arg.startsWith('--vg-version='))?.slice('--vg-version='.length))

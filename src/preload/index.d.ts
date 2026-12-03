@@ -6,5 +6,6 @@ declare global {
     vibe: VibeApi
     vibeEvents: { on(cb: (e: VibeEvent) => void): () => void }
     vibePlatform: string
+    vibeVersion?: string
   }
 }

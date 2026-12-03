@@ -521,6 +521,34 @@ describe('Cursor agent (mock SDK)', () => {
     expect(path).toContain('payments-api')
   })
 
+  it('keeps the scratch copy reserved when the agent switches mid-edit', async () => {
+    let startEdit!: () => void
+    let finishEdit!: () => void
+    const started = new Promise<void>((resolve) => { startEdit = resolve })
+    const finish = new Promise<void>((resolve) => { finishEdit = resolve })
+    const sdk = new MockCursorSdk({
+      script: { edit: async (cwd) => {
+        startEdit()
+        await finish
+        writeFileSync(join(cwd, 'synthetic.txt'), 'First edit')
+      } }
+    })
+    const { api } = controller(sdk, async () => { throw new AgentError('codex-not-installed') })
+    await api.saveCursorKey('test-cursor')
+    await api.setDemoWithCursor(true)
+    const key = 'acme/payments-api#413'
+    const change = api.proposeChange(key, 'Add a synthetic file', 'grok-4.20')
+    await started
+    try {
+      await api.setAgent('codex')
+      await expect(api.proposeChange(key, 'Make a second edit', 'auto')).rejects.toThrow('change-in-progress')
+    } finally {
+      finishEdit()
+      await change
+    }
+    expect((await change).change?.patch).toContain('+First edit')
+  })
+
   it('proposes changes with edit tools but no shell, and bills them', async () => {
     const { api, sdk } = controller()
     await api.saveCursorKey('team-key')

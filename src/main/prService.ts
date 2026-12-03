@@ -69,6 +69,8 @@ export interface PrServiceDeps {
   atlassian?: AtlassianContext
   /** PR worktrees; without it the agent gets no folder (fine for the fake) */
   workspaces?: WorkspaceProvider
+  /** Keep each scratch worktree reserved through agent switches and settings changes. */
+  changesInProgress: Set<string>
   emit?: (e: VibeEvent) => void
   /** language of the agent's answers; a description summary is kept per language */
   language?: () => UiLanguage
@@ -151,7 +153,6 @@ export class PrService {
   private gitRepos = new Map<string, boolean>()
   /** assessments running now, by PR key, so the PR screen can stop one */
   private running = new Map<string, AbortController>()
-  private readonly changing = new Set<string>()
   private readonly chatting = new Map<string, AbortController>()
   private stopped = false
   private learning = false
@@ -857,7 +858,7 @@ export class PrService {
 
   async sendChat(key: string, text: string, model: string, ref?: LineRef, threadId?: string): Promise<ChatMessage[]> {
     if (this.stopped) throw new AgentError('chat-cancelled')
-    if (this.chatting.has(key) || this.changing.has(key)) {
+    if (this.chatting.has(key) || this.d.changesInProgress.has(key)) {
       throw new AgentError(this.d.agent.kind === 'codex' ? 'codex-busy' : 'cursor-busy')
     }
     const ctrl = new AbortController()
@@ -1010,12 +1011,12 @@ export class PrService {
     /** what the agent gets instead of `request`, which stays the short line the chat shows */
     prompt?: string
   ): Promise<{ chat: ChatMessage[]; change: ChangeProposal | null }> {
-    if (this.changing.has(key) || this.chatting.has(key)) throw new AgentError('change-in-progress')
-    this.changing.add(key)
+    if (this.d.changesInProgress.has(key) || this.chatting.has(key)) throw new AgentError('change-in-progress')
+    this.d.changesInProgress.add(key)
     try {
       return await this.runChange(key, request, model, revises, ref, threadId, prompt)
     } finally {
-      this.changing.delete(key)
+      this.d.changesInProgress.delete(key)
     }
   }
 

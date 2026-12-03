@@ -52,6 +52,8 @@ Assessments and chat run through the [Cursor TypeScript SDK](https://cursor.com/
 
 VibeGuard uses the [Codex App Server](https://developers.openai.com/codex/app-server/). Review and chat read the PR worktree. Proposals edit a separate worktree and open as a patch for approval. Codex reports model and token counts. The dollar budget applies to reported charges, and ChatGPT plan usage is available in Codex.
 
+![Connections settings showing a synthetic ChatGPT account connected through Codex](screenshots/codex/connections-paper-light.png)
+
 ## Connect Jira and Confluence
 
 In **Settings → Connections → Jira and Confluence**, enter your Atlassian site, account email, and an Atlassian API token without scopes. Click **Save** and **Test**. VibeGuard reads Jira issues linked to PRs and can load Confluence rule pages configured in **Settings → Company rules**.

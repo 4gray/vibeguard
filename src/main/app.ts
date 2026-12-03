@@ -239,6 +239,7 @@ export class AppController {
   private me: UserRef | null = null
   private readonly sdk: CursorSdk
   private readonly worktrees: WorktreeManager
+  private readonly changesInProgress = new Set<string>()
   private login: AbortController | null = null
   private snapshots!: Store
   private requirements!: Requirements
@@ -472,6 +473,7 @@ export class AppController {
       loadRules: loadRepoRules,
       atlassian: this.atlassian,
       workspaces: this.worktrees,
+      changesInProgress: this.changesInProgress,
       language: () => this.language,
       ...(this.d.emit ? { emit: this.d.emit } : {})
     })

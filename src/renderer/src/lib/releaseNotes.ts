@@ -1,12 +1,19 @@
 import { t } from '../i18n'
+import agentScreenshot from '../assets/releases/1.1.0-agent.png?url'
 
 export interface ReleaseNotes {
   changes: readonly { title: string; detail: string }[]
   images?: readonly { src: string; alt: string }[]
 }
 
-const releases: readonly { version: string | null; notes: ReleaseNotes }[] = [
-  { version: null, notes: { changes: t.whatsNew.githubAndCodex } }
+const releases: readonly { version: string; notes: ReleaseNotes }[] = [
+  {
+    version: '1.1.0',
+    notes: {
+      changes: t.whatsNew.release110,
+      images: [{ src: agentScreenshot, alt: t.whatsNew.release110AgentScreenshot }]
+    }
+  }
 ]
 
 export function notesForVersion(version: string): ReleaseNotes | undefined {

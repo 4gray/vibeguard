@@ -30,9 +30,12 @@ export const en: Strings = {
     changes: 'Release notes',
     empty: 'There are no release notes for this version.',
     close: 'Close',
-    githubAndCodex: [
+    release110AgentScreenshot: 'Agent settings with Codex selected',
+    release110: [
       { title: 'GitHub pull requests', detail: 'Connect GitHub through the VibeGuard GitHub App to review pull requests and read GitHub Actions logs in VibeGuard.' },
-      { title: 'Codex coding agent', detail: 'Use Codex alongside Cursor to review pull requests, ask about diffs and logs, and preview proposed edits before applying them.' }
+      { title: 'Codex coding agent', detail: 'Choose Codex or Cursor to review pull requests, ask about diffs and logs, and preview proposed edits before applying them.' },
+      { title: 'Organized settings', detail: 'Manage connections under Integrations, choose your coding agent under Agent, and review usage under Models and budget.' },
+      { title: 'What’s new after an update', detail: 'See the highlights when you start the updated app, or reopen them from the VibeGuard menu.' }
     ]
   },
   tour: {

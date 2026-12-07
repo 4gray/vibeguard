@@ -25,7 +25,7 @@ import { CODEX_DEFAULT_MODEL, CodexAgentProvider } from './providers/agent/codex
 import type { CodexRpc } from './providers/agent/codexRpc'
 import { AgentError, classifyAgentError } from './providers/agent/errors'
 import { loadCursorSdk, type CursorSdk } from './providers/agent/sdk'
-import { WorktreeManager } from './worktree'
+import { WorktreeManager, type SweepResult } from './worktree'
 import { LocalGitProvider } from './providers/git/local'
 import { loadRepoRules } from './rules/loader'
 import { MemoryStore } from './store/memory'
@@ -101,6 +101,8 @@ export interface AppDeps {
   emit?: (e: VibeEvent) => void
   /** start the background watcher in real mode (the app does; tests do not) */
   watch?: boolean
+  /** clean up PR worktrees shortly after start and then daily (the app does; tests do not) */
+  worktreeSweep?: boolean
   /** when to ask Cursor again for a cost it had not reported; short in tests */
   lateCostDelaysMs?: number[]
 }
@@ -227,6 +229,18 @@ export function applyHarnessYaml(base: RepoSettings, text: string): RepoSettings
   return out
 }
 
+const HOUR = 3_600_000
+const DAY = 24 * HOUR
+const SWEEP_FIRST_MS = 2 * 60_000
+const SWEEP_EVERY_MS = DAY
+/** what the worktree cleanup keeps; see `WorktreeManager.sweep` */
+const SWEEP_POLICY = { closedIdleMs: DAY, idleMs: 14 * DAY, recentMs: HOUR, maxBytes: 10 * 1024 ** 3 }
+
+function add(total: SweepResult, r: SweepResult): void {
+  total.removed += r.removed
+  total.freedBytes += r.freedBytes
+}
+
 export class AppController {
   private service!: PrService
   private bitbucket!: BitbucketProvider
@@ -239,7 +253,9 @@ export class AppController {
   private me: UserRef | null = null
   private readonly sdk: CursorSdk
   private readonly worktrees: WorktreeManager
+  private readonly worktreeBase: string
   private readonly changesInProgress = new Set<string>()
+  private sweepTimers: NodeJS.Timeout[] = []
   private login: AbortController | null = null
   private snapshots!: Store
   private requirements!: Requirements
@@ -298,14 +314,45 @@ export class AppController {
     this.githubSession = new GitHubSession(d.vault, d.githubRegistration, d.githubFetch)
     this.github = new GitHubProvider(this.githubSession)
     this.sdk = lazySdk(d.cursorSdk ?? (() => loadCursorSdk()))
+    this.worktreeBase = d.worktreeBase ?? join(homedir(), '.vibeguard', 'wt')
     this.worktrees = new WorktreeManager({
-      baseDir: d.worktreeBase ?? join(homedir(), '.vibeguard', 'wt'),
+      baseDir: this.worktreeBase,
       fetch: d.gitFetch ?? true
     })
     this.rebuild()
+    if (d.worktreeSweep) {
+      const run = (): void => void this.sweepWorktrees().catch(() => undefined)
+      this.sweepTimers = [setTimeout(run, SWEEP_FIRST_MS), setInterval(run, SWEEP_EVERY_MS)]
+      for (const timer of this.sweepTimers) timer.unref?.()
+    }
+  }
+
+  /**
+   * The daily cleanup of PR worktrees: a closed PR's go after a day unused, any after two
+   * weeks, then the oldest until they fit the size cap. Repos whose PRs could not be listed
+   * keep their worktrees from the closed rule.
+   */
+  async sweepWorktrees(): Promise<SweepResult> {
+    const total: SweepResult = { removed: 0, freedBytes: 0, kept: 0, keptBytes: 0 }
+    if (this.demoMode) return total
+    const open = await this.service.openPrsForCleanup().catch(() => new Map<string, PullRequest[]>())
+    const repos = this.repos().filter((r) => r.localPath)
+    // the size cap is for all repos together: sweep each repo by the closed and idle rules, then the cap across all
+    for (const repo of repos) {
+      const prs = open.get(repo.id)
+      const paths = prs ? new Set(prs.flatMap((pr) => [this.worktrees.pathFor(pr), this.worktrees.editPathFor(pr)])) : undefined
+      add(total, await this.worktrees.sweep([repo.localPath], { ...SWEEP_POLICY, now: Date.now(), maxBytes: Infinity, ...(paths ? { open: paths } : {}) }))
+    }
+    const capped = await this.worktrees.sweep(repos.map((r) => r.localPath), { ...SWEEP_POLICY, now: Date.now(), idleMs: Infinity, closedIdleMs: Infinity })
+    total.removed += capped.removed
+    total.freedBytes += capped.freedBytes
+    total.kept = capped.kept
+    total.keptBytes = capped.keptBytes
+    return total
   }
 
   dispose(): void {
+    for (const timer of this.sweepTimers) clearTimeout(timer)
     this.watcher?.stop()
     this.requirements?.cancelAll()
     this.service?.cancelAgentRuns()
@@ -1017,6 +1064,14 @@ export class AppController {
         return { path }
       },
       listWorktrees: async (repoId) => this.worktrees.list(this.repoById(repoId).localPath),
+      worktreeUsage: async (repoId) => ({
+        dir: this.worktreeBase,
+        ...(await this.worktrees.usage(this.repoById(repoId).localPath))
+      }),
+      cleanWorktrees: async (repoId) => {
+        const r = await this.worktrees.sweep([this.repoById(repoId).localPath], { ...SWEEP_POLICY, now: Date.now(), all: true })
+        return { removed: r.removed, freedBytes: r.freedBytes, kept: r.kept }
+      },
       openWorktree: async (repoId, path, app) => {
         const paths = await this.worktrees.paths(this.repoById(repoId).localPath)
         if (!paths.includes(path)) throw new AgentError('no-local-clone')

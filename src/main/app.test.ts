@@ -4,7 +4,7 @@ import { AppController, applyHarnessYaml, defaultRepoSettings } from './app'
 import { MemoryStore } from './store/memory'
 import { SecretVault, type Cipher } from './secrets'
 import { toHarnessYaml } from '@shared/domain/harness'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import type { VibeEvent } from '@shared/types'
@@ -22,6 +22,7 @@ function controller(sdk = new MockCursorSdk(), codexConnect?: () => Promise<Code
   const store = new MemoryStore()
   const events: VibeEvent[] = []
   const opened: string[] = []
+  const worktreeBase = mkdtempSync(join(tmpdir(), 'vg-wt-'))
   const c = new AppController({
     store,
     vault: new SecretVault(store, cipher),
@@ -34,12 +35,12 @@ function controller(sdk = new MockCursorSdk(), codexConnect?: () => Promise<Code
     fixturesDir: join(__dirname, '../../fixtures/sample-repos'),
     cursorSdk: async () => sdk,
     codexConnect,
-    worktreeBase: mkdtempSync(join(tmpdir(), 'vg-wt-')),
+    worktreeBase,
     gitFetch: false,
     emit: (e) => void events.push(e),
     lateCostDelaysMs: [40, 40]
   })
-  return { api: c.api(), store, sdk, events, opened, controller: c }
+  return { api: c.api(), store, sdk, events, opened, controller: c, worktreeBase }
 }
 
 describe('demo mode end to end', () => {
@@ -327,13 +328,16 @@ describe('changes proposed by the agent (demo)', () => {
   })
 
   it('says so in the chat when the agent changed nothing, and discards a change', async () => {
-    const { api } = controller()
+    const { api, worktreeBase } = controller()
     const none = await api.proposeChange('acme/payments-api#414', 'Rename the module', 'composer-2.5')
     expect(none.change).toBeNull()
     expect(none.chat.at(-1)?.text).toContain('Demo mode')
     const { change } = await api.proposeChange('shared-ui#97'.replace(/^/, 'acme/'), 'Use the token', 'composer-2.5')
     expect(change!.files[0]?.hunks[0]?.lines.some((l) => l.kind === 'add' && l.text.includes('color.accent'))).toBe(true)
+    expect(readdirSync(worktreeBase)).toContain('acme-shared-ui-97-edit')
     expect((await api.discardChange('acme/shared-ui#97', change!.id)).state).toBe('discarded')
+    // the patch is kept with the change; the scratch copy is gone
+    expect(readdirSync(worktreeBase)).not.toContain('acme-shared-ui-97-edit')
   })
 })
 

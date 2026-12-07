@@ -140,6 +140,21 @@ export interface LocalWorktree {
   changed: number | null
 }
 
+/** PR worktrees VibeGuard made for one clone, and what they take on disk */
+export interface WorktreeUsage {
+  /** where they live, e.g. ~/.vibeguard/wt */
+  dir: string
+  count: number
+  bytes: number
+}
+
+export interface WorktreeCleanup {
+  removed: number
+  freedBytes: number
+  /** left in place: used in the last hour or with local edits */
+  kept: number
+}
+
 export interface PrDetail {
   row: PrRow
   pr: PullRequest
@@ -385,6 +400,9 @@ export interface VibeApi {
   openInCursor(key: string): Promise<{ path: string }>
   listWorktrees(repoId: string): Promise<LocalWorktree[]>
   openWorktree(repoId: string, path: string, app: 'cursor' | 'finder'): Promise<void>
+  worktreeUsage(repoId: string): Promise<WorktreeUsage>
+  /** removes this clone's PR worktrees except those in use or with local edits */
+  cleanWorktrees(repoId: string): Promise<WorktreeCleanup>
 
   // follow-ups (the Inbox)
   listRequirementImports(repoId: string): Promise<RequirementImport[]>
@@ -531,6 +549,8 @@ export const API_METHODS = [
   'openInCursor',
   'listWorktrees',
   'openWorktree',
+  'worktreeUsage',
+  'cleanWorktrees',
   'setLanguage',
   'setAppearance',
   'getUsageHistory',

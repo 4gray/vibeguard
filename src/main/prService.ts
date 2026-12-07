@@ -96,6 +96,10 @@ export interface WorkspaceProvider {
   sandboxDiff(path: string): Promise<string>
   checkout(localPath: string): Promise<{ git: boolean; branch: string | null; dirty: string[] }>
   applyToCheckout(localPath: string, patch: string, files: string[]): Promise<void>
+  /** the PR diff from the clone's git objects, without checking anything out */
+  diffInClone?(pr: PullRequest, localPath: string): Promise<string | null>
+  /** removes the scratch copy of a PR */
+  dropSandbox?(pr: PullRequest, localPath: string): Promise<void>
 }
 
 export interface AssessResult {
@@ -114,6 +118,8 @@ interface Listing {
   at: number
   prs: Map<string, PullRequest[]> // `${role}:${state}` → PRs across repos
   errors: string[]
+  /** repos whose PRs could not be listed */
+  failed: Set<string>
 }
 
 export type SpendLedger = Partial<Record<SpendKind, { runs: number; tokens: number; usd: number }>>
@@ -193,6 +199,7 @@ export class PrService {
     const generation = this.listGeneration
     const prs = new Map<string, PullRequest[]>()
     const errors: string[] = []
+    const failed = new Set<string>()
     const add = (key: string, list: PullRequest[]) => {
       const current = prs.get(key) ?? []
       current.push(...list)
@@ -208,7 +215,10 @@ export class PrService {
             add(`author:${state}`, list.filter((p) => p.author.id === me.id))
           }
           add('reviewer:OPEN', open.filter((p) => p.reviewers.some((r) => r.user.id === me.id)))
-        }).catch((e: unknown) => void errors.push(`${repo.workspace}/${repo.slug}: ${message(e)}`)))
+        }).catch((e: unknown) => {
+          failed.add(repo.id)
+          errors.push(`${repo.workspace}/${repo.slug}: ${message(e)}`)
+        }))
         continue
       }
       for (const role of ['author', 'reviewer'] as PrRole[]) {
@@ -217,7 +227,10 @@ export class PrService {
           jobs.push(
             this.d.bitbucket.listMyPullRequests(repoRef(repo), state, role)
               .then((list) => add(`${role}:${state}`, list))
-              .catch((e: unknown) => void errors.push(`${repo.id}: ${message(e)}`))
+              .catch((e: unknown) => {
+                failed.add(repo.id)
+                errors.push(`${repo.id}: ${message(e)}`)
+              })
           )
         }
       }
@@ -225,7 +238,7 @@ export class PrService {
     await Promise.all(jobs)
     if (generation !== this.listGeneration) return this.load()
     this.snapshots = new Map()
-    this.listing = { at: this.now(), prs, errors: [...new Set(errors)] }
+    this.listing = { at: this.now(), prs, errors: [...new Set(errors)], failed }
     return this.listing
   }
 
@@ -451,6 +464,20 @@ export class PrService {
     if (isGitHubRepo(repoId)) return prs.get(`${repoId}:OPEN`) ?? []
     const open = [...(prs.get('author:OPEN') ?? []), ...(prs.get('reviewer:OPEN') ?? [])]
     return [...new Map(open.filter((pr) => prRepoId(pr) === repoId).map((pr) => [pr.key, pr])).values()]
+  }
+
+  /**
+   * Open PRs by repo, fresh, for the worktree cleanup. A repo whose listing failed is left
+   * out, so a network error never reads as "every PR closed".
+   */
+  async openPrsForCleanup(): Promise<Map<string, PullRequest[]>> {
+    const listing = await this.load(true)
+    const out = new Map<string, PullRequest[]>()
+    for (const repo of this.d.repos()) {
+      if (listing.failed.has(repo.id)) continue
+      out.set(repo.id, await this.openPullRequests(repo.id))
+    }
+    return out
   }
 
   async currentPrState(key: string): Promise<PrState> {
@@ -963,8 +990,8 @@ export class PrService {
     if (provider.getDiff) return { files: parseUnifiedDiff(await provider.getDiff(repoRef(settings), pr.id)), source: 'github' }
     const ws = this.d.workspaces
     if (ws && settings.localPath && (await ws.isGitRepo(settings.localPath))) {
-      const w = await ws.ensure(pr, settings.localPath)
-      const patch = await ws.diff(pr, w)
+      // straight from the clone's objects: viewing a PR's files never creates a worktree
+      const patch = ws.diffInClone ? await ws.diffInClone(pr, settings.localPath) : await ws.diff(pr, await ws.ensure(pr, settings.localPath))
       return { files: patch ? parseUnifiedDiff(patch) : [], source: 'git' }
     }
     const recorded = DEMO_PR_DIFFS[`${pr.repo}#${pr.id}`]
@@ -1125,7 +1152,9 @@ export class PrService {
     const on = new Date(this.now()).toISOString()
     if (!target.git || !target.path) {
       this.d.followUps?.changeApplied(id)
-      return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: null, path: target.path, demo: true } })
+      const saved = this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: null, path: target.path, demo: true } })
+      await this.dropSandbox(key)
+      return saved
     }
     if (!target.onPrBranch) throw new AgentError('apply-wrong-branch', target.branch ?? '')
     const include =
@@ -1134,7 +1163,17 @@ export class PrService {
         : c.files.filter((f) => picked.includes(f.path)).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
     await (this.d.workspaces as WorkspaceProvider).applyToCheckout(target.path, c.patch, include)
     this.d.followUps?.changeApplied(id)
-    return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+    const saved = this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+    await this.dropSandbox(key)
+    return saved
+  }
+
+  /** A closed change needs no scratch copy: its patch is kept. Not while another change is being made. */
+  private async dropSandbox(key: string): Promise<void> {
+    const ws = this.d.workspaces
+    if (!ws?.dropSandbox || this.d.changesInProgress.has(key)) return
+    const pr = await this.findPr(key).catch(() => null)
+    if (pr) await ws.dropSandbox(pr, this.settingsFor(prRepoId(pr)).localPath).catch(() => undefined)
   }
 
   // ---------- follow-ups ----------
@@ -1464,7 +1503,9 @@ export class PrService {
   async discardChange(key: string, id: string): Promise<ChangeProposal> {
     const c = await this.getChange(key, id)
     if (c.state !== 'ready') return c
-    return this.saveChange({ ...c, state: 'discarded' })
+    const saved = this.saveChange({ ...c, state: 'discarded' })
+    await this.dropSandbox(key)
+    return saved
   }
 }
 

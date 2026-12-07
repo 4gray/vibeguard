@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -176,6 +176,108 @@ describe('WorktreeManager', () => {
       expect((await wt.checkout(dir)).dirty).toEqual(['a.txt'])
       await expect(wt.applyToCheckout(dir, patch, [])).rejects.toThrow('apply-conflict')
       expect(existsSync(join(dir, 'b.txt'))).toBe(false)
+    })
+  })
+
+  describe('disk use', () => {
+    const DAY = 86_400_000
+    const policy = { closedIdleMs: DAY, idleMs: 14 * DAY, recentMs: 3_600_000, maxBytes: Infinity }
+    const prN = (id: number, headCommit: string): PullRequest => ({ ...pr(headCommit), key: `acme/repo#${id}`, id })
+    const age = (path: string, days: number) => {
+      const t = new Date(Date.now() - days * DAY)
+      utimesSync(path, t, t)
+    }
+
+    it('diffs a PR from the clone without checking anything out', async () => {
+      const { dir, c2 } = repo()
+      const baseDir = mkdtempSync(join(tmpdir(), 'vg-wt-'))
+      const wt = new WorktreeManager({ baseDir, fetch: false })
+      const diff = await wt.diffInClone(pr(c2.slice(0, 12)), dir)
+      expect(diff).toContain('+two')
+      expect(diff).toContain('+three')
+      expect(existsSync(wt.pathFor(pr(c2)))).toBe(false)
+      expect(git(dir, 'worktree', 'list').split('\n')).toHaveLength(1)
+    })
+
+    it('reports the worktrees it made and their size, not the user’s own', async () => {
+      const { dir, c1 } = repo()
+      const baseDir = mkdtempSync(join(tmpdir(), 'vg-wt-'))
+      const wt = new WorktreeManager({ baseDir, fetch: false })
+      expect(await wt.usage(dir)).toEqual({ count: 0, bytes: 0 })
+      git(dir, 'worktree', 'add', '-q', '--detach', mkdtempSync(join(tmpdir(), 'vg-own-')) + '/own', c1)
+      await wt.ensure(pr(c1), dir)
+      expect(await wt.usage(dir)).toEqual({ count: 1, bytes: 'one\ntwo\n'.length })
+    })
+
+    it('removes closed and long-unused worktrees, and keeps recent ones and ones with edits', async () => {
+      const { dir, c1, c2 } = repo()
+      const baseDir = mkdtempSync(join(tmpdir(), 'vg-wt-'))
+      const wt = new WorktreeManager({ baseDir, fetch: false })
+      const open = (await wt.ensure(prN(1, c1), dir)).path
+      const closed = (await wt.ensure(prN(2, c1), dir)).path
+      const closedToday = (await wt.ensure(prN(3, c1), dir)).path
+      const stale = (await wt.ensure(prN(4, c2), dir)).path
+      const edited = (await wt.ensure(prN(5, c2), dir)).path
+      const box = await wt.sandbox(prN(6, c2), dir)
+      writeFileSync(join(box, 'a.txt'), 'agent edit\n')
+      for (const p of [open, closed, stale, edited, box]) age(p, 20)
+      age(closed, 2)
+      writeFileSync(join(edited, 'a.txt'), 'mine\n')
+      age(edited, 20)
+
+      const r = await wt.sweep([dir], { ...policy, now: Date.now(), open: new Set([open, wt.pathFor(prN(5, c2))].concat([wt.editPathFor(prN(6, c2))])) })
+      expect(existsSync(closed)).toBe(false)
+      expect(existsSync(stale)).toBe(false)
+      // a scratch copy holds nothing of value: idle, it goes even with changes in it
+      expect(existsSync(box)).toBe(false)
+      expect(existsSync(closedToday)).toBe(true)
+      expect(existsSync(edited)).toBe(true)
+      // unused 20 days but open: the idle rule still removes it
+      expect(existsSync(open)).toBe(false)
+      expect(r).toMatchObject({ removed: 4, kept: 2 })
+      expect(git(dir, 'worktree', 'list').split('\n')).toHaveLength(3)
+    })
+
+    it('without a listing nothing counts as closed', async () => {
+      const { dir, c1 } = repo()
+      const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })
+      const path = (await wt.ensure(prN(2, c1), dir)).path
+      age(path, 3)
+      expect((await wt.sweep([dir], { ...policy, now: Date.now() })).removed).toBe(0)
+      expect(existsSync(path)).toBe(true)
+    })
+
+    it('removes the oldest first to fit the size cap', async () => {
+      const { dir, c1 } = repo()
+      const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })
+      const paths = []
+      for (const id of [1, 2, 3]) paths.push((await wt.ensure(prN(id, c1), dir)).path)
+      age(paths[0] as string, 5)
+      age(paths[1] as string, 3)
+      age(paths[2] as string, 2)
+      const size = 'one\ntwo\n'.length
+      const r = await wt.sweep([dir], { ...policy, now: Date.now(), maxBytes: size })
+      expect(paths.map((p) => existsSync(p))).toEqual([false, false, true])
+      expect(r).toMatchObject({ removed: 2, freedBytes: 2 * size, kept: 1, keptBytes: size })
+    })
+
+    it('cleans up everything on request except what is in use or edited, and drops a scratch copy', async () => {
+      const { dir, c1, c2 } = repo()
+      const wt = new WorktreeManager({ baseDir: mkdtempSync(join(tmpdir(), 'vg-wt-')), fetch: false })
+      const old = (await wt.ensure(prN(1, c1), dir)).path
+      const fresh = (await wt.ensure(prN(2, c1), dir)).path
+      const edited = (await wt.ensure(prN(3, c1), dir)).path
+      writeFileSync(join(edited, 'a.txt'), 'mine\n')
+      age(old, 2)
+      age(edited, 2)
+      const r = await wt.sweep([dir], { ...policy, now: Date.now(), all: true })
+      expect([old, fresh, edited].map((p) => existsSync(p))).toEqual([false, true, true])
+      expect(r).toMatchObject({ removed: 1, kept: 2 })
+
+      const box = await wt.sandbox(prN(4, c2), dir)
+      await wt.dropSandbox(prN(4, c2), dir)
+      expect(existsSync(box)).toBe(false)
+      expect(git(dir, 'worktree', 'list')).not.toContain(box)
     })
   })
 })

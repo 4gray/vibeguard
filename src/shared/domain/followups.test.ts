@@ -5,6 +5,9 @@ import {
   followUpKey,
   followUpsFromBugbot,
   followUpsFromComments,
+  groupFollowUps,
+  inboxTab,
+  isActiveFollowUp,
   guessCategory,
   handoffMarkdown,
   isDeferredComment,
@@ -183,5 +186,30 @@ describe('handoff', () => {
     expect(slugify('Add backoff to: webhook retries!')).toBe('add-backoff-to-webhook-retries')
     expect(slugify('Исправить округление')).toBe('исправить-округление')
     expect(slugify('***')).toBe('follow-up')
+  })
+})
+
+describe('Inbox tabs and groups', () => {
+  it('puts P0 and P1 in Now, P2 in Next, P3 in Some day', () => {
+    expect([0, 1, 2, 3].map((p) => inboxTab(p as 0 | 1 | 2 | 3))).toEqual(['now', 'now', 'next', 'someday'])
+  })
+
+  it('treats only new and queued items as active', () => {
+    expect(['new', 'queued', 'later', 'handed-off', 'done', 'dismissed'].map((status) => isActiveFollowUp({ status: status as FollowUp['status'] })))
+      .toEqual([true, true, false, false, false, false])
+  })
+
+  it('groups by PR, repo-wide items per repository, most urgent group first', () => {
+    const groups = groupFollowUps([
+      fu({ id: 'a', priority: 2 }),
+      fu({ id: 'b', priority: 1, prKey: 'acme/web-checkout#866', prId: 866, repoId: 'acme/web-checkout' }),
+      fu({ id: 'c', priority: 0, prKey: 'acme/web-checkout#866', prId: 866, repoId: 'acme/web-checkout' }),
+      fu({ id: 'd', priority: 1, prKey: undefined, prId: undefined, createdOn: '2026-11-27T10:00:00Z' }),
+      fu({ id: 'e', priority: 1 })
+    ])
+    expect(groups.map((g) => g.key)).toEqual(['acme/web-checkout#866', 'acme/payments-api#413', 'repo:acme/payments-api'])
+    expect(groups[0]?.items.map((f) => f.id)).toEqual(['c', 'b'])
+    expect(groups[1]?.items.map((f) => f.id)).toEqual(['e', 'a'])
+    expect(groups[2]).toMatchObject({ repoId: 'acme/payments-api', items: [{ id: 'd' }] })
   })
 })

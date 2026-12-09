@@ -367,6 +367,9 @@ export const en: Strings = {
 
   detail: {
     notRelevant: 'Not relevant',
+    unblock: 'To unblock',
+    unblockDetails: 'Details',
+    unblockStep: (step: string) => `${step} failed`,
     notRelevantMarked: 'Not relevant ·',
     notRelevantHelp: 'The rule does not apply here. The verdict and readiness stay; the mark helps sharpen the rule.',
     undo: 'Undo',
@@ -1045,6 +1048,10 @@ export const en: Strings = {
     on: 'on',
     more: (n: number): string => `+${n} more`,
     fewer: 'fewer',
+    usesShort: (n: number) => `${n}×`,
+    ofN: (i: number, n: number) => `${i} of ${n}`,
+    skip: 'Skip',
+    upNext: 'Up next',
     accept: 'Accept',
     edit: 'Edit',
     reject: 'Reject',
@@ -1142,7 +1149,7 @@ export const en: Strings = {
       health: 'health check'
     },
     cols: { p: 'P', item: 'Follow-up', category: 'Category', from: 'From', age: 'Age' },
-    filters: { repo: 'Repo', priority: 'Priority', category: 'Category', all: 'All', upTo: (p: string) => `up to ${p}` },
+    filters: { repo: 'Repo', priority: 'Priority', category: 'Category', all: 'All', upTo: (p: string) => `up to ${p}`, reset: 'Show everything' },
     empty: {
       new: 'Nothing new. Agent findings, review comments that defer work and Bugbot notes that do not block land here.',
       queued: 'The queue is empty. Keep an item, or Save a Next line in the chat, to put it here.',
@@ -1204,7 +1211,23 @@ export const en: Strings = {
     ask: 'Ask',
     keepIt: 'Save',
     keptIt: 'Saved',
-    question: 'question'
+    question: 'question',
+    tabs: { now: 'Now', next: 'Next', someday: 'Some day' },
+    emptyTab: {
+      now: 'Nothing urgent. P0 and P1 items from assessments, reviews and Bugbot land here.',
+      next: 'No P2 items.',
+      someday: 'No P3 items.'
+    },
+    history: 'History',
+    filter: 'Filter',
+    repoWide: 'Repository',
+    moreIn: (n: number, tab: string) => `${n} more in ${tab}`,
+    keys: { move: 'move', doNow: 'do now', later: 'later', dismiss: 'dismiss', tabs: 'switch tab' },
+    handOff: 'Hand off',
+    moreActions: 'More actions',
+    checks: (n: number) => `${n} ${pl(n, 'check', 'checks')}`,
+    more: 'More',
+    less: 'Less'
   },
 
   repoTabs: {

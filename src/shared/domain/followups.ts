@@ -32,6 +32,44 @@ export function sortFollowUps(list: FollowUp[]): FollowUp[] {
   return [...list].sort((a, b) => a.priority - b.priority || b.createdOn.localeCompare(a.createdOn))
 }
 
+/** The Inbox shows active work (new and queued) in three tabs by priority; the rest is history. */
+export const INBOX_TABS = ['now', 'next', 'someday'] as const
+export type InboxTab = (typeof INBOX_TABS)[number]
+export const INBOX_HISTORY: readonly FollowUpStatus[] = ['later', 'handed-off', 'done', 'dismissed']
+
+export function isActiveFollowUp(f: Pick<FollowUp, 'status'>): boolean {
+  return f.status === 'new' || f.status === 'queued'
+}
+
+/** P0 and P1 are "Now", P2 "Next", P3 "Some day". */
+export function inboxTab(p: FollowUpPriority): InboxTab {
+  return p <= 1 ? 'now' : p === 2 ? 'next' : 'someday'
+}
+
+export interface InboxGroup {
+  /** the PR key, or `repo:<id>` for items without a PR */
+  key: string
+  repoId: string
+  prKey?: string
+  prId?: number
+  items: FollowUp[]
+}
+
+/**
+ * Items grouped by the PR they came from (repo-wide items get one group per repository).
+ * Groups follow their most urgent item, then the newest; items inside keep the Inbox order.
+ */
+export function groupFollowUps(list: FollowUp[]): InboxGroup[] {
+  const groups = new Map<string, InboxGroup>()
+  for (const f of sortFollowUps(list)) {
+    const key = f.prKey ?? `repo:${f.repoId}`
+    const g = groups.get(key) ?? { key, repoId: f.repoId, ...(f.prKey ? { prKey: f.prKey } : {}), ...(f.prId ? { prId: f.prId } : {}), items: [] }
+    g.items.push(f)
+    groups.set(key, g)
+  }
+  return [...groups.values()]
+}
+
 /** Statuses that count as open work; done and dismissed are history. */
 export const OPEN_STATUSES: readonly FollowUpStatus[] = ['new', 'queued', 'later', 'handed-off']
 

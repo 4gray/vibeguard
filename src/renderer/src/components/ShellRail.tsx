@@ -1,4 +1,5 @@
 import { isGitHubRepo } from '@shared/domain/repoIdentity'
+import { inboxTab, isActiveFollowUp } from '@shared/domain/followups'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
@@ -143,8 +144,8 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
               fail={item.route.screen === 'self-check' && checkFails > 0} />)}
           </Group>
         ) : <>
-          <NavItem label={t.rail.inbox} icon="inbox" active={route.screen === 'inbox'} count={inbox?.counts.new || undefined}
-            fail={!!inbox?.urgent} onClick={() => go({ screen: 'inbox', status: 'new' })} />
+          <NavItem label={t.rail.inbox} icon="inbox" active={route.screen === 'inbox'} count={inbox?.items.filter((f) => isActiveFollowUp(f) && inboxTab(f.priority) === 'now').length || undefined}
+            fail={!!inbox?.urgent} onClick={() => go({ screen: 'inbox', status: 'now' })} />
           <NavItem label={t.rail.memory} icon="memory" active={route.screen === 'memory'} count={memory?.counts.proposed || undefined}
             onClick={() => go({ screen: 'memory', status: memory?.counts.proposed ? 'proposed' : 'active' })} />
           <Group title={t.shell.pullRequests} section="prs" collapsed={collapsed}>

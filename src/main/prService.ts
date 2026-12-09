@@ -1179,10 +1179,11 @@ export class PrService {
   // ---------- follow-ups ----------
 
   /** My open and merged PR keys: "Do now" needs an open PR, "Later, until merged" a merged one. */
-  async prStates(): Promise<{ open: Set<string>; merged: Set<string> }> {
+  async prStates(): Promise<{ open: Set<string>; merged: Set<string>; titles: Map<string, string> }> {
     const listing = await this.load()
     const keys = (k: string) => new Set((listing.prs.get(k) ?? []).map((p) => p.key))
-    return { open: keys('author:OPEN'), merged: keys('author:MERGED') }
+    const titles = new Map([...(listing.prs.get('author:OPEN') ?? []), ...(listing.prs.get('author:MERGED') ?? [])].map((p) => [p.key, p.title]))
+    return { open: keys('author:OPEN'), merged: keys('author:MERGED'), titles }
   }
 
   async prRef(key: string): Promise<{ key: string; id: number; state: PrState }> {

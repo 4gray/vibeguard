@@ -87,7 +87,7 @@ Body text has `font-feature-settings: 'tnum' 1, 'ss01' 1`, so numbers line up li
 
 - Shell: 44px top bar, 236px expanded rail or 56px collapsed rail, content on `--paper`. Minimum window 1180 × 760.
 - Content pages: 28px side padding. Tables: 11px × 10px cells, a `--rule-strong` line under the header, `--rule` between rows, group rows for stacks.
-- PR page: header, stack rail, verdict band, and a single column of fold rows. The chat panel is 384px wide by default.
+- PR page: header, stack rail, verdict band, the numbered **To unblock** list, and a single column of fold rows, closed by default. The chat panel is hidden until the user opens it (⌘J); open, it is 384px wide.
 - Settings: dedicated sidebar navigation and a form, with an optional contextual aside on `--rail`.
 - Radii: 2px readiness ticks, 4–5px rail items, tabs and small buttons, 6px buttons and inputs, 8px the verdict band, compose box, previews, popovers and toasts. Avatars and stack-line dots are the only circles.
 - Depth is tonal (paper → sheet), not shadows (see the shadow list above).
@@ -105,9 +105,14 @@ Body text has `font-feature-settings: 'tnum' 1, 'ss01' 1`, so numbers line up li
 | On / off | `Switch` (30 × 18px, ink when on) | `ui.tsx` |
 | Pick one of a few | `SelectField` or `.seg` with `role="radio"` | `ui.tsx`, `Appearance.tsx` |
 | Actions | `.btn` outline on sheet; `.btn.primary` once per view; `.btn.ghost` for secondary toggles; `.linkish` for inline actions | `styles.css` |
-| Progressive disclosure | a fold row with a label, one-line summary and metadata. Open by default only when it needs action | `PrDetail.tsx` |
+| Progressive disclosure | a fold row with a label, one-line summary and metadata, closed by default. What needs action is listed above the folds (the PR's To unblock list), not opened in place | `PrDetail.tsx` |
+| What blocks a merge | **To unblock**: numbered rows under the verdict, one per blocker in gate order, each with its source and one inline action (`Fix`, `Open the log`, `Details`). Built from the gates, never from the agent's words | `Unblock` in `PrDetail.tsx` |
+| A long list of work | tabs by priority (Inbox: Now = P0–P1, Next = P2, Some day = P3) and group rows by pull request; finished states go into one History menu, not more tabs. Rows are one line: priority, title, a faint category and age | `Inbox.tsx` |
+| Many decisions of one kind | one at a time: the claim as a title, one line of why, the strongest source, then the decision and Skip; the rest below as quiet Up next rows | `ReviewQueue` in `Memory.tsx` |
+| Actions on one thing | at most four visible: the primary, one or two outline or ghost buttons, then a `⋯` menu for the rest. Related outward actions share one menu (Hand off: handoff, Cursor, Jira) | `Inbox.tsx` |
+| Keyboard hints | one faint row of `kbd` keys under a list (11px, `--ink-3`); plain letter keys only act when nothing is being typed and no popover is open | `Inbox.tsx` |
 | What to do next (chat, follow-ups) | **quiet "Next" rows** (`.next .it`): faint text with a small icon, actions appear on hover and focus. Never a row of chips | `PrDetail.tsx` |
-| Help or explanation | one `.help` line in `--ink-3` under the control | everywhere |
+| Help or explanation | at most one `.help` line in `--ink-3` per screen, for what the user must know to act (why a button is disabled). Everything else goes into the control's `title` or an `info` utility icon in the header | everywhere |
 | Nothing to show | one plain sentence in `.empty`, saying what will appear and when | `Inbox.tsx` |
 | Something finished in the background | a toast (`.toast`) or the title-bar list, never a modal | `AssessNotices.tsx` |
 | Charts | the small SVG helpers in `charts.tsx` with the `--viz` ramp. No chart library | `charts.tsx` |

@@ -198,6 +198,8 @@ export interface FollowUpList {
   repos: { id: string; slug: string }[]
   /** PRs of these items that are still open: "Do now" works only on them */
   openPrs: string[]
+  /** titles of the PRs these items came from, for the Inbox group rows */
+  prTitles: Record<string, string>
 }
 
 export interface NewFollowUp {

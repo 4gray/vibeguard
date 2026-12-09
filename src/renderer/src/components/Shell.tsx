@@ -83,7 +83,7 @@ export function Shell({ children, crumb, models, detail, chat, list }: {
     { label: light ? t.shell.switchDark : t.shell.switchLight, icon: 'contrast', hint: '⇧⌘L', run: changeTheme },
     { label: t.shell.allSettings, icon: 'gear', hint: '⌘,', run: openSettings },
     { label: t.shell.keys, icon: 'key', hint: '⌘/', run: openShortcuts },
-    { label: t.rail.inbox, icon: 'inbox', run: () => go({ screen: 'inbox', status: 'new' }) },
+    { label: t.rail.inbox, icon: 'inbox', run: () => go({ screen: 'inbox', status: 'now' }) },
     { label: t.rail.memory, icon: 'memory', run: () => go({ screen: 'memory', status: 'proposed' }) },
     { label: t.rail.appearance, icon: 'contrast', run: () => go({ screen: 'appearance' }) }
   ]

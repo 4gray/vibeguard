@@ -6,6 +6,7 @@ describe('notesForVersion', () => {
     const notes = notesForVersion('1.1.0')
     expect(notes?.changes).toHaveLength(4)
     expect(notes?.images?.[0]?.alt).toBe('Agent settings with Codex selected')
+    expect(notesForVersion('1.2.0')?.changes).toHaveLength(4)
     expect(notesForVersion('1.0.0')).toBeUndefined()
   })
 })

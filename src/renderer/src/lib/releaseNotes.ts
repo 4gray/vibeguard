@@ -8,6 +8,10 @@ export interface ReleaseNotes {
 
 const releases: readonly { version: string; notes: ReleaseNotes }[] = [
   {
+    version: '1.2.0',
+    notes: { changes: t.whatsNew.release120 }
+  },
+  {
     version: '1.1.0',
     notes: {
       changes: t.whatsNew.release110,

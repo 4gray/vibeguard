@@ -30,6 +30,12 @@ export const en: Strings = {
     changes: 'Release notes',
     empty: 'There are no release notes for this version.',
     close: 'Close',
+    release120: [
+      { title: 'Inbox by priority', detail: 'Follow-ups are grouped by pull request under Now, Next and Some day, with one line per item and keyboard triage.' },
+      { title: 'Memory review queue', detail: 'Review proposed rules one at a time. Rules in use are grouped by repository with how often they were used.' },
+      { title: 'What blocks a pull request', detail: 'The PR page lists what to unblock under the verdict. Details stay folded and chat opens when you need it.' },
+      { title: 'Health starts with what to fix', detail: 'Health opens on the issues to fix now, with less help text across the app.' }
+    ],
     release110AgentScreenshot: 'Agent settings with Codex selected',
     release110: [
       { title: 'GitHub pull requests', detail: 'Connect GitHub through the VibeGuard GitHub App to review pull requests and read GitHub Actions logs in VibeGuard.' },

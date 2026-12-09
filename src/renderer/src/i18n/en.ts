@@ -30,6 +30,7 @@ export const en: Strings = {
     changes: 'Release notes',
     empty: 'There are no release notes for this version.',
     close: 'Close',
+    release120InboxScreenshot: 'Inbox with the Now tab open and follow-ups grouped by pull request',
     release120: [
       { title: 'Inbox by priority', detail: 'Follow-ups are grouped by pull request under Now, Next and Some day, with one line per item and keyboard triage.' },
       { title: 'Memory review queue', detail: 'Review proposed rules one at a time. Rules in use are grouped by repository with how often they were used.' },

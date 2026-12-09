@@ -1,5 +1,6 @@
 import { t } from '../i18n'
 import agentScreenshot from '../assets/releases/1.1.0-agent.png?url'
+import inboxScreenshot from '../assets/releases/1.2.0-inbox.png?url'
 
 export interface ReleaseNotes {
   changes: readonly { title: string; detail: string }[]
@@ -9,7 +10,10 @@ export interface ReleaseNotes {
 const releases: readonly { version: string; notes: ReleaseNotes }[] = [
   {
     version: '1.2.0',
-    notes: { changes: t.whatsNew.release120 }
+    notes: {
+      changes: t.whatsNew.release120,
+      images: [{ src: inboxScreenshot, alt: t.whatsNew.release120InboxScreenshot }]
+    }
   },
   {
     version: '1.1.0',

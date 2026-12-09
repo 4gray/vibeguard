@@ -689,6 +689,17 @@ svg.i.up { transform: rotate(180deg); }
 .inbox .tablewrap { padding-top: 4px; }
 .fu-table th.p, .fu-table td.p { width: 36px; }
 .fu-table td.cat { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.fu-table td.meta { font-size: 12px; white-space: nowrap; width: 1%; }
+.fu-table tr.unseen .title { font-weight: 500; }
+.fu-table tr.group .rowlink { font-weight: 400; }
+.fu-table tr.group .rowlink:hover b { text-decoration: underline; text-decoration-color: var(--rule-strong); text-underline-offset: 3px; }
+.fu-rest { margin: -8px 28px 0; padding: 0 10px; color: var(--ink-3); font-size: 12.5px; }
+.fu-keys { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 28px; padding: 14px 10px; color: var(--ink-3); font-size: 12px; }
+.fu-keys kbd { font: 500 11px Geist; color: var(--ink-3); padding: 0 5px; margin-right: 3px; border: 1px solid var(--rule-strong); border-radius: 4px; line-height: 15px; }
+.filters.stacked { flex-direction: column; gap: 10px; padding: 4px 2px; align-items: flex-start; }
+.clamp .md { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.fold-link { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 600; font-size: 12.5px; }
+.fold-link svg.i { width: 12px; height: 12px; color: var(--ink-3); }
 .fu-table tbody tr:focus { outline: none; }
 .fu-table tbody tr:focus-visible td { box-shadow: inset 0 1px 0 var(--sel), inset 0 -1px 0 var(--sel); }
 
@@ -715,6 +726,8 @@ blockquote.quote .by { display: block; margin-top: 2px; font-size: 12px; color: 
 .fdet .act { border-top: 1px solid var(--rule); padding-top: 12px; }
 .fdet .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .fdet .row.second { margin-top: 4px; gap: 0; margin-left: -9px; }
+.fdet .act > .row:first-child { flex-wrap: nowrap; gap: 6px; }
+.fdet .act > .row:first-child .utility { margin-left: auto; }
 .fdet .row.second .btn { padding: 6px 9px; }
 .fdet .act .help { margin-top: 10px; }
 .fdet .act .choices + .help, .fdet .act .inline-form + .help { margin-top: 8px; }
@@ -1098,3 +1111,16 @@ table.sc-table { width: 100%; max-width: 1040px; border-collapse: collapse; marg
 @media (max-width: 920px) {
   .req-main .req-review { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Memory: to review, one proposal at a time */
+.mem-queue { max-width: 820px; padding: 26px 28px 40px; display: flex; flex-direction: column; gap: 28px; }
+.mem-queue .mq-item { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.mem-queue .mq-item h2 { margin: 2px 0 0; font-size: 21px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.25; text-wrap: balance; user-select: text; }
+.mem-queue .mq-item h2 code { font: 0.86em var(--mono); }
+.mem-queue .why { margin: 0; color: var(--ink-2); }
+.mem-queue .quote { margin: 4px 0 0; align-self: stretch; }
+.mem-queue .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.mem-queue .mq-next { width: 100%; margin: 0; }
+.mem-queue .mq-next td.title { color: var(--ink-2); }
+.mem-table td.meta { white-space: nowrap; width: 1%; font-size: 12px; }
+.fu-keys.inline { margin: 0 0 0 10px; padding: 0; }

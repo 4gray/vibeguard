@@ -1112,7 +1112,7 @@ export class AppController {
         requirements.link(key, prRepoId(pr), id, items)
       },
       listFollowUps: async () => {
-        const prs = await this.service.prStates().catch(() => ({ open: new Set<string>(), merged: new Set<string>() }))
+        const prs = await this.service.prStates().catch(() => ({ open: new Set<string>(), merged: new Set<string>(), titles: new Map<string, string>() }))
         this.box.wake((k) => prs.merged.has(k))
         const items = this.box.all()
         return {
@@ -1121,7 +1121,8 @@ export class AppController {
           counts: this.box.counts(),
           urgent: items.filter((f) => f.priority === 0 && (f.status === 'new' || f.status === 'queued')).length,
           repos: this.repos().map((r) => ({ id: r.id, slug: r.slug })),
-          openPrs: items.flatMap((f) => (f.prKey && prs.open.has(f.prKey) ? [f.prKey] : [])).filter((k, i, a) => a.indexOf(k) === i)
+          openPrs: items.flatMap((f) => (f.prKey && prs.open.has(f.prKey) ? [f.prKey] : [])).filter((k, i, a) => a.indexOf(k) === i),
+          prTitles: Object.fromEntries(items.flatMap((f) => (f.prKey && prs.titles.has(f.prKey) ? [[f.prKey, prs.titles.get(f.prKey) as string]] : [])))
         }
       },
       addFollowUp: async (input) => {

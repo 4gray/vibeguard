@@ -374,6 +374,9 @@ export const ru = {
 
   detail: {
     notRelevant: 'Не относится',
+    unblock: 'Чтобы разблокировать',
+    unblockDetails: 'Подробнее',
+    unblockStep: (step: string) => `${step} упал`,
     notRelevantMarked: 'Не относится ·',
     notRelevantHelp: 'Правило здесь ни при чём. Вердикт и готовность не меняются: отметка помогает уточнить правило.',
     undo: 'Отменить',
@@ -1048,6 +1051,10 @@ export const ru = {
     on: 'в',
     more: (n: number): string => `ещё ${n}`,
     fewer: 'свернуть',
+    usesShort: (n: number) => `${n}×`,
+    ofN: (i: number, n: number) => `${i} из ${n}`,
+    skip: 'Пропустить',
+    upNext: 'Дальше',
     accept: 'Принять',
     edit: 'Изменить',
     reject: 'Отклонить',
@@ -1145,7 +1152,7 @@ export const ru = {
       health: 'проверка здоровья'
     },
     cols: { p: 'P', item: 'Задача', category: 'Категория', from: 'Откуда', age: 'Возраст' },
-    filters: { repo: 'Репозиторий', priority: 'Приоритет', category: 'Категория', all: 'Все', upTo: (p: string) => `до ${p}` },
+    filters: { repo: 'Репозиторий', priority: 'Приоритет', category: 'Категория', all: 'Все', upTo: (p: string) => `до ${p}`, reset: 'Показать всё' },
     empty: {
       new: 'Новых нет. Сюда попадают находки агента, отложенные комментарии ревьюеров и неблокирующие замечания Bugbot.',
       queued: 'Очередь пуста. «Оставить» или «Сохранить» в чате кладёт задачу сюда.',
@@ -1207,7 +1214,23 @@ export const ru = {
     ask: 'Спросить',
     keepIt: 'Сохранить',
     keptIt: 'Сохранено',
-    question: 'вопрос'
+    question: 'вопрос',
+    tabs: { now: 'Сейчас', next: 'Дальше', someday: 'Когда-нибудь' },
+    emptyTab: {
+      now: 'Срочного нет. Сюда попадают P0 и P1 из оценок, ревью и Bugbot.',
+      next: 'Задач P2 нет.',
+      someday: 'Задач P3 нет.'
+    },
+    history: 'История',
+    filter: 'Фильтр',
+    repoWide: 'Репозиторий',
+    moreIn: (n: number, tab: string) => `ещё ${n} в «${tab}»`,
+    keys: { move: 'выбор', doNow: 'сделать', later: 'позже', dismiss: 'скрыть', tabs: 'вкладки' },
+    handOff: 'Передать',
+    moreActions: 'Другие действия',
+    checks: (n: number) => `${n} ${plural(n, 'проверка', 'проверки', 'проверок')}`,
+    more: 'Подробнее',
+    less: 'Свернуть'
   },
 
   repoTabs: {

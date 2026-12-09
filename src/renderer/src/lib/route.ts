@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { PrFilter } from '@shared/ipc'
 import type { FollowUpStatus, MemoryStatus } from '@shared/types'
 import { FOLLOW_UP_STATUSES, MEMORY_STATUSES } from '@shared/types'
+import { INBOX_TABS, type InboxTab } from '@shared/domain/followups'
 
 export const integrationTabs = ['github', 'bitbucket', 'atlassian'] as const
 export type IntegrationTab = typeof integrationTabs[number]
@@ -25,7 +26,8 @@ export type Route =
   | { screen: 'notifications' }
   | { screen: 'shortcuts' }
   | { screen: 'imports'; id?: string; repoId?: string }
-  | { screen: 'inbox'; status: FollowUpStatus; id?: string }
+  /** a tab of active work (now, next, someday) or a history status; new and queued open the item's tab */
+  | { screen: 'inbox'; status: FollowUpStatus | InboxTab; id?: string }
   | { screen: 'memory'; status: MemoryStatus; id?: string }
 
 const list = (filter: PrFilter): Route => ({ screen: 'list', filter })
@@ -70,7 +72,8 @@ export function parseRoute(hash: string): Route {
       return { screen: parts[0] }
     case 'inbox': {
       if (parts[1] === 'imports') return { screen: 'imports', ...(parts[2] ? { id: parts[2] } : {}), ...(parts[3] ? { repoId: parts[3] } : {}) }
-      const status = (FOLLOW_UP_STATUSES as readonly string[]).includes(parts[1] ?? '') ? (parts[1] as FollowUpStatus) : 'new'
+      const known: readonly string[] = [...INBOX_TABS, ...FOLLOW_UP_STATUSES]
+      const status = known.includes(parts[1] ?? '') ? (parts[1] as FollowUpStatus | InboxTab) : 'now'
       return parts[2] ? { screen: 'inbox', status, id: parts[2] } : { screen: 'inbox', status }
     }
     case 'memory': {

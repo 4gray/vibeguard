@@ -282,6 +282,7 @@ if (primary) void app.whenReady().then(async () => {
       : join(app.getAppPath(), 'fixtures/sample-repos'),
     agentDelayMs: 600,
     watch: true,
+    worktreeSweep: true,
     emit: (e) => {
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send(IPC_EVENT, e)
       if (e.type === 'assess-finished') systemNotice(e.notice)

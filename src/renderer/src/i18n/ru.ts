@@ -545,6 +545,18 @@ export const ru = {
     save: 'Сохранить',
     saved: 'Сохранено',
     exported: (p: string) => `Сохранено в ${p}`,
+    worktrees: 'Worktree для PR',
+    worktreesNone: 'Пока нет. VibeGuard выкладывает PR в отдельную папку, только когда его читает агент.',
+    worktreesUsage: (n: number, size: string, dir: string) => `${n} ${plural(n, 'папка', 'папки', 'папок')}, ${size}, в ${dir}`,
+    worktreesHelp: 'Они делят историю git с клоном, поэтому в каждой только файлы. Удаляются сами: через день после мержа или закрытия PR, после двух недель без использования и, начиная со старых, сверх 10 ГБ. Папки с вашими правками остаются.',
+    worktreesClean: 'Очистить',
+    worktreesCleaned: (n: number, size: string, kept: number) =>
+      `${n ? `Удалено: ${n}, освобождено ${size}.` : 'Удалять нечего.'}${kept ? ` Оставлено: ${kept} (использовались в последний час или с правками).` : ''}`,
+    size: (bytes: number) => {
+      if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} КБ`
+      if (bytes < 1024 ** 3) return `${Math.round(bytes / 1024 ** 2)} МБ`
+      return `${(bytes / 1024 ** 3).toFixed(1).replace('.', ',')} ГБ`
+    },
     meterDemo: 'Демо-режим',
     meterDemoData: 'данные из фикстур',
     meterBitbucket: 'Bitbucket Cloud',

@@ -534,6 +534,18 @@ export const en: Strings = {
     save: 'Save',
     saved: 'Saved',
     exported: (p: string) => `Saved to ${p}`,
+    worktrees: 'PR worktrees',
+    worktreesNone: 'None yet. VibeGuard checks a PR out into its own folder only when the agent reads it.',
+    worktreesUsage: (n: number, size: string, dir: string) => `${n} ${pl(n, 'folder', 'folders')}, ${size}, in ${dir}`,
+    worktreesHelp: 'They share the clone’s git history, so each holds only the files. Removed on their own a day after a PR is merged or closed, after two weeks unused, and oldest first above 10 GB. Folders with your own edits stay.',
+    worktreesClean: 'Clean up',
+    worktreesCleaned: (n: number, size: string, kept: number) =>
+      `${n ? `Removed ${n}, freed ${size}.` : 'Nothing to remove.'}${kept ? ` Kept ${kept}: in use within the hour or with edits.` : ''}`,
+    size: (bytes: number) => {
+      if (bytes < 1024 ** 2) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+      if (bytes < 1024 ** 3) return `${Math.round(bytes / 1024 ** 2)} MB`
+      return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+    },
     meterDemo: 'Demo mode',
     meterDemoData: 'fixture data',
     meterBitbucket: 'Bitbucket Cloud',

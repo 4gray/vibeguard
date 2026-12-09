@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { access, cp, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { access, cp, mkdir, mkdtemp, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import type { PullRequest } from '@shared/types'
 import type { LocalWorktree } from '@shared/ipc'
@@ -59,7 +59,7 @@ export class WorktreeManager {
     return join(this.o.baseDir, `${pr.workspace}-${pr.repo}-${pr.id}`.replace(/[^\w.-]+/g, '_'))
   }
 
-  /** Serialises work per PR: two clicks must not race two `git worktree add`. */
+  /** Serialises work per worktree folder: two clicks must not race two `git worktree add`, nor a cleanup. */
   private locked<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.locks.get(key) ?? Promise.resolve()
     const next = prev.catch(() => undefined).then(fn)
@@ -117,30 +117,40 @@ export class WorktreeManager {
     }))
   }
 
+  /**
+   * Fetches the PR head and destination into the user's clone and checks the head commit is
+   * there. Null for a plain folder (no git, e.g. demo fixtures).
+   */
+  private async fetchHead(pr: PullRequest, localPath: string): Promise<{ remote: string; sha: string } | null> {
+    if (!localPath || !(await exists(localPath))) throw new AgentError('no-local-clone')
+    const github = isGitHubRepo(prRepoId(pr))
+    const remote = github ? await this.githubRemote(localPath, pr.workspace, pr.repo) : 'origin'
+    if (github && !remote) throw new Error('github-remote-mismatch')
+    if (!github && !(await this.isGitRepo(localPath))) return null
+
+    if (this.o.fetch !== false) {
+      // The base repository exposes fork PR heads through refs/pull.
+      const refs = github && remote
+        ? [`refs/pull/${pr.id}/head`, `+refs/heads/${pr.destinationBranch}:refs/remotes/${remote}/${pr.destinationBranch}`]
+        : [pr.sourceBranch, pr.destinationBranch]
+      await this.git(localPath, ['fetch', '--quiet', '--', remote ?? 'origin', ...refs]).catch(() => '')
+    }
+    const sha = pr.headCommit
+    if (!/^[\da-f]{7,64}$/i.test(sha)) throw new AgentError('commit-missing')
+    const hasCommit = await this.git(localPath, ['cat-file', '-e', `${sha}^{commit}`]).then(
+      () => true,
+      () => false
+    )
+    if (!hasCommit) throw new AgentError('commit-missing', sha)
+    return { remote: remote ?? 'origin', sha }
+  }
+
   /** Creates or moves the PR worktree to the PR head. */
   ensure(pr: PullRequest, localPath: string): Promise<Workspace> {
-    return this.locked(pr.key, async () => {
-      if (!localPath || !(await exists(localPath))) throw new AgentError('no-local-clone')
-      const github = isGitHubRepo(prRepoId(pr))
-      const remote = github ? await this.githubRemote(localPath, pr.workspace, pr.repo) : 'origin'
-      if (github && !remote) throw new Error('github-remote-mismatch')
-      if (!github && !(await this.isGitRepo(localPath))) return { path: localPath, worktree: false }
-
-      if (this.o.fetch !== false) {
-        // The base repository exposes fork PR heads through refs/pull.
-        const refs = github && remote
-          ? [`refs/pull/${pr.id}/head`, `+refs/heads/${pr.destinationBranch}:refs/remotes/${remote}/${pr.destinationBranch}`]
-          : [pr.sourceBranch, pr.destinationBranch]
-        await this.git(localPath, ['fetch', '--quiet', '--', remote ?? 'origin', ...refs]).catch(() => '')
-      }
-      const sha = pr.headCommit
-      if (!/^[\da-f]{7,64}$/i.test(sha)) throw new AgentError('commit-missing')
-      const hasCommit = await this.git(localPath, ['cat-file', '-e', `${sha}^{commit}`]).then(
-        () => true,
-        () => false
-      )
-      if (!hasCommit) throw new AgentError('commit-missing', sha)
-
+    return this.locked(this.pathFor(pr), async () => {
+      const head = await this.fetchHead(pr, localPath)
+      if (!head) return { path: localPath, worktree: false }
+      const { sha } = head
       const path = this.pathFor(pr)
       if (!(await exists(path))) {
         await mkdir(dirname(path), { recursive: true })
@@ -148,14 +158,29 @@ export class WorktreeManager {
         await this.git(localPath, ['worktree', 'add', '--detach', path, sha])
         return { path, worktree: true }
       }
-      const head = (await this.git(path, ['rev-parse', 'HEAD']).catch(() => '')).trim()
+      await touch(path)
+      const current = (await this.git(path, ['rev-parse', 'HEAD']).catch(() => '')).trim()
       // Bitbucket reports 12-char hashes, rev-parse the full one
-      if (head && head.startsWith(sha)) return { path, worktree: true }
+      if (current && current.startsWith(sha)) return { path, worktree: true }
       const dirty = (await this.git(path, ['status', '--porcelain', '--untracked-files=no'])).trim()
       if (dirty) throw new AgentError('worktree-dirty', path)
       await this.git(path, ['checkout', '--quiet', '--detach', sha])
       return { path, worktree: true }
     })
+  }
+
+  /**
+   * The PR diff computed in the user's clone from git objects alone: nothing is checked out,
+   * so looking at a PR's files writes nothing to disk. Null for a plain folder.
+   */
+  async diffInClone(pr: PullRequest, localPath: string): Promise<string | null> {
+    const head = await this.fetchHead(pr, localPath)
+    if (!head) return null
+    for (const base of [`${head.remote}/${pr.destinationBranch}`, pr.destinationBranch]) {
+      const out = await this.git(localPath, ['diff', '--no-color', '--no-ext-diff', `${base}...${head.sha}`]).catch(() => null)
+      if (out !== null) return out
+    }
+    return null
   }
 
   /** Unified diff of the PR against its destination branch (merge-base, like Bitbucket shows it). */
@@ -185,7 +210,7 @@ export class WorktreeManager {
    * committed into a throwaway repo, so the diff works the same way for both.
    */
   sandbox(pr: PullRequest, localPath: string, patch?: string): Promise<string> {
-    return this.locked(`${pr.key}#edit`, async () => {
+    return this.locked(this.editPathFor(pr), async () => {
       if (!localPath || !(await exists(localPath))) throw new AgentError('no-local-clone')
       const path = this.editPathFor(pr)
       await mkdir(dirname(path), { recursive: true })
@@ -216,6 +241,7 @@ export class WorktreeManager {
         await this.git(path, ['commit', '--quiet', '--allow-empty', '-m', 'base'])
       }
       if (patch) await this.applyPatch(path, patch, [])
+      await touch(path)
       return path
     })
   }
@@ -266,12 +292,144 @@ export class WorktreeManager {
 
   /** Removes a PR worktree, e.g. after merge. */
   async remove(pr: PullRequest, localPath: string): Promise<void> {
-    for (const path of [this.pathFor(pr), this.editPathFor(pr)]) {
-      if (!(await exists(path))) continue
-      await this.git(localPath, ['worktree', 'remove', '--force', path]).catch(() => '')
-      await rm(path, { recursive: true, force: true })
-    }
+    for (const path of [this.pathFor(pr), this.editPathFor(pr)]) await this.drop(localPath, path)
   }
+
+  /** Removes the scratch copy once its change is applied or discarded; the patch is kept with the change. */
+  dropSandbox(pr: PullRequest, localPath: string): Promise<void> {
+    return this.locked(this.editPathFor(pr), () => this.drop(localPath, this.editPathFor(pr)))
+  }
+
+  private async drop(localPath: string, path: string): Promise<void> {
+    if (!(await exists(path))) return
+    if (localPath && (await exists(localPath))) await this.git(localPath, ['worktree', 'remove', '--force', path]).catch(() => '')
+    await rm(path, { recursive: true, force: true })
+  }
+
+  // ---------- disk use and cleanup ----------
+
+  /** The worktrees VibeGuard made for a clone: registered with it and inside the base folder. */
+  async owned(localPath: string): Promise<OwnedWorktree[]> {
+    if (!localPath || !(await this.isGitRepo(localPath))) return []
+    const base = await realpath(this.o.baseDir).catch(() => null)
+    if (!base) return []
+    const out: OwnedWorktree[] = []
+    for (const entry of await this.entries(localPath)) {
+      const real = await realpath(entry.path).catch(() => null)
+      if (!real || !real.startsWith(base + sep)) continue
+      const lastUsed = (await stat(entry.path).catch(() => null))?.mtimeMs ?? 0
+      out.push({ path: entry.path, real, edit: entry.path.endsWith('-edit'), lastUsed, bytes: await this.size(entry.path) })
+    }
+    return out
+  }
+
+  /**
+   * Bytes of the files checked out in a worktree: the sizes of the tracked blobs at its head,
+   * read from git in one call instead of walking a folder that can hold 100k files.
+   */
+  private async size(path: string): Promise<number> {
+    const out = await this.git(path, ['ls-tree', '-r', '-l', '--full-tree', '-z', 'HEAD']).catch(() => '')
+    let bytes = 0
+    for (const line of out.split('\0')) {
+      const n = Number(/^\S+ blob \S+\s+(\d+)\t/.exec(line)?.[1])
+      if (n) bytes += n
+    }
+    return bytes
+  }
+
+  async usage(localPath: string): Promise<{ count: number; bytes: number }> {
+    const list = await this.owned(localPath)
+    return { count: list.length, bytes: list.reduce((n, w) => n + w.bytes, 0) }
+  }
+
+  /**
+   * Removes the worktrees nobody needs. A read worktree with local edits is never touched, nor
+   * is anything used within `recentMs` (an agent may still be reading it). Scratch copies hold
+   * nothing of value: their changes are stored as patches. Then the oldest go until the total
+   * fits `maxBytes`. `all` (the Clean up button) removes everything else too.
+   */
+  async sweep(clones: string[], o: SweepOptions): Promise<SweepResult> {
+    const out: SweepResult = { removed: 0, freedBytes: 0, kept: 0, keptBytes: 0 }
+    const left: (OwnedWorktree & { localPath: string })[] = []
+    // compared as real paths: git may list /private/var/… for a /var/… folder on macOS
+    const open = o.open ? new Set(await Promise.all([...o.open].map((p) => realpath(p).catch(() => p)))) : null
+    for (const localPath of new Set(clones.filter(Boolean))) {
+      const list = await this.owned(localPath)
+      if (list.length) await this.git(localPath, ['worktree', 'prune']).catch(() => '')
+      for (const w of list) {
+        const age = o.now - w.lastUsed
+        const busy = age < o.recentMs || (!w.edit && (await this.dirty(w.path)))
+        const closed = open ? !open.has(w.real) : false
+        if (!busy && (o.all || age > o.idleMs || (closed && age > o.closedIdleMs))) {
+          await this.dropOwned(localPath, w, out)
+          continue
+        }
+        left.push({ ...w, localPath })
+      }
+    }
+    let total = left.reduce((n, w) => n + w.bytes, 0)
+    for (const w of [...left].sort((a, b) => a.lastUsed - b.lastUsed)) {
+      if (total <= o.maxBytes) break
+      if (o.now - w.lastUsed < o.recentMs || (!w.edit && (await this.dirty(w.path)))) continue
+      await this.dropOwned(w.localPath, w, out)
+      total -= w.bytes
+      left.splice(left.indexOf(w), 1)
+    }
+    out.kept = left.length
+    out.keptBytes = left.reduce((n, w) => n + w.bytes, 0)
+    return out
+  }
+
+  private async dropOwned(localPath: string, w: OwnedWorktree, out: SweepResult): Promise<void> {
+    await this.locked(w.path, () => this.drop(localPath, w.path))
+    out.removed++
+    out.freedBytes += w.bytes
+  }
+
+  private async dirty(path: string): Promise<boolean> {
+    const status = await this.git(path, ['--no-optional-locks', 'status', '--porcelain', '--untracked-files=no']).catch(() => '')
+    return status.trim() !== ''
+  }
+}
+
+export interface OwnedWorktree {
+  path: string
+  /** the path with links resolved */
+  real: string
+  /** a scratch copy where the agent proposed a change */
+  edit: boolean
+  /** ms; set each time VibeGuard uses it */
+  lastUsed: number
+  bytes: number
+}
+
+export interface SweepOptions {
+  now: number
+  /** worktree paths of PRs that are still open; without it nothing counts as closed */
+  open?: Set<string>
+  /** a closed PR's worktree goes once unused this long */
+  closedIdleMs: number
+  /** any worktree goes once unused this long */
+  idleMs: number
+  /** in use: never removed */
+  recentMs: number
+  /** total size to stay under, oldest first */
+  maxBytes: number
+  /** remove everything not in use or edited (the Clean up button) */
+  all?: boolean
+}
+
+export interface SweepResult {
+  removed: number
+  freedBytes: number
+  kept: number
+  keptBytes: number
+}
+
+/** Marks a folder as used now: its mtime is the "last used" the cleanup reads. */
+async function touch(path: string): Promise<void> {
+  const now = new Date()
+  await utimes(path, now, now).catch(() => undefined)
 }
 
 export function githubRemotePath(remote: string): string | null {

@@ -1124,3 +1124,10 @@ table.sc-table { width: 100%; max-width: 1040px; border-collapse: collapse; marg
 .mem-queue .mq-next td.title { color: var(--ink-2); }
 .mem-table td.meta { white-space: nowrap; width: 1%; font-size: 12px; }
 .fu-keys.inline { margin: 0 0 0 10px; padding: 0; }
+
+/* Health: one column; the grid, hot files and checks fold under the findings */
+.main > .hlist { flex: 1; border-top: 1px solid var(--rule); margin-top: 14px; }
+.health-folds { --pr-inset: 28px; margin-top: 18px; }
+.health-folds .fold-body { max-width: 560px; }
+.health-folds .ie { max-width: 420px; }
+.scanline .utility { width: 20px; height: 20px; vertical-align: middle; }

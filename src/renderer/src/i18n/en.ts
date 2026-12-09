@@ -391,7 +391,7 @@ export const en: Strings = {
     codexCost: 'Codex reported no cost',
     codexTokensHint: 'Codex reports tokens. ChatGPT plan usage can be checked in Codex.',
     costUnknown: 'Cursor reported no cost',
-    costUnknownHint: 'Cursor computes cost on its servers with a delay, and for usage included in a Teams plan or request-priced models it may not report one at all. The daily dollar budget does not count such runs.',
+    costUnknownHint: 'Cursor reports cost late, and not at all for plan-included usage. The daily budget does not count those runs.',
     tokenParts: (input: string, cache: string, output: string) => `input ${input} · from cache ${cache} · output ${output}`,
     toolCalls: (n: number) => `${n} tool ${pl(n, 'call', 'calls')}`,
     outOfScope: 'does not touch the changed files, not sent to the agent',
@@ -488,7 +488,7 @@ export const en: Strings = {
     learning: 'Learn from reviews',
     learningOn: 'on',
     learningOff: 'off',
-    learningHelp: "After a PR merges or is declined, the chat model reads the new comments and proposes notes for Memory. Yours only; uses a little of the daily budget.",
+    learningHelp: 'After a PR merges or is declined, the chat model proposes Memory notes from its comments. A little of the daily budget.',
     rulesFrom: 'Where rules come from',
     layersCols: { level: 'Level', source: 'Source', found: 'Found' },
     levels: { company: 'Company', team: 'Team', repo: 'Repository', skills: 'Skills' },
@@ -540,7 +540,7 @@ export const en: Strings = {
     worktrees: 'PR worktrees',
     worktreesNone: 'None yet. VibeGuard checks a PR out into its own folder only when the agent reads it.',
     worktreesUsage: (n: number, size: string, dir: string) => `${n} ${pl(n, 'folder', 'folders')}, ${size}, in ${dir}`,
-    worktreesHelp: 'They share the clone’s git history, so each holds only the files. Removed on their own a day after a PR is merged or closed, after two weeks unused, and oldest first above 10 GB. Folders with your own edits stay.',
+    worktreesHelp: 'Removed a day after their PR closes, after two weeks unused, and oldest first above 10 GB. Folders with your edits stay.',
     worktreesClean: 'Clean up',
     worktreesCleaned: (n: number, size: string, kept: number) =>
       `${n ? `Removed ${n}, freed ${size}.` : 'Nothing to remove.'}${kept ? ` Kept ${kept}: in use within the hour or with edits.` : ''}`,
@@ -871,7 +871,7 @@ export const en: Strings = {
     started: (at: string) => `started ${at}`,
     parallel: 'parallel',
     askTitle: 'Ask about this log',
-    askHint: 'Pick the lines that matter: click a line number, shift-click or drag for more. Then ask why the step failed, or have the agent fix it. Answers also land in the PR chat.',
+    askHint: 'Click a line number; shift-click or drag for more. Then ask, or have the agent fix it.',
     pickHint: 'or click a line number',
     pickLine: 'Pick this line (shift-click or drag for more)',
     askFirstError: 'Ask about the first error',
@@ -994,7 +994,7 @@ export const en: Strings = {
     doneTitle: 'Decided',
     appliedLine: (paths: string, when: string, demo: boolean): string => `applied${demo ? ' in demo' : ''}: ${paths}, ${when}`,
     dismissedLine: (when: string): string => (when ? `dismissed ${when}` : 'dismissed'),
-    foot: 'Numbers come from the latest assessment of each PR. The model only writes wording when you ask. Confluence rules are not changed here.'
+    foot: 'From the latest assessment of each PR. The model writes wording only when you ask.'
   },
 
   memory: {
@@ -1024,7 +1024,7 @@ export const en: Strings = {
     learned: (n: number): string => `${n} new proposal${n === 1 ? '' : 's'} in To review.`,
     learnedNothing: 'Nothing new: what was already known got more evidence.',
     empty: {
-      proposed: 'Nothing to review. Proposals appear after your PRs merge or are declined: from reviewer comments, tickets and what you decide in the Inbox.',
+      proposed: 'Nothing to review. Proposals appear after your PRs merge or are declined.',
       active: 'Nothing in use yet. Accept a proposal, or write "remember: …" in a PR chat.',
       archived: 'Nothing archived. Rejected proposals stay here and are not proposed again.'
     },
@@ -1292,7 +1292,7 @@ export const en: Strings = {
   watch: {
     title: 'Notifications',
     rail: 'Notifications',
-    sub: 'While VibeGuard runs, it looks at your open PRs and the ones waiting for your review every few minutes and tells you what changed. In the background you get a system notification; in front, a note in the corner.',
+    sub: 'Every few minutes VibeGuard checks your open PRs and review requests and tells you what changed.',
     demo: 'Demo data never changes, so in demo mode the watcher sleeps. The list below is demo data. A test notification still works.',
     watching: 'Watch my pull requests',
     every: 'Look every',
@@ -1504,6 +1504,10 @@ export const en: Strings = {
   },
 
   health: {
+    fixNow: 'Fix now',
+    nothingNow: 'Nothing to fix now: no P0 or P1 findings. The other tabs have the rest.',
+    withoutTests: (n: number) => `${n} without tests`,
+    findingsN: (n: number) => `${n} ${pl(n, 'finding', 'findings')}`,
     scan: {
       quick: (tokens: string) => `Quick scan · ~${tokens}`,
       again: (tokens: string) => `Quick scan again · ~${tokens}`,
@@ -1517,7 +1521,7 @@ export const en: Strings = {
       cost: (model: string, tokens: string, usd: string) => `${model} · ${tokens} tokens · ${usd}`,
       capped: (cap: string) => `stopped at the ${cap} ceiling; shows what the agent had`,
       changed: (n: number) => `${n} ${n === 1 ? 'file' : 'files'} changed in main since`,
-      none: (files: number, tokens: string, cap: string) => `No agent scan yet. It reads ${files} hot ${files === 1 ? 'file' : 'files'}, about ${tokens} tokens, ceiling ${cap}. It never starts by itself.`,
+      none: (files: number, tokens: string, cap: string) => `No agent scan yet: about ${tokens} tokens for ${files} hot ${files === 1 ? 'file' : 'files'}, cap ${cap}. Starts only when you ask.`,
       improvements: 'Also look for improvements (costs more)'
     },
     deeper: 'Where to dig next',
@@ -1558,7 +1562,7 @@ export const en: Strings = {
     gridNote: 'Darker = more findings.',
     hot: 'Hot files',
     exclusions: 'Health exclusions',
-    exclusionsHelp: 'One repository-relative path or glob per line, such as locales/**. Use a leading = for a literal path and a trailing / for a whole folder. Applies to Hot files, churn checks and agent scan targets. The built-in credential check still scans committed files.',
+    exclusionsHelp: 'One path or glob per line, such as locales/**. = for a literal path, a trailing / for a folder. The credential check still scans everything.',
     excludeFile: 'Exclude file',
     excludeFolder: 'Exclude folder',
     noHotFiles: 'No hot files in scope.',
@@ -1584,7 +1588,7 @@ export const en: Strings = {
     skipped: { 'no-clone': 'no clone', 'no-runs': 'no runs', 'no-history': 'no history', 'no-jira': 'Jira not connected' } as Record<string, string>,
     trend: 'Open P0 and P1',
     trendSub: 'per check',
-    autoNote: (n: number) => `${n} ${n === 1 ? 'finding went' : 'findings went'} to the Inbox by themselves: P0–P1 with medium confidence or more.`
+    autoNote: (n: number) => `${n} P0–P1 ${n === 1 ? 'finding' : 'findings'} went to the Inbox automatically.`
   },
   journey: {
     tab: 'Path',

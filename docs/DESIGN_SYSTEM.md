@@ -105,7 +105,7 @@ Body text has `font-feature-settings: 'tnum' 1, 'ss01' 1`, so numbers line up li
 | On / off | `Switch` (30 × 18px, ink when on) | `ui.tsx` |
 | Pick one of a few | `SelectField` or `.seg` with `role="radio"` | `ui.tsx`, `Appearance.tsx` |
 | Actions | `.btn` outline on sheet; `.btn.primary` once per view; `.btn.ghost` for secondary toggles; `.linkish` for inline actions | `styles.css` |
-| Progressive disclosure | a fold row with a label, one-line summary and metadata, closed by default. What needs action is listed above the folds (the PR's To unblock list), not opened in place | `PrDetail.tsx` |
+| Progressive disclosure | a fold row with a label, one-line summary and metadata, closed by default. What needs action is listed above the folds (the PR's To unblock list, Health's Fix now tab), not opened in place | `PrDetail.tsx`, `Health.tsx` |
 | What blocks a merge | **To unblock**: numbered rows under the verdict, one per blocker in gate order, each with its source and one inline action (`Fix`, `Open the log`, `Details`). Built from the gates, never from the agent's words | `Unblock` in `PrDetail.tsx` |
 | A long list of work | tabs by priority (Inbox: Now = P0–P1, Next = P2, Some day = P3) and group rows by pull request; finished states go into one History menu, not more tabs. Rows are one line: priority, title, a faint category and age | `Inbox.tsx` |
 | Many decisions of one kind | one at a time: the claim as a title, one line of why, the strongest source, then the decision and Skip; the rest below as quiet Up next rows | `ReviewQueue` in `Memory.tsx` |

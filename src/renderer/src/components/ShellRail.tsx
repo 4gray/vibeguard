@@ -112,7 +112,7 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
   const contextRepo = 'repoId' in route ? route.repoId : route.screen === 'list' && route.filter.kind === 'repo' ? route.filter.repoId : undefined
   const repoItems = repos.map((r) => settings
     ? <SettingsRepo key={r.id} repo={r} active={r.id === contextRepo} rules={route.screen === 'rules'} />
-    : <NavItem key={r.id} label={isGitHubRepo(r.id) ? `${r.slug} · ${t.github.name}` : r.slug} icon="repo" active={r.id === contextRepo} count={counts?.repos.find((x) => x.id === r.id)?.count}
+    : <NavItem key={r.id} label={isGitHubRepo(r.id) ? `${r.slug} · ${t.github.name}` : r.slug} icon="repo" active={r.id === contextRepo}
         onClick={() => go({ screen: 'list', filter: { kind: 'repo', repoId: r.id } })} />
   )
   const sections = [
@@ -168,7 +168,7 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
           {settings && <NavItem label={t.rail.addRepo} icon="plus" active={route.screen === 'add-repo'} onClick={() => go({ screen: 'add-repo' })} />}
         </Group>
         {!settings && !!counts?.epics.length && <Group title={t.rail.epics} section="epics" icon="layers" collapsed={collapsed}>
-          {counts.epics.map((e) => <NavItem key={e.key} label={e.key + ' · ' + e.title} icon="layers" count={e.count}
+          {counts.epics.map((e) => <NavItem key={e.key} label={e.key + ' · ' + e.title} icon="layers"
             active={route.screen === 'list' && route.filter.kind === 'epic' && route.filter.key === e.key}
             onClick={() => go({ screen: 'list', filter: { kind: 'epic', key: e.key } })} />)}
         </Group>}

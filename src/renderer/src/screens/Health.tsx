@@ -1,6 +1,5 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import type { HealthEffort, HealthFinding, HealthLens, HealthLevel, HealthReport } from '@shared/types'
-import { HEALTH_LENSES } from '@shared/types'
 import { autoInbox, isQuickWin } from '@shared/domain/health'
 import { LoadingStatus, SkeletonLine, SkeletonRows } from '../components/Skeleton'
 import { t } from '../i18n'
@@ -11,13 +10,18 @@ import { useLive } from '../lib/events'
 import { Crumb, Shell } from '../components/Shell'
 import { Chart } from '../components/charts'
 import { RepoTabs } from '../components/RepoTabs'
-import { Icon } from '../components/ui'
+import { Icon, type IconName } from '../components/ui'
 
 const IMPACTS: HealthLevel[] = ['high', 'medium', 'low']
 const EFFORTS: HealthEffort[] = ['hour', 'day', 'more']
 type Cell = { impact: HealthLevel; effort: HealthEffort }
 
 const lensOf = (f: HealthFinding, lens: HealthLens) => (lens === 'quick-win' ? isQuickWin(f) : f.lens === lens)
+
+/** Health opens on what to fix now; bugs and security findings stay in All, grouped by priority. */
+const VIEWS = ['now', 'quick-win', 'improvement', 'all'] as const
+type View = (typeof VIEWS)[number]
+const inView = (f: HealthFinding, v: View) => (v === 'all' ? true : v === 'now' ? f.priority <= 1 : lensOf(f, v))
 
 export function HealthScreen({ repoId }: { repoId: string }) {
   const repos = useRepos().data ?? []
@@ -57,41 +61,8 @@ function HealthSkeleton() {
   return (
     <>
       <div className="scanline"><LoadingStatus label={t.health.checking} /></div>
-      <div className="scanline sub"><SkeletonLine width="32ch" height={7} /></div>
-      <div className="lens" aria-hidden="true">
-        {[...HEALTH_LENSES.map((lens) => t.health.lens[lens]), t.health.free].map((label) => (
-          <div key={label} className="q">
-            <span className="n"><SkeletonLine width="1.4em" height={17} /></span>
-            <span className="k">{label}</span>
-            <span className="d"><SkeletonLine width="10ch" height={7} /></span>
-          </div>
-        ))}
-      </div>
-      <div className="hsplit" aria-hidden="true">
-        <div className="hlist skeleton-inset">
-          <SkeletonLine width="45%" /><SkeletonRows />
-        </div>
-        <div className="haside">
-          <section>
-            <h3>{t.health.grid}</h3>
-            <div className="ie">
-              <span />
-              {EFFORTS.map((effort) => <span key={effort} className="h c">{t.health.effort[effort]}</span>)}
-              {IMPACTS.map((impact) => <Fragment key={impact}>
-                <span className="h">{t.health.impact[impact]}</span>
-                {EFFORTS.map((effort) => <SkeletonLine key={effort} width="100%" height={34} />)}
-              </Fragment>)}
-            </div>
-          </section>
-          <section>
-            <h3>{t.health.hot}</h3>
-            <div className="hot">
-              {['74%', '52%', '67%', '86%'].map((width) => <div className="r" key={width}>
-                <SkeletonLine width={width} /><span /><SkeletonLine width="100%" height={6} /><SkeletonLine width="2ch" />
-              </div>)}
-            </div>
-          </section>
-        </div>
+      <div className="hlist skeleton-inset" aria-hidden="true">
+        <SkeletonLine width="45%" /><SkeletonRows />
       </div>
     </>
   )
@@ -131,7 +102,7 @@ function ScanButtons({ r, act, improve }: { r: HealthReport; act: Actions; impro
   )
 }
 
-function ScanLine({ r, improve, setImprove }: { r: HealthReport; improve: boolean; setImprove: (v: boolean) => void }) {
+function ScanLine({ r, improve, setImprove, about }: { r: HealthReport; improve: boolean; setImprove: (v: boolean) => void; about: string }) {
   const live = useLive((s) => s.health[r.repoId])
   const s = r.scan
   if (live || r.scanning) {
@@ -157,6 +128,7 @@ function ScanLine({ r, improve, setImprove }: { r: HealthReport; improve: boolea
       ) : (
         <span>{t.health.scan.none(r.estimate.quick.files, k(r.estimate.quick.tokens), k(r.capTokens))}</span>
       )}
+      <span className="utility" role="img" tabIndex={0} title={about} aria-label={about}><Icon name="info" /></span>
       <label className="check">
         <input type="checkbox" checked={improve} onChange={(e) => setImprove(e.target.checked)} />
         {t.health.scan.improvements}
@@ -199,86 +171,78 @@ function Deeper({ r, act }: { r: HealthReport; act: Actions }) {
 function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions; improve: boolean; setImprove: (v: boolean) => void }) {
   const busy = act.toInbox.isPending
   const send = (ids: string[]) => act.toInbox.mutate(ids)
-  const [lens, setLens] = useState<HealthLens | 'all'>('all')
+  const urgentCount = r.findings.filter((f) => f.priority <= 1).length
+  const [view, setView] = useState<View>(urgentCount ? 'now' : 'all')
   const [hideLow, setHideLow] = useState(true)
   const [cell, setCell] = useState<Cell | null>(null)
   const [openP3, setOpenP3] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
+  const [folds, setFolds] = useState<Record<string, boolean>>({})
   const credential = (id: string, ignored: boolean) => act.credential.mutate({ id, ignored })
 
-  const shown = useMemo(
-    () =>
-      r.findings.filter(
-        (f) => (lens === 'all' || lensOf(f, lens)) && (!hideLow || f.confidence !== 'low') && (!cell || (f.impact === cell.impact && f.effort === cell.effort))
-      ),
-    [r.findings, lens, hideLow, cell]
-  )
+  const visible = (f: HealthFinding) => !hideLow || f.confidence !== 'low'
+  const shown = r.findings.filter((f) => inView(f, view) && visible(f) && (!cell || (f.impact === cell.impact && f.effort === cell.effort)))
   const urgentToSend = r.findings.filter((f) => f.priority <= 1 && !f.followUp)
   const found = r.checks.filter((c) => c.status === 'found').length
   const noClone = r.checks.some((c) => c.status === 'skipped' && c.note === 'no-clone')
+  const untested = r.hotspots.slice(0, 6).filter((h) => !h.tested).length
+  const about = [t.health.freeLine(r.head?.slice(0, 7) ?? null, ago(r.checkedAt)), r.autoInboxed > 0 ? t.health.autoNote(r.autoInboxed) : ''].filter(Boolean).join(' ')
+
+  const fold = (id: string, title: string, icon: IconName, note: ReactNode, meta: ReactNode, body: ReactNode) => {
+    const expanded = !!folds[id]
+    return (
+      <section className="overview-fold" key={id}>
+        <button type="button" className="fold-head" aria-expanded={expanded} onClick={() => setFolds({ ...folds, [id]: !expanded })}>
+          <Icon name={expanded ? 'chev' : 'chevR'} /><Icon name={icon} /><b>{title}</b><span className="fold-summary">{note}</span><small>{meta}</small>
+        </button>
+        {expanded && <div className="fold-body">{body}</div>}
+      </section>
+    )
+  }
 
   return (
     <>
-      <ScanLine r={r} improve={improve} setImprove={setImprove} />
-      <div className="scanline sub">
-        <span>{t.health.freeLine(r.head?.slice(0, 7) ?? null, ago(r.checkedAt))}</span>
-        {r.autoInboxed > 0 && <span>{t.health.autoNote(r.autoInboxed)}</span>}
-      </div>
+      <ScanLine r={r} improve={improve} setImprove={setImprove} about={about} />
       {noClone && <div className="errline warnline">{t.health.noClone}</div>}
-      <div className="lens">
-        {HEALTH_LENSES.map((l) => {
-          const items = r.findings.filter((f) => lensOf(f, l))
-          const urgent = items.filter((f) => f.priority <= 1).length
-          const p0 = items.some((f) => f.priority === 0)
-          return (
-            <button key={l} type="button" className={`${p0 ? 'x' : urgent && l !== 'quick-win' ? 'w' : items.length ? '' : 'q'}${lens === l ? ' on' : ''}`} onClick={() => setLens(lens === l ? 'all' : l)}>
-              <span className="n">{items.length}</span>
-              <span className="k">{t.health.lens[l]}</span>
-              <span className="d">{l === 'quick-win' ? t.health.quickNote : t.health.urgent(urgent)}</span>
-            </button>
-          )
-        })}
-        <div className="free">
-          <span className="n">{t.health.tokens0}</span>
-          <span className="k">{t.health.free}</span>
-          <span className="d">{t.health.freeNote(r.checks.length, found)}</span>
-        </div>
-      </div>
-      <div className="hsplit">
-        <div className="hlist">
-          <div className="filters">
-            <div className="seg" role="tablist">
-              {(['all', ...HEALTH_LENSES] as const).map((l) => (
-                <button key={l} type="button" role="tab" aria-selected={lens === l} className={lens === l ? 'on' : ''} onClick={() => setLens(l)}>
-                  {l === 'all' ? t.health.all : t.health.lens[l]}
+      <div className="hlist">
+        <div className="filters">
+          <div className="seg" role="tablist" aria-label={t.repoTabs.health}>
+            {VIEWS.map((v) => {
+              const n = r.findings.filter((f) => inView(f, v) && visible(f)).length
+              return (
+                <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+                  {v === 'now' ? t.health.fixNow : v === 'all' ? t.health.all : t.health.lens[v]}
+                  {n > 0 && <em>{n}</em>}
                 </button>
-              ))}
-            </div>
-            <label className="check">
-              <input type="checkbox" checked={hideLow} onChange={(e) => setHideLow(e.target.checked)} />
-              {t.health.hideLow}
-            </label>
-            {cell && (
-              <button type="button" className="btn ghost" onClick={() => setCell(null)}>
-                {t.health.impact[cell.impact]} · {t.health.effort[cell.effort]} ✕
-              </button>
-            )}
-            <span className="fill" />
-            {urgentToSend.length > 0 && (
-              <button type="button" className="btn primary" disabled={busy} onClick={() => send(urgentToSend.map((f) => f.id))}>
-                {t.health.sendUrgent(urgentToSend.length)}
-              </button>
-            )}
+              )
+            })}
           </div>
-          <Deeper r={r} act={act} />
-          <table className="tt findings">
-            <tbody>
-              {[0, 1, 2, 3].map((p) => {
-                const rows = shown.filter((f) => f.priority === p)
-                if (!rows.length) return null
-                const folded = p === 3 && !openP3
-                return (
-                  <Fragment key={p}>
+          <label className="check">
+            <input type="checkbox" checked={hideLow} onChange={(e) => setHideLow(e.target.checked)} />
+            {t.health.hideLow}
+          </label>
+          {cell && (
+            <button type="button" className="btn ghost" onClick={() => setCell(null)}>
+              {t.health.impact[cell.impact]} · {t.health.effort[cell.effort]} ✕
+            </button>
+          )}
+          <span className="fill" />
+          {urgentToSend.length > 0 && (
+            <button type="button" className="btn primary" disabled={busy} onClick={() => send(urgentToSend.map((f) => f.id))}>
+              {t.health.sendUrgent(urgentToSend.length)}
+            </button>
+          )}
+        </div>
+        <Deeper r={r} act={act} />
+        <table className="tt findings">
+          <tbody>
+            {[0, 1, 2, 3].map((p) => {
+              const rows = shown.filter((f) => f.priority === p)
+              if (!rows.length) return null
+              const folded = p === 3 && !openP3
+              return (
+                <Fragment key={p}>
+                  {view !== 'now' && (
                     <tr className="grp">
                       <td colSpan={3}>
                         <b>{t.health.groups[p]}</b>
@@ -289,54 +253,52 @@ function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions
                         )}
                       </td>
                     </tr>
-                    {!folded &&
-                      rows.map((f) => (
-                        <FindingRow key={f.id} f={f} open={open === f.id} onToggle={() => setOpen(open === f.id ? null : f.id)}
-                          busy={busy} send={() => send([f.id])} credentialBusy={act.credential.isPending}
-                          markFalsePositive={() => credential(f.id, true)} />
-                      ))}
-                  </Fragment>
-                )
-              })}
-              {!shown.length && (
-                <tr>
-                  <td colSpan={3} className="empty">
-                    {r.findings.length ? t.health.emptyFiltered : t.health.empty}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-          {r.falsePositives.length > 0 && (
-            <details className="health-false-positives">
-              <summary>{t.health.falsePositives(r.falsePositives.length)}</summary>
-              {r.falsePositives.map((f) => (
-                <div key={f.id} className="dig">
-                  <span className="mono">{f.where[0]?.path}:{f.where[0]?.line}</span>
-                  <button type="button" className="btn ghost" disabled={act.credential.isPending}
-                    onClick={() => credential(f.id, false)}>{t.health.restoreCredential}</button>
-                </div>
-              ))}
-            </details>
-          )}
-        </div>
-        <aside className="haside">
-          <section>
-            <h3>
-              {t.health.grid} <small>{t.health.gridSub}</small>
-            </h3>
-            <Grid findings={r.findings.filter((f) => !hideLow || f.confidence !== 'low')} cell={cell} onPick={(c) => setCell(cell && cell.impact === c.impact && cell.effort === c.effort ? null : c)} />
-          </section>
-          <section>
-            <h3>
-              {t.health.hot} <small>{t.health.hotSub}</small>
-            </h3>
-            <Hotspots key={r.repoId} r={r} act={act} />
-            <button type="button" className="linkish"
-              onClick={() => go({ screen: 'settings', repoId: r.repoId, section: 'health' })}>{t.health.exclusions}</button>
-          </section>
-          <section>
-            <h3>{t.health.checks}</h3>
+                  )}
+                  {!folded &&
+                    rows.map((f) => (
+                      <FindingRow key={f.id} f={f} open={open === f.id} onToggle={() => setOpen(open === f.id ? null : f.id)}
+                        busy={busy} send={() => send([f.id])} credentialBusy={act.credential.isPending}
+                        markFalsePositive={() => credential(f.id, true)} />
+                    ))}
+                </Fragment>
+              )
+            })}
+            {!shown.length && (
+              <tr>
+                <td colSpan={3} className="empty">
+                  {view === 'now' && r.findings.length ? t.health.nothingNow : r.findings.length ? t.health.emptyFiltered : t.health.empty}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        {r.falsePositives.length > 0 && (
+          <details className="health-false-positives">
+            <summary>{t.health.falsePositives(r.falsePositives.length)}</summary>
+            {r.falsePositives.map((f) => (
+              <div key={f.id} className="dig">
+                <span className="mono">{f.where[0]?.path}:{f.where[0]?.line}</span>
+                <button type="button" className="btn ghost" disabled={act.credential.isPending}
+                  onClick={() => credential(f.id, false)}>{t.health.restoreCredential}</button>
+              </div>
+            ))}
+          </details>
+        )}
+        <div className="overview-folds health-folds">
+          {fold('hot', t.health.hot, 'doc',
+            <>
+              <span className="mono">{r.hotspots.slice(0, 3).map((h) => h.path.split('/').pop()).join(', ')}</span>
+              {untested > 0 && <span className="warn"> · {t.health.withoutTests(untested)}</span>}
+            </>,
+            t.health.hotSub,
+            <>
+              <Hotspots key={r.repoId} r={r} act={act} />
+              <button type="button" className="linkish"
+                onClick={() => go({ screen: 'settings', repoId: r.repoId, section: 'health' })}>{t.health.exclusions}</button>
+            </>)}
+          {fold('grid', t.health.grid, 'columns', t.health.findingsN(r.findings.filter(visible).length), t.health.gridSub,
+            <Grid findings={r.findings.filter(visible)} cell={cell} onPick={(c) => setCell(cell && cell.impact === c.impact && cell.effort === c.effort ? null : c)} />)}
+          {fold('checks', t.health.checks, 'check', t.health.freeNote(r.checks.length, found), t.health.tokens0,
             <div className="freelist">
               {r.checks.map((c) => (
                 <div key={c.id} className="r">
@@ -346,17 +308,9 @@ function Report({ r, act, improve, setImprove }: { r: HealthReport; act: Actions
                   </span>
                 </div>
               ))}
-            </div>
-          </section>
-          {r.trend.length > 1 && (
-            <section>
-              <h3>
-                {t.health.trend} <small>{t.health.trendSub}</small>
-              </h3>
-              <Trend trend={r.trend} />
-            </section>
-          )}
-        </aside>
+            </div>)}
+          {r.trend.length > 1 && fold('trend', t.health.trend, 'clock', String(r.trend[r.trend.length - 1]?.open ?? ''), t.health.trendSub, <Trend trend={r.trend} />)}
+        </div>
       </div>
     </>
   )

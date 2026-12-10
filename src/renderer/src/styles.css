@@ -61,6 +61,14 @@ a { color: inherit; }
 /* buttons */
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius); border: 1px solid var(--rule-strong); background: var(--sheet); color: var(--ink); font-weight: 500; white-space: nowrap; }
 .btn:hover:not(:disabled) { border-color: var(--ink-3); }
+/* Busy: the control keeps its full contrast (it is working, not unavailable) and its refresh icon turns. */
+[aria-busy='true']:is(.btn, .snav-item):disabled { opacity: 1; cursor: progress; }
+@keyframes vg-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) { svg.i.spin { animation: vg-spin .9s linear infinite; } }
+/* A list refreshing in place dims a little, so stale rows never read as fresh. */
+.tt[aria-busy='true'] tbody { opacity: .62; transition: opacity 160ms ease 240ms; }
+.tt tbody { transition: opacity 120ms ease; }
+.tt tr.older td { padding: 12px 10px; color: var(--ink-3); font-size: 12px; border-bottom: 0; }
 .btn:disabled { color: var(--ink-3); border-color: var(--rule); }
 .btn.primary { background: var(--sel); border-color: var(--sel); color: var(--on-sel); }
 .btn.primary:disabled { background: var(--rule); border-color: var(--rule); color: var(--ink-3); }

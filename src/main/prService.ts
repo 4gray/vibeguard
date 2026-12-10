@@ -120,6 +120,8 @@ interface Listing {
   errors: string[]
   /** repos whose PRs could not be listed */
   failed: Set<string>
+  /** closed PRs counted but not fetched, by `${scope}:${state}:${repoId}` (GitHub reads only the latest page) */
+  hidden: Map<string, number>
 }
 
 export type SpendLedger = Partial<Record<SpendKind, { runs: number; tokens: number; usd: number }>>
@@ -151,6 +153,10 @@ export class PrService {
   private listGeneration = 0
   private loading: Promise<Listing> | null = null
   private snapshots = new Map<string, PrSnapshot>()
+  /** the previous listing's snapshots: a GitHub row whose PR did not change re-reads only its checks */
+  private stale = new Map<string, PrSnapshot>()
+  /** snapshots that reused comments from an earlier listing; the PR page reads those in full */
+  private readonly reused = new WeakSet<PrSnapshot>()
   private plans = new Map<string, { title?: string; planPath?: string }>()
   private autoQueue: string[] = []
   private autoRunning = false
@@ -176,6 +182,7 @@ export class PrService {
     this.loading = null
     this.listGeneration++
     this.snapshots = new Map()
+    this.stale = new Map()
   }
 
   private provider(repoId: string): PullRequestProvider {
@@ -200,6 +207,7 @@ export class PrService {
     const prs = new Map<string, PullRequest[]>()
     const errors: string[] = []
     const failed = new Set<string>()
+    const hidden = new Map<string, number>()
     const add = (key: string, list: PullRequest[]) => {
       const current = prs.get(key) ?? []
       current.push(...list)
@@ -208,11 +216,15 @@ export class PrService {
     const jobs: Promise<void>[] = []
     for (const repo of this.d.repos()) {
       if (isGitHubRepo(repo.id) && this.d.github) {
-        jobs.push(this.d.github.listing(repoRef(repo)).then(({ open, closed, me }) => {
+        jobs.push(this.d.github.listing(repoRef(repo)).then(({ open, closed, mine, totals, me }) => {
           for (const state of STATES) {
             const list = state === 'OPEN' ? open : closed.filter((p) => p.state === state)
+            const own = state === 'OPEN' || !mine ? list.filter((p) => p.author.id === me.id) : mine.filter((p) => p.state === state)
             add(`${repo.id}:${state}`, list)
-            add(`author:${state}`, list.filter((p) => p.author.id === me.id))
+            add(`author:${state}`, own)
+            if (state === 'OPEN' || !totals) continue
+            hidden.set(`${repo.id}:${state}:${repo.id}`, Math.max(0, totals[state] - list.length))
+            if (totals.mine) hidden.set(`author:${state}:${repo.id}`, Math.max(0, totals.mine[state] - own.length))
           }
           add('reviewer:OPEN', open.filter((p) => p.reviewers.some((r) => r.user.id === me.id)))
         }).catch((e: unknown) => {
@@ -237,20 +249,34 @@ export class PrService {
     }
     await Promise.all(jobs)
     if (generation !== this.listGeneration) return this.load()
+    this.stale = this.snapshots
     this.snapshots = new Map()
-    this.listing = { at: this.now(), prs, errors: [...new Set(errors)], failed }
+    this.listing = { at: this.now(), prs, errors: [...new Set(errors)], failed, hidden }
     return this.listing
   }
 
-  private async snapshot(listed: PullRequest): Promise<PrSnapshot> {
+  /**
+   * Everything a row needs about one PR. light: a GitHub PR whose head and update time did not
+   * change since the last listing keeps its files, comments and reviews and re-reads only CI and
+   * mergeability, which change without touching the PR (3 requests instead of 9, mostly free 304s).
+   */
+  private async snapshot(listed: PullRequest, light = false): Promise<PrSnapshot> {
     const cacheKey = `${listed.key}@${listed.headCommit}@${listed.updatedOn}`
     const snapshots = this.snapshots
     const hit = snapshots.get(cacheKey)
-    if (hit) return hit
+    if (hit && (light || !this.reused.has(hit))) return hit
     const repoId = prRepoId(listed)
     const provider = this.provider(repoId)
     const repo = repoRef(this.settingsFor(repoId))
     const github = isGitHubRepo(repoId)
+    const previous = light && github ? this.stale.get(cacheKey) : undefined
+    if (previous && provider.getHeadChecks) {
+      const [pipeline, mergeChecks] = await Promise.all([provider.getHeadChecks(repo, previous.pr), provider.getMergeChecks(repo, previous.pr)])
+      const snap: PrSnapshot = { ...previous, pipeline, mergeChecks }
+      this.reused.add(snap)
+      snapshots.set(cacheKey, snap)
+      return snap
+    }
     const pr = github ? await provider.getPullRequest(repo, listed.id) : listed
     const diffTask = provider.getDiffStat(repo, pr.id)
     const commentsTask = provider.listComments(repo, pr.id)
@@ -318,7 +344,7 @@ export class PrService {
         const snap = detail?.pr.key === pr.key
           ? detail
           : pr.state === 'OPEN'
-            ? await this.snapshot(pr)
+            ? await this.snapshot(pr, true)
             : {
                 pr,
                 diff: { files: [], linesAdded: 0, linesRemoved: 0 },
@@ -375,6 +401,13 @@ export class PrService {
     const predicate = (row: PrRow): boolean => this.filterRow(row, args.filter)
 
     const counts = { OPEN: 0, MERGED: 0, DECLINED: 0 } as Record<PrState, number>
+    // Closed PRs GitHub counted but the listing did not read, for the scope and filter shown.
+    const hiddenFor = (state: PrState): number => {
+      if (args.filter.kind !== 'repo' && args.filter.kind !== 'mine') return 0
+      let n = 0
+      for (const r of repos) if (args.filter.kind === 'mine' || r.id === args.filter.repoId) n += listing.hidden.get(`${scope}:${state}:${r.id}`) ?? 0
+      return n
+    }
     for (const state of STATES) {
       const prs = listing.prs.get(`${scope}:${state}`) ?? []
       if (state === 'OPEN' && scope === 'author') counts[state] = mineRows.filter(predicate).length
@@ -384,7 +417,7 @@ export class PrService {
           if (args.filter.kind === 'repo') return prRepoId(p) === args.filter.repoId
           if (args.filter.kind === 'epic') return this.epicOf(p.key)?.key === args.filter.key
           return true
-        }).length
+        }).length + hiddenFor(state)
       }
     }
 
@@ -392,6 +425,7 @@ export class PrService {
     const { rows, stacks } = scope === 'author' && args.state === 'OPEN' ? mine : await this.rowsFor(selected)
     const visible = rows.filter(predicate).filter((r) => matchesQuery(r, args.query ?? ''))
     const groups = this.group(visible, stacks, args.sort)
+    const older = args.query ? 0 : hiddenFor(args.state)
 
     const epics = new Map<string, { key: string; title: string; count: number }>()
     for (const r of mineRows) {
@@ -420,6 +454,7 @@ export class PrService {
       fetchedAt: new Date(listing.at).toISOString(),
       usage,
       source,
+      ...(older ? { older } : {}),
       ...(bitbucketMissing ? { notice: 'not-configured' as const } : {}),
       errors: listing.errors.filter((e) => (!bitbucketMissing || !e.includes('bitbucket-not-configured')) &&
         (!githubFilter || !e.includes('bitbucket-not-configured')))
@@ -513,7 +548,8 @@ export class PrService {
       : [pr]
     const candidates = [...siblings.filter((p) => p.key !== pr.key), pr]
     const stackKeys = github ? this.d.git.detectStacks(candidates).find((stack) => stack.prKeys.includes(key))?.prKeys : undefined
-    const scope = stackKeys ? candidates.filter((p) => stackKeys.includes(p.key)) : candidates
+    // A GitHub repo lists everyone's open PRs; snapshot only this PR's stack, not the whole repository.
+    const scope = stackKeys ? candidates.filter((p) => stackKeys.includes(p.key)) : github ? [pr] : candidates
     const { rows, stacks } = await this.rowsFor(scope, snap)
     const row = rows.find((r) => r.key === key) as PrRow
     const stack = stacks.find((s) => s.prKeys.includes(key))

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
 import type { RepoSettings } from '@shared/types'
 import { t } from '../i18n'
@@ -106,6 +106,7 @@ export function Shell({ children, crumb, models, detail, chat, list }: {
   })
 
   const activeModels = models ?? (repo && { review: repo.reviewModel, chat: repo.chatModel })
+  const listFetching = useIsFetching({ queryKey: ['prs'] })
   const refresh = useMutation({
     mutationFn: () => api.listPrs({ state: 'OPEN', filter: route.screen === 'list' ? route.filter : MY_PRS.filter, sort: 'readiness', refresh: true }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['prs'] }); void qc.invalidateQueries({ queryKey: ['pr'] }); }
@@ -134,7 +135,7 @@ export function Shell({ children, crumb, models, detail, chat, list }: {
         </div>
       </header>
       <ShellRail route={route} settings={settings} collapsed={collapsed} data={data} mine={mine.data} repos={repos} repo={repo} detail={detail}
-        refresh={() => refresh.mutate()} refreshing={refresh.isPending} refreshError={refresh.error} />
+        refresh={() => refresh.mutate()} refreshing={refresh.isPending || listFetching > 0} refreshError={refresh.error} />
       <div className="shell-content">{children}</div>
       {palette && <CommandPalette data={data} commands={commands} onClose={() => setPalette(false)} trigger={dialogTrigger} />}
     </div>

@@ -7,6 +7,15 @@ const API = 'https://api.github.com'
 const ACCESS_TOKEN_URL = 'https://github.com/login/oauth/access_token'
 const SESSION = 'github.session'
 const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code'
+/** Conditional GET cache: GitHub answers 304 for free (no rate-limit cost) when the ETag still matches. */
+const ETAG_ENTRIES = 600
+const ETAG_MAX_BODY = 2_000_000
+
+interface CachedBody {
+  etag: string
+  body: string
+  headers: [string, string][]
+}
 
 export interface GitHubRegistration {
   clientId: string
@@ -60,6 +69,8 @@ export class GitHubSession {
   private generation = 0
   private active = 0
   private readonly queue: Array<() => void> = []
+  private readonly etags = new Map<string, CachedBody>()
+  private limit: { remaining: number; reset: number } | undefined
 
   constructor(
     private readonly vault: SecretVault,
@@ -177,6 +188,7 @@ export class GitHubSession {
 
   disconnect(): void {
     this.cancel()
+    this.etags.clear()
     this.vault.set(SESSION, null)
     this.generation++
   }
@@ -274,6 +286,11 @@ export class GitHubSession {
     }
   }
 
+  /** The last rate-limit headers seen, for diagnostics and back-off. */
+  rateLimit(): { remaining: number; reset: number } | undefined {
+    return this.limit
+  }
+
   private async api(path: string, token: string | undefined, init: RequestInit): Promise<Response> {
     const url = new URL(path, API)
     if (url.origin !== API || url.username || url.password) throw new Error('github-request')
@@ -281,12 +298,35 @@ export class GitHubSession {
     if (!headers.has('Accept')) headers.set('Accept', 'application/vnd.github+json')
     if (token) headers.set('Authorization', `Bearer ${token}`)
     if (!headers.has('X-GitHub-Api-Version')) headers.set('X-GitHub-Api-Version', '2022-11-28')
+    const cacheable = (init.method ?? 'GET').toUpperCase() === 'GET' && init.redirect !== 'manual'
+    const cacheKey = cacheable ? `${token ? this.read()?.login ?? '' : ''}\n${headers.get('Accept')}\n${url.href}` : ''
+    const cached = cacheable ? this.etags.get(cacheKey) : undefined
+    if (cached) headers.set('If-None-Match', cached.etag)
     const response = await this.send(url.href, { ...init, headers })
+    const remaining = Number(response.headers.get('x-ratelimit-remaining'))
+    const reset = Number(response.headers.get('x-ratelimit-reset'))
+    if (response.headers.has('x-ratelimit-remaining') && Number.isFinite(remaining)) this.limit = { remaining, reset: reset * 1000 }
+    if (cached && response.status === 304) {
+      // Keep the entry fresh in the LRU order and answer from the stored body.
+      this.etags.delete(cacheKey)
+      this.etags.set(cacheKey, cached)
+      return new Response(cached.body, { status: 200, headers: cached.headers })
+    }
     if (!response.ok && !(init.redirect === 'manual' && response.status === 302)) {
       const limited = response.status === 429 || (response.status === 403 &&
         (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')))
       throw new GitHubHttpError(response.status, limited)
     }
-    return response
+    const etag = cacheable && response.status === 200 ? response.headers.get('etag') : null
+    if (!etag) return response
+    const body = await response.text()
+    const stored: [string, string][] = []
+    response.headers.forEach((value, name) => { if (name === 'link' || name === 'content-type') stored.push([name, value]) })
+    if (body.length <= ETAG_MAX_BODY) {
+      this.etags.delete(cacheKey)
+      this.etags.set(cacheKey, { etag, body, headers: stored })
+      while (this.etags.size > ETAG_ENTRIES) this.etags.delete(this.etags.keys().next().value as string)
+    }
+    return new Response(body, { status: 200, headers: stored })
   }
 }

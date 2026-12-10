@@ -55,7 +55,7 @@ function setup() {
   const fixture = {
     installed: true, checks: 'success', statuses: 'success',
     signals: { headRefOid: head, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', reviewDecision: 'APPROVED' },
-    signalError: false, publicRepo: false, actionsDenied: false, logDenied: false,
+    signalError: false, summary: false, publicRepo: false, actionsDenied: false, logDenied: false,
     logUrl: 'https://fixture.blob.core.windows.net/actions/fixtures?signature=synthetic',
     logText: 'Prepare fixture\nCheck fixture output\nDone\n'
   }
@@ -148,6 +148,21 @@ function setup() {
       ])
     }
     if (p === '/graphql') {
+      const query = (JSON.parse(String(init?.body)) as { query: string; variables: Record<string, string> })
+      if (query.query.includes('mineMerged')) {
+        if (!fixture.summary) return Response.json({ errors: [{ message: 'Fixture has no search' }] })
+        expect(query.variables.merged).toBe('repo:acme/payments-api is:pr author:fixture-reviewer sort:updated-desc is:merged')
+        const node = {
+          number: 412, title: 'Earlier ledger change', body: '', isDraft: false, state: 'MERGED', mergedAt: date, closedAt: date,
+          createdAt: date, updatedAt: date, url: 'https://github.com/acme/payments-api/pull/412', headRefName: 'synthetic/earlier',
+          baseRefName: 'main', headRefOid: 'c'.repeat(40), headRepository: { nameWithOwner: 'acme/payments-api' }, author: { login: user.login, databaseId: user.id }
+        }
+        return Response.json({ data: {
+          repository: { merged: { totalCount: 1240 }, closed: { totalCount: 88 } },
+          mineMerged: { issueCount: 37, nodes: [node, {}] },
+          mineClosed: { issueCount: 0, nodes: [] }
+        } })
+      }
       if (fixture.signalError) return Response.json({ errors: [{ message: 'Fixture denied' }] })
       return Response.json({ data: { repository: { pullRequest: {
         ...fixture.signals,
@@ -246,6 +261,39 @@ describe('GitHub import alongside Bitbucket', () => {
     route.mockClear()
     expect((await api.getPr('github:42#415')).row.pipeline.status).toBe('passed')
     expect(route.mock.calls.some(([url]) => new URL(String(url)).pathname.endsWith('/pulls'))).toBe(false)
+  })
+
+  it('reads only the latest closed page, counts the rest, and opens one PR without snapshotting the repository', async () => {
+    const { api, route, fixture } = setup()
+    fixture.summary = true
+    await api.importGitHubRepository(42)
+    const merged = await api.listPrs({ state: 'MERGED', filter: { kind: 'repo', repoId }, sort: 'readiness' })
+    expect(merged.counts).toMatchObject({ OPEN: 2, MERGED: 1240, DECLINED: 88 })
+    expect(merged.older).toBe(1239)
+    const closedReads = route.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/repos/acme/payments-api/pulls' &&
+      new URL(String(url)).searchParams.get('state') === 'closed')
+    expect(closedReads.map(([url]) => new URL(String(url)).searchParams.get('per_page'))).toEqual(['50'])
+
+    const mine = await api.listPrs({ state: 'MERGED', filter: { kind: 'mine' }, sort: 'readiness' })
+    expect(mine.groups.flatMap((g) => g.rows).map((r) => r.id)).toEqual([412])
+    expect(mine.counts.MERGED).toBe(37)
+    expect(mine.older).toBe(36)
+
+    route.mockClear()
+    await api.getPr('github:42#414')
+    expect(route.mock.calls.some(([url]) => new URL(String(url)).pathname.startsWith('/repos/acme/payments-api/pulls/413'))).toBe(false)
+    expect(route.mock.calls.filter(([url]) => new URL(String(url)).pathname === '/user')).toHaveLength(0)
+
+    // A refresh where no PR changed re-reads only CI and mergeability for the rows ...
+    route.mockClear()
+    await api.listPrs({ state: 'OPEN', filter: { kind: 'repo', repoId }, sort: 'readiness', refresh: true })
+    const paths = () => route.mock.calls.map(([url]) => new URL(String(url)).pathname)
+    expect(paths().some((p) => p.endsWith('/files') || p.endsWith('/comments') || p.endsWith('/reviews'))).toBe(false)
+    expect(paths().filter((p) => p.endsWith('/check-runs'))).toHaveLength(2)
+    // ... and the PR page still reads its comments in full.
+    route.mockClear()
+    await api.getPr(key)
+    expect(paths().some((p) => p.endsWith('/pulls/413/comments'))).toBe(true)
   })
 
   it('reads the current head’s workflow and pinned attempt, job, and step logs', async () => {

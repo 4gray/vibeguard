@@ -86,6 +86,7 @@ export const ru = {
     demo: 'Демо-данные',
     pullRequests: 'Запросы на слияние',
     refresh: 'Обновить запросы',
+    refreshing: 'Обновляю…',
     account: 'Меню аккаунта',
     allSettings: 'Все настройки',
     models: 'Модели проверки и чата',
@@ -255,6 +256,8 @@ export const ru = {
     assessChanged: (n?: number) => n == null ? 'Оценить изменённые' : `Оценить изменённые (${n})`,
     assessing: 'Оцениваю…',
     refresh: 'Обновить',
+    older: (shown: number, more: number) => `Показаны последние ${shown}. Ещё ${more} — на GitHub.`,
+    openOnGitHub: 'Открыть на GitHub',
     cols: {
       pr: 'Pull request',
       readiness: 'Готовность',

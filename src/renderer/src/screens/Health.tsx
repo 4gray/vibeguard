@@ -43,8 +43,9 @@ export function HealthScreen({ repoId }: { repoId: string }) {
           <h1>{name}</h1>
           <RepoTabs repoId={repoId} on="health" {...(list.data ? { prs: list.data.counts.OPEN } : {})} />
           <span className="fill" />
-          <button type="button" className="btn ghost" disabled={act.recheck.isPending || q.isFetching} onClick={() => act.recheck.mutate()} title={t.health.tokens0}>
-            <Icon name="refresh" />
+          <button type="button" className="btn ghost" disabled={act.recheck.isPending || q.isFetching} onClick={() => act.recheck.mutate()} title={t.health.tokens0}
+            aria-busy={act.recheck.isPending || q.isFetching}>
+            <Icon name="refresh" className={act.recheck.isPending || q.isFetching ? 'spin' : undefined} />
             {act.recheck.isPending ? t.health.checking : t.health.recheck}
           </button>
           {r && <ScanButtons r={r} act={act} improve={improve} />}

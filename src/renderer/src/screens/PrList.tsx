@@ -29,6 +29,8 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
   const assess = useAssess()
   const auto = useLive((s) => s.autoAssess)
   const data = list.data
+  // A new tab or filter shows ghost rows instead of the previous view's PRs while it loads.
+  const ghost = list.isLoading || list.isPlaceholderData
 
   const title = listTitle(filter, data, repos)
   const rows = data?.groups.flatMap((g) => g.rows) ?? []
@@ -53,7 +55,6 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
               </button>
             ))}
           </div>
-          {list.isPlaceholderData && <LoadingStatus />}
           <div className="fill" />
           <button type="button" className="btn ghost" onClick={() => setSort(sort === 'readiness' ? 'updated' : 'readiness')}>
             {t.list.sort[sort]}
@@ -70,8 +71,9 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
             className="btn primary"
             disabled={!data?.needsAssessment.length || assess.isPending || auto.running}
             onClick={() => data && assess.mutate({ keys: data.needsAssessment })}
+            aria-busy={assess.isPending || auto.running}
           >
-            <Icon name="refresh" />
+            <Icon name="refresh" className={assess.isPending || auto.running ? 'spin' : undefined} />
             {auto.running
               ? t.detail.autoAssessing(auto.queued)
               : assess.isPending
@@ -86,7 +88,7 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
           {data?.notice ? (
             <Notice notice={data.notice} />
           ) : (
-            <table className="tt pr-list">
+            <table className="tt pr-list" aria-busy={list.isFetching}>
               <thead>
                 <tr>
                   <th />
@@ -102,12 +104,20 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
                 </tr>
               </thead>
               <tbody>
-                {list.isLoading && <PrListSkeleton state={state} columns={EXTRA.filter((col) => columns.includes(col))} />}
-                {data?.groups.map((g) => (
+                {ghost && <PrListSkeleton state={state} columns={EXTRA.filter((col) => columns.includes(col))} />}
+                {!ghost && data?.groups.map((g) => (
                   <Group key={g.stack?.id ?? 'singles'} group={g} selected={sel} onSelect={setSelected} columns={columns}
                     expanded={expanded === undefined ? sel : expanded} onExpand={setExpanded} />
                 ))}
-                {data && !rows.length && (
+                {!ghost && !!data?.older && (
+                  <tr className="older">
+                    <td colSpan={7 + columns.length}>
+                      {t.list.older(rows.length, data.older)}{' '}
+                      <button type="button" className="linkish" onClick={() => void api.openExternal(olderUrl(filter, state, repos))}>{t.list.openOnGitHub}</button>
+                    </td>
+                  </tr>
+                )}
+                {!ghost && data && !rows.length && (
                   <tr>
                     <td colSpan={7 + columns.length} className="empty">
                       {t.list.empty}
@@ -121,6 +131,14 @@ export function PrListScreen({ filter }: { filter: PrFilter }) {
       </main>
     </Shell>
   )
+}
+
+/** GitHub's own list for the closed PRs the app counted but did not load. */
+function olderUrl(filter: PrFilter, state: PrState, repos: RepoSettings[]): string {
+  const closed = state === 'MERGED' ? 'is:merged' : 'is:closed is:unmerged'
+  const repo = filter.kind === 'repo' ? repos.find((r) => r.id === filter.repoId) : undefined
+  if (repo) return `https://github.com/${encodeURIComponent(repo.workspace)}/${encodeURIComponent(repo.slug)}/pulls?q=${encodeURIComponent(`is:pr ${closed}`)}`
+  return `https://github.com/pulls?q=${encodeURIComponent(`is:pr author:@me ${closed}`)}`
 }
 
 function PrListSkeleton({ columns, state }: { columns: readonly string[]; state: PrState }) {

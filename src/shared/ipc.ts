@@ -121,6 +121,8 @@ export interface PrListResult {
   fetchedAt: string
   usage: Usage
   source: 'demo' | 'cloud'
+  /** closed PRs in this view that GitHub counted but the list did not load (only the latest page is read) */
+  older?: number
   notice?: 'not-configured' | 'no-repos'
   errors: string[]
 }

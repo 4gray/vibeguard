@@ -179,8 +179,8 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
       <div className="snav-foot">
         {!settings && <button className="snav-item nav-footer" type="button" aria-label={t.shell.refresh}
           title={[t.shell.refresh, refreshError ? errorText(refreshError) : updated].filter(Boolean).join(' · ')}
-          disabled={refreshing} onClick={refresh}>
-          <Icon name="refresh" /><span className="snav-label">{t.shell.refresh}</span>
+          disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
+          <Icon name="refresh" className={refreshing ? 'spin' : undefined} /><span className="snav-label">{refreshing ? t.shell.refreshing : t.shell.refresh}</span>
         </button>}
         {settings && account ? <ConnectionStatus account={account} collapsed={collapsed} /> : <>
           {(repo?.localPath || repos.some((r) => r.localPath)) && <WorktreeMenu repo={repo} repos={repos} detail={detail} collapsed={collapsed} demo={!!account?.demoMode} />}

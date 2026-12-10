@@ -81,6 +81,7 @@ export const en: Strings = {
     demo: 'Demo data',
     pullRequests: 'Pull requests',
     refresh: 'Refresh pull requests',
+    refreshing: 'Refreshing…',
     account: 'Account menu',
     allSettings: 'All settings',
     models: 'Review and chat models',
@@ -250,6 +251,8 @@ export const en: Strings = {
     assessChanged: (n?: number) => n == null ? 'Assess changed' : `Assess changed (${n})`,
     assessing: 'Assessing…',
     refresh: 'Refresh',
+    older: (shown: number, more: number) => `Latest ${shown} shown. ${more} older ${pl(more, 'one is', 'ones are')} on GitHub.`,
+    openOnGitHub: 'Open on GitHub',
     cols: {
       pr: 'Pull request',
       readiness: 'Readiness',

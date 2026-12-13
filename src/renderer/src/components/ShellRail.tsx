@@ -1,4 +1,5 @@
 import { isGitHubRepo } from '@shared/domain/repoIdentity'
+import { inboxTab, isActiveFollowUp } from '@shared/domain/followups'
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PrDetail, PrListResult } from '@shared/ipc'
@@ -111,7 +112,7 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
   const contextRepo = 'repoId' in route ? route.repoId : route.screen === 'list' && route.filter.kind === 'repo' ? route.filter.repoId : undefined
   const repoItems = repos.map((r) => settings
     ? <SettingsRepo key={r.id} repo={r} active={r.id === contextRepo} rules={route.screen === 'rules'} />
-    : <NavItem key={r.id} label={isGitHubRepo(r.id) ? `${r.slug} · ${t.github.name}` : r.slug} icon="repo" active={r.id === contextRepo} count={counts?.repos.find((x) => x.id === r.id)?.count}
+    : <NavItem key={r.id} label={isGitHubRepo(r.id) ? `${r.slug} · ${t.github.name}` : r.slug} icon="repo" active={r.id === contextRepo}
         onClick={() => go({ screen: 'list', filter: { kind: 'repo', repoId: r.id } })} />
   )
   const sections = [
@@ -143,8 +144,8 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
               fail={item.route.screen === 'self-check' && checkFails > 0} />)}
           </Group>
         ) : <>
-          <NavItem label={t.rail.inbox} icon="inbox" active={route.screen === 'inbox'} count={inbox?.counts.new || undefined}
-            fail={!!inbox?.urgent} onClick={() => go({ screen: 'inbox', status: 'new' })} />
+          <NavItem label={t.rail.inbox} icon="inbox" active={route.screen === 'inbox'} count={inbox?.items.filter((f) => isActiveFollowUp(f) && inboxTab(f.priority) === 'now').length || undefined}
+            fail={!!inbox?.urgent} onClick={() => go({ screen: 'inbox', status: 'now' })} />
           <NavItem label={t.rail.memory} icon="memory" active={route.screen === 'memory'} count={memory?.counts.proposed || undefined}
             onClick={() => go({ screen: 'memory', status: memory?.counts.proposed ? 'proposed' : 'active' })} />
           <Group title={t.shell.pullRequests} section="prs" collapsed={collapsed}>
@@ -167,7 +168,7 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
           {settings && <NavItem label={t.rail.addRepo} icon="plus" active={route.screen === 'add-repo'} onClick={() => go({ screen: 'add-repo' })} />}
         </Group>
         {!settings && !!counts?.epics.length && <Group title={t.rail.epics} section="epics" icon="layers" collapsed={collapsed}>
-          {counts.epics.map((e) => <NavItem key={e.key} label={e.key + ' · ' + e.title} icon="layers" count={e.count}
+          {counts.epics.map((e) => <NavItem key={e.key} label={e.key + ' · ' + e.title} icon="layers"
             active={route.screen === 'list' && route.filter.kind === 'epic' && route.filter.key === e.key}
             onClick={() => go({ screen: 'list', filter: { kind: 'epic', key: e.key } })} />)}
         </Group>}
@@ -178,8 +179,8 @@ export function ShellRail({ route, settings, collapsed, data, mine, repos, repo,
       <div className="snav-foot">
         {!settings && <button className="snav-item nav-footer" type="button" aria-label={t.shell.refresh}
           title={[t.shell.refresh, refreshError ? errorText(refreshError) : updated].filter(Boolean).join(' · ')}
-          disabled={refreshing} onClick={refresh}>
-          <Icon name="refresh" /><span className="snav-label">{t.shell.refresh}</span>
+          disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
+          <Icon name="refresh" className={refreshing ? 'spin' : undefined} /><span className="snav-label">{refreshing ? t.shell.refreshing : t.shell.refresh}</span>
         </button>}
         {settings && account ? <ConnectionStatus account={account} collapsed={collapsed} /> : <>
           {(repo?.localPath || repos.some((r) => r.localPath)) && <WorktreeMenu repo={repo} repos={repos} detail={detail} collapsed={collapsed} demo={!!account?.demoMode} />}

@@ -108,3 +108,28 @@ describe('GitHub App device sessions', () => {
     expect(githubRegistration('fixture', 'https://github.com/settings')).toBeUndefined()
   })
 })
+
+describe('conditional requests', () => {
+  it('sends the stored ETag and answers a 304 from the cached body and Link header', async () => {
+    vault.set('github.session', JSON.stringify({ clientId: registration.clientId, login: 'fixture', access: 'ghu_fixture' }))
+    const sent: (string | null)[] = []
+    const fetcher = vi.fn<typeof fetch>(async (_input, init) => {
+      const match = new Headers(init?.headers).get('If-None-Match')
+      sent.push(match)
+      const headers = { 'x-ratelimit-remaining': match ? '4999' : '4998', 'x-ratelimit-reset': '60' }
+      if (match === 'W/"fixture"') return new Response(null, { status: 304, headers })
+      return Response.json([{ number: 1 }], { headers: { ...headers, ETag: 'W/"fixture"', Link: '<https://api.github.com/next>; rel="next"' } })
+    })
+    const session = new GitHubSession(vault, registration, fetcher, () => now)
+    const first = await session.request('/repos/acme/app/pulls')
+    expect(await first.json()).toEqual([{ number: 1 }])
+    const second = await session.request('/repos/acme/app/pulls')
+    expect(second.status).toBe(200)
+    expect(second.headers.get('link')).toContain('rel="next"')
+    expect(await second.json()).toEqual([{ number: 1 }])
+    expect(sent).toEqual([null, 'W/"fixture"'])
+    expect(session.rateLimit()).toEqual({ remaining: 4999, reset: 60_000 })
+    await session.request('/graphql', { method: 'POST', body: '{}' })
+    expect(sent.at(-1)).toBeNull()
+  })
+})

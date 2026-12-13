@@ -79,6 +79,54 @@ interface PullSignals {
 }
 
 const EPOCH = new Date(0).toISOString()
+/** Closed pull requests a listing reads: the latest page only; the rest are counted, not fetched. */
+export const CLOSED_PAGE = 50
+const ACCESS_MS = 10 * 60_000
+
+interface SearchPull {
+  number: number
+  title: string
+  body: string | null
+  isDraft: boolean
+  state: 'OPEN' | 'CLOSED' | 'MERGED'
+  mergedAt: string | null
+  closedAt: string | null
+  createdAt: string
+  updatedAt: string
+  url: string
+  headRefName: string
+  baseRefName: string
+  headRefOid: string
+  headRepository: { nameWithOwner: string } | null
+  author: { login: string; databaseId?: number } | null
+}
+interface ClosedSummary {
+  repository?: { merged: { totalCount: number }; closed: { totalCount: number } }
+  mineMerged?: { issueCount: number; nodes: (SearchPull | Record<string, never>)[] }
+  mineClosed?: { issueCount: number; nodes: (SearchPull | Record<string, never>)[] }
+}
+
+/** Totals of closed pull requests, which a listing does not read in full. */
+export interface ClosedTotals {
+  MERGED: number
+  DECLINED: number
+  mine?: { MERGED: number; DECLINED: number }
+}
+
+const PULL_FIELDS = `number title body isDraft state mergedAt closedAt createdAt updatedAt url
+  headRefName baseRefName headRefOid headRepository { nameWithOwner }
+  author { login ... on User { databaseId } ... on Bot { databaseId } }`
+
+function searchPull(p: SearchPull): Pull {
+  return {
+    number: p.number, title: p.title, body: p.body, draft: p.isDraft,
+    state: p.state === 'OPEN' ? 'open' : 'closed', merged_at: p.mergedAt, closed_at: p.closedAt,
+    created_at: p.createdAt, updated_at: p.updatedAt, html_url: p.url,
+    user: p.author ? { id: p.author.databaseId ?? 0, login: p.author.login } : null,
+    head: { ref: p.headRefName, sha: p.headRefOid, repo: p.headRepository ? { full_name: p.headRepository.nameWithOwner } as Repo : null },
+    base: { ref: p.baseRefName, sha: '', repo: null }
+  }
+}
 const user = (u: User | null): UserRef => u
   ? { id: String(u.id), displayName: u.login, nickname: u.login.replace(/\[bot\]$/, '') }
   : { id: '', displayName: '' }
@@ -187,15 +235,31 @@ function statusState(c: Status): PipelineStatus {
 export class GitHubProvider implements PullRequestProvider {
   readonly kind = 'cloud' as const
   private access?: { until: number; result: Promise<GitHubInstallation[]> }
+  private me?: { login: string; result: Promise<UserRef> }
+  private readonly shared = new Map<string, Promise<unknown>>()
 
-  constructor(private readonly session: GitHubSession) {}
+  constructor(private readonly session: GitHubSession, private readonly now: () => number = Date.now) {}
 
   resetAccess(): void {
     this.access = undefined
+    this.me = undefined
+  }
+
+  /**
+   * One request for identical reads in flight: a PR snapshot asks for reviews, signals and pages
+   * from several places at once. Answered reads are not kept here; the session's ETag cache makes
+   * repeating them cheap and free of rate-limit cost.
+   */
+  private share<T>(key: string, read: () => Promise<T>): Promise<T> {
+    const hit = this.shared.get(key)
+    if (hit) return hit as Promise<T>
+    const result = read().finally(() => { if (this.shared.get(key) === result) this.shared.delete(key) })
+    this.shared.set(key, result)
+    return result
   }
 
   private json<T>(path: string): Promise<T> {
-    return this.session.request(path).then((r) => r.json() as Promise<T>)
+    return this.share(`json ${path}`, () => this.session.request(path).then((r) => r.json() as Promise<T>))
   }
 
   private async *pages<T, Page = T[]>(path: string, items: (page: Page) => T[] = (p) => p as T[], publicActions = false): AsyncGenerator<T[]> {
@@ -208,19 +272,21 @@ export class GitHubProvider implements PullRequestProvider {
     }
   }
 
-  private async all<T, Page = T[]>(path: string, items?: (page: Page) => T[], publicActions = false): Promise<T[]> {
-    const result: T[] = []
-    for await (const page of this.pages<T, Page>(path, items, publicActions)) result.push(...page)
-    return result
+  private all<T, Page = T[]>(path: string, items?: (page: Page) => T[], publicActions = false): Promise<T[]> {
+    return this.share(`all ${publicActions ? 'public ' : ''}${path}`, async () => {
+      const result: T[] = []
+      for await (const page of this.pages<T, Page>(path, items, publicActions)) result.push(...page)
+      return result
+    })
   }
 
   installations(refresh = false): Promise<GitHubInstallation[]> {
-    if (!refresh && this.access && this.access.until > Date.now()) return this.access.result
+    if (!refresh && this.access && this.access.until > this.now()) return this.access.result
     const result = this.readInstallations().catch((e: unknown) => {
       if (this.access?.result === result) this.resetAccess()
       throw e
     })
-    this.access = { until: Date.now() + 60_000, result }
+    this.access = { until: this.now() + ACCESS_MS, result }
     return result
   }
 
@@ -254,14 +320,65 @@ export class GitHubProvider implements PullRequestProvider {
     }
   }
 
-  async whoAmI(): Promise<UserRef> {
-    return user(await this.json<User>('/user'))
+  /** The signed-in user; it changes only with the session, so it is read once per sign-in. */
+  whoAmI(): Promise<UserRef> {
+    const login = this.session.status().login ?? ''
+    if (this.me?.login === login) return this.me.result
+    const result = this.json<User>('/user').then(user)
+    const entry = { login, result }
+    this.me = entry
+    result.catch(() => { if (this.me === entry) this.me = undefined })
+    return result
   }
 
-  async listing(repo: RepoRef): Promise<{ open: PullRequest[]; closed: PullRequest[]; me: UserRef }> {
+  /**
+   * What the PR list needs from one repository: every open PR, the latest page of closed ones,
+   * my latest closed ones, and totals for the rest. Merged history is counted, never paged through.
+   */
+  async listing(repo: RepoRef): Promise<{ open: PullRequest[]; closed: PullRequest[]; mine?: PullRequest[]; totals?: ClosedTotals; me: UserRef }> {
     const r = await this.route(repo)
-    const [open, closed, me] = await Promise.all([this.pulls(r, true, EPOCH), this.pulls(r, false, EPOCH), this.whoAmI()])
-    return { open, closed, me }
+    const meTask = this.whoAmI()
+    const [open, closed, me, summary] = await Promise.all([
+      this.pulls(r, true, EPOCH),
+      this.json<Pull[]>(`${r.path}/pulls?state=closed&sort=updated&direction=desc&per_page=${CLOSED_PAGE}`).then((list) => list.map((p) => pull(r.ref, p))),
+      meTask,
+      meTask.then((me) => this.closedSummary(r.ref, me.displayName)).catch(() => undefined)
+    ])
+    return { open, closed, me, ...(summary ?? {}) }
+  }
+
+  /** Closed totals and my latest closed PRs in one GraphQL request (GitHub search keeps the per-author index). */
+  private async closedSummary(ref: RepoRef, login: string): Promise<{ mine?: PullRequest[]; totals: ClosedTotals } | undefined> {
+    const repoQuery = `repo:${ref.workspace}/${ref.slug} is:pr author:${login} sort:updated-desc`
+    const query = `query($owner: String!, $name: String!, $merged: String!, $declined: String!) {
+      repository(owner: $owner, name: $name) {
+        merged: pullRequests(states: MERGED) { totalCount }
+        closed: pullRequests(states: CLOSED) { totalCount }
+      }
+      ${login ? `mineMerged: search(query: $merged, type: ISSUE, first: ${CLOSED_PAGE}) { issueCount nodes { ... on PullRequest { ${PULL_FIELDS} } } }
+      mineClosed: search(query: $declined, type: ISSUE, first: ${CLOSED_PAGE}) { issueCount nodes { ... on PullRequest { ${PULL_FIELDS} } } }` : ''}
+    }`
+    const data = await this.graphql<ClosedSummary>(query, {
+      owner: ref.workspace, name: ref.slug, merged: `${repoQuery} is:merged`, declined: `${repoQuery} is:unmerged is:closed`
+    })
+    if (!data?.repository?.merged || !data.repository.closed) return undefined
+    const totals: ClosedTotals = { MERGED: data.repository.merged.totalCount, DECLINED: data.repository.closed.totalCount }
+    if (!data.mineMerged || !data.mineClosed) return { totals }
+    totals.mine = { MERGED: data.mineMerged.issueCount, DECLINED: data.mineClosed.issueCount }
+    const mine = [...data.mineMerged.nodes, ...data.mineClosed.nodes]
+      .filter((n): n is SearchPull => 'number' in n)
+      .map((n) => pull(ref, searchPull(n)))
+    return { mine, totals }
+  }
+
+  private async graphql<T>(query: string, variables: Record<string, unknown>): Promise<T | undefined> {
+    const response = await this.session.request('/graphql', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables })
+    })
+    const body = (await response.json()) as { errors?: unknown[]; data?: T }
+    return body.errors?.length ? undefined : body.data
   }
 
   private async pulls(r: { ref: RepoRef; path: string }, open: boolean, since: string): Promise<PullRequest[]> {
@@ -274,8 +391,10 @@ export class GitHubProvider implements PullRequestProvider {
   }
 
   async listMyPullRequests(repo: RepoRef, state: PrState, role: PrRole = 'author'): Promise<PullRequest[]> {
-    const [prs, me] = await Promise.all([this.listRepoPullRequests(repo, state, EPOCH), this.whoAmI()])
-    return prs.filter((p) => role === 'author' ? p.author.id === me.id : p.reviewers.some((r) => r.user.id === me.id))
+    const { open, closed, mine, me } = await this.listing(repo)
+    if (state === 'OPEN') return open.filter((p) => role === 'author' ? p.author.id === me.id : p.reviewers.some((r) => r.user.id === me.id))
+    if (role !== 'author') return []
+    return (mine ?? closed.filter((p) => p.author.id === me.id)).filter((p) => p.state === state)
   }
 
   async listRepoPullRequests(repo: RepoRef, state: PrState, updatedSince: string): Promise<PullRequest[]> {
@@ -315,23 +434,22 @@ export class GitHubProvider implements PullRequestProvider {
     return response.text()
   }
 
-  private async signals(ref: RepoRef, id: number, after?: string | null): Promise<PullSignals | undefined> {
-    const threads = after !== undefined
-    const query = `query($owner: String!, $name: String!, $number: Int!${threads ? ', $after: String' : ''}) {
+  /** Merge signals and one page of review threads; the merge checks and the comments share the first page. */
+  private signals(ref: RepoRef, id: number, after: string | null = null): Promise<PullSignals | undefined> {
+    return this.share(`signals ${ref.workspace}/${ref.slug}#${id}@${after ?? ''}`, () => this.readSignals(ref, id, after))
+  }
+
+  private async readSignals(ref: RepoRef, id: number, after: string | null): Promise<PullSignals | undefined> {
+    const query = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
           headRefOid mergeable mergeStateStatus reviewDecision
-          ${threads ? 'reviewThreads(first: 50, after: $after) { nodes { isResolved comments(first: 1) { nodes { id } } } pageInfo { hasNextPage endCursor } }' : ''}
+          reviewThreads(first: 50, after: $after) { nodes { isResolved comments(first: 1) { nodes { id } } } pageInfo { hasNextPage endCursor } }
         }
       }
     }`
-    const response = await this.session.request('/graphql', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query, variables: { owner: ref.workspace, name: ref.slug, number: id, after } })
-    })
-    const body = (await response.json()) as { errors?: unknown[]; data?: { repository?: { pullRequest?: PullSignals } } }
-    return body.errors?.length ? undefined : body.data?.repository?.pullRequest
+    const data = await this.graphql<{ repository?: { pullRequest?: PullSignals } }>(query, { owner: ref.workspace, name: ref.slug, number: id, after })
+    return data?.repository?.pullRequest
   }
 
   async listComments(repo: RepoRef, id: number): Promise<PrComment[]> {
@@ -365,7 +483,7 @@ export class GitHubProvider implements PullRequestProvider {
 
   async getMergeChecks(repo: RepoRef, pr: PullRequest): Promise<MergeChecks> {
     const r = await this.route(repo)
-    const p = await this.signals(r.ref, pr.id).catch(() => undefined)
+    const p = await this.signals(r.ref, pr.id, null).catch(() => undefined)
     const merge: MergeChecks = {
       requiredApprovals: 0, hasConflicts: false, conflictedFiles: [], mergeState: pr.draft ? 'draft' : 'unknown', reviewDecision: 'unknown'
     }

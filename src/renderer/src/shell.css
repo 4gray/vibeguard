@@ -256,3 +256,14 @@
 .skeleton-compose { min-height: 76px; padding: 12px; }
 .skeleton-fold:nth-child(3n + 2) .skeleton-line:first-of-type { max-width: 43%; }
 .skeleton-fold:nth-child(3n) .skeleton-line:first-of-type { max-width: 54%; }
+
+/* PR: what stands between the PR and the merge, right under the verdict */
+.unblock { flex: none; margin: 22px var(--pr-inset) 18px; }
+.unblock h3 { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; }
+.unblock ol { margin: 0; padding: 0; list-style: none; }
+.unblock li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 10px 5px; border-bottom: 1px solid var(--rule); }
+.unblock .n { color: var(--ink-3); font-weight: 600; }
+.unblock .what { overflow-wrap: anywhere; }
+.unblock .what .mono { font-size: 12px; }
+.unblock .src { margin-top: 2px; font-size: 12px; color: var(--ink-3); }
+.unblock .act { white-space: nowrap; }

@@ -194,7 +194,7 @@ function writeLocal(key: string, v: unknown): void {
 
 function useChatLayout(): ChatLayout {
   const [mode, setModeState] = useState<ChatMode>(() =>
-    readLocal<ChatMode>(LAYOUT_KEY, 'panel', (v) => v === 'panel' || v === 'full' || v === 'hidden')
+    readLocal<ChatMode>(LAYOUT_KEY, 'hidden', (v) => v === 'panel' || v === 'full' || v === 'hidden')
   )
   const [width, setWidthState] = useState(() => readLocal(WIDTH_KEY, 384, (v) => typeof v === 'number' && v >= MIN_W && v <= MAX_W))
   const setMode = useCallback((m: ChatMode) => {
@@ -381,7 +381,7 @@ function Detail({ d, model, tab, setTab, diff, fileTree }: {
           ))}
       </div>
       {tab === 'overview' ? (
-        <Overview d={d} fix={fix} folds={folds} setFold={setFold} />
+        <Overview d={d} fix={fix} folds={folds} setFold={setFold} onGate={jumpToGate} />
       ) : tab === 'path' ? (
         <div className="prpath">
           <JourneyTab prKey={d.row.key} />
@@ -642,7 +642,7 @@ function PrActions({ d }: { d: PrDetail }) {
   )
 }
 
-function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Folds; setFold: (id: FoldId, open: boolean) => void }) {
+function Overview({ d, fix, folds, setFold, onGate }: { d: PrDetail; fix: Fix; folds: Folds; setFold: (id: FoldId, open: boolean) => void; onGate: (id: Gate['id']) => void }) {
   const pipeline = d.pipeline
   const open = d.bugbotNotes.filter((n) => n.open)
   const followUps = d.followUps.filter((f) => OPEN_FU.includes(f.status))
@@ -653,7 +653,7 @@ function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Fo
     return gate && <span className={gate.state === 'fail' ? 'bad' : gate.state === 'warn' ? 'warn' : undefined}>{gateDetail(gate, d)}</span>
   }
   const fold = (id: FoldId, title: string, icon: IconName, note: ReactNode, meta: ReactNode, children: ReactNode) => {
-    const expanded = folds[id] ?? gates.some((g) => g.id === id && g.state === 'fail')
+    const expanded = folds[id] ?? false
     return (
       <section className="overview-fold" id={'pr-fold-' + id}>
         <button type="button" className="fold-head" aria-expanded={expanded} aria-controls={'pr-fold-body-' + id} onClick={() => setFold(id, !expanded)}>
@@ -665,6 +665,8 @@ function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Fo
   }
   const desc = d.pr.description.trim().split('\n').find((line) => line.trim() && !line.startsWith('#')) ?? ''
   return (
+    <>
+    <Unblock d={d} fix={fix} onGate={onGate} />
     <div className="overview-folds">
       {fold('pipeline', d.github ? t.github.checks : t.detail.pipeline, 'flow',
         pipeline?.steps.find((step) => step.status === 'failed')?.name ?? summary('pipeline'),
@@ -684,6 +686,80 @@ function Overview({ d, fix, folds, setFold }: { d: PrDetail; fix: Fix; folds: Fo
           ? <ul className="merge-files mono">{merge.files.map((file, i) => <li key={i}>{file}</li>)}</ul>
           : <p className="quiet">{merge?.gate === 'merge' ? summary('merge') : null}</p>)}
     </div>
+    </>
+  )
+}
+
+/**
+ * What stands between this PR and the merge, one numbered line per blocker in gate order, each with its
+ * source and the next step. Built from the gates, never from the agent's wording.
+ */
+function Unblock({ d, fix, onGate }: { d: PrDetail; fix: Fix; onGate: (id: Gate['id']) => void }) {
+  const gates = d.row.readiness.gates
+  const failing = (id: Gate['id']) => gates.some((g) => g.id === id && g.state === 'fail')
+  const steps: { key: string; text: ReactNode; src: ReactNode; act: ReactNode }[] = []
+  const details = (id: Gate['id']) => <button type="button" className="linkish" onClick={() => onGate(id)}>{t.detail.unblockDetails}</button>
+  for (const g of GATE_ORDER) {
+    if (!failing(g)) continue
+    const gate = gates.find((x) => x.id === g) as Gate
+    if (g === 'pipeline' && d.pipeline && !d.github) {
+      const p = d.pipeline
+      const failed = p.steps.filter((step) => step.status === 'failed')
+      for (const step of failed) {
+        const first = step.failureExcerpt?.trim().split('\n').find((line) => line.trim())
+        steps.push({
+          key: 'step-' + step.id,
+          text: <>{t.detail.unblockStep(step.name)}{first && <span className="quiet"> · <span className="mono">{first.trim()}</span></span>}</>,
+          src: <>{t.detail.pipeline} #{p.buildNumber}</>,
+          act: <button type="button" className="linkish" onClick={() => openStep(d.row.key, p.id, step.id)}>{t.shell.openLog}</button>
+        })
+      }
+      if (failed.length) continue
+    }
+    if (g === 'bugbot') {
+      const blocking = d.bugbotNotes.filter((n) => n.open && n.severity && d.settings.bugbotBlocking.includes(n.severity))
+      for (const n of blocking) {
+        steps.push({
+          key: 'bugbot-' + n.commentId,
+          text: n.title,
+          src: <>{t.detail.bugbot} {n.severity && t.shell.severity[n.severity]}{n.path && <> · <span className="mono">{shortPath(n.path)}{n.line ? ':' + n.line : ''}</span></>}</>,
+          act: <FixLink fix={fix} ids={[n.commentId]} label={t.fix.one} />
+        })
+      }
+      if (blocking.length) continue
+    }
+    if (g === 'rules' && d.assessment) {
+      const failed = d.assessment.rules.filter((r) => r.verdict === 'fail' && !r.outOfScope)
+      for (const r of failed) {
+        steps.push({
+          key: 'rule-' + r.title,
+          text: r.title,
+          src: <>{r.source}{r.evidence && <> · <span className="mono">{r.evidence.split('\n')[0]}</span></>}</>,
+          act: details('rules')
+        })
+      }
+      if (failed.length) continue
+    }
+    steps.push({ key: 'gate-' + g, text: <>{t.gates.names[g]}: {gateDetail(gate, d)}</>, src: null, act: details(g === 'merge' ? 'merge' : g) })
+  }
+  if (!steps.length) return null
+  return (
+    <section className="unblock" aria-label={t.detail.unblock}>
+      <h3>{t.detail.unblock}</h3>
+      <ol>
+        {steps.map((s, i) => (
+          <li key={s.key}>
+            <span className="n">{i + 1}</span>
+            <div className="body">
+              <div className="what">{s.text}</div>
+              {s.src && <div className="src">{s.src}</div>}
+            </div>
+            <div className="act">{s.act}</div>
+          </li>
+        ))}
+      </ol>
+      {fix.error && <p className="bad" role="alert">{errorText(fix.error)}</p>}
+    </section>
   )
 }
 

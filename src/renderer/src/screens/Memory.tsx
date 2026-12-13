@@ -1,4 +1,4 @@
-import { useState, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { MemoryList, MemoryPatch } from '@shared/ipc'
 import type { Memory, MemoryEvidence, MemoryKind, MemoryStatus } from '@shared/types'
@@ -10,7 +10,8 @@ import { api, errorText, useMemories, useRepos } from '../lib/api'
 import { go } from '../lib/route'
 import { ago } from '../lib/format'
 import { Crumb, Shell } from '../components/Shell'
-import { FilterSelect } from './Inbox'
+import { FilterSelect, inboxKey } from './Inbox'
+import { Icon } from '../components/ui'
 
 const TABS: MemoryStatus[] = ['proposed', 'active', 'archived']
 
@@ -82,10 +83,9 @@ export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string
           </div>
           <span className="fill" />
           {data && (
-            <span className="head-note">
-              {t.memory.local}
-              {' · '}
-              {learning.length ? runText(data) : t.memory.learningOff}
+            <span className="utility" role="img" tabIndex={0} title={`${t.memory.local} · ${learning.length ? runText(data) : t.memory.learningOff}`}
+              aria-label={`${t.memory.local} · ${learning.length ? runText(data) : t.memory.learningOff}`}>
+              <Icon name="info" />
             </span>
           )}
           <button type="button" className="btn ghost" disabled={!learning.length || learn.isPending || data?.running} onClick={() => learn.mutate()}>
@@ -99,6 +99,15 @@ export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string
             {learn.data.errors.length ? ` · ${learn.data.errors.map(errorText).join(' · ')}` : ''}
           </div>
         )}
+        {status === 'proposed' && data ? (
+          <div className="tablewrap">
+            {items.length && selected ? (
+              <ReviewQueue key={selected.id} m={selected} items={items} data={data} onPick={pick} />
+            ) : (
+              <div className="empty"><p>{t.memory.empty.proposed}</p></div>
+            )}
+          </div>
+        ) : (
         <div className="inbox">
           <div className="tablewrap">
             {q.isLoading && <div className="skeleton-inset"><LoadingStatus /><SkeletonRows /></div>}
@@ -118,6 +127,7 @@ export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string
           </div>
           {selected && data ? <Detail key={selected.id} m={selected} data={data} /> : <aside className="fdet quiet-pane">{data && items.length ? t.memory.pick : ''}</aside>}
         </div>
+        )}
       </main>
     </Shell>
   )
@@ -125,83 +135,150 @@ export function MemoryScreen({ status, id }: { status: MemoryStatus; id?: string
 
 // ---------- table ----------
 
+/** Memories by where they apply (each repository, then all repositories), most used first. */
+function scopeGroups(items: Memory[], data: MemoryList | undefined): { key: string; label: string; items: Memory[] }[] {
+  const groups = new Map<string, { key: string; label: string; items: Memory[] }>()
+  for (const m of [...items].sort((a, b) => b.uses - a.uses)) {
+    const key = m.scope === 'user' ? 'user' : (m.repoId ?? '')
+    const g = groups.get(key) ?? { key, label: scopeText(m, data), items: [] }
+    g.items.push(m)
+    groups.set(key, g)
+  }
+  return [...groups.values()].sort((a, b) => (a.key === 'user' ? 1 : b.key === 'user' ? -1 : a.label.localeCompare(b.label)))
+}
+
 function MemoryTable({ items, status, data, selected, onPick }: { items: Memory[]; status: MemoryStatus; data: MemoryList | undefined; selected: string | null; onPick: (m: Memory) => void }) {
   const rows = useRef<HTMLTableSectionElement>(null)
-  const update = useUpdate()
+  const groups = scopeGroups(items, data)
+  const order = groups.flatMap((g) => g.items)
   const onKey = (e: ReactKeyboardEvent) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const i = items.findIndex((m) => m.id === selected)
-    const next = items[Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]
+    const i = order.findIndex((m) => m.id === selected)
+    const next = order[Math.max(0, Math.min(order.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]
     if (next) {
       onPick(next)
       requestAnimationFrame(() => rows.current?.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus())
     }
   }
   return (
-    <table className="tt mem-table">
-      <thead>
-        <tr>
-          <th>{status === 'proposed' ? t.memory.cols.learned : t.memory.cols.memory}</th>
-          <th>{t.memory.cols.applies}</th>
-          <th>{status === 'active' ? t.memory.cols.used : t.memory.cols.evidence}</th>
-          {status === 'proposed' && <th className="r" aria-label={t.memory.accept} />}
-        </tr>
-      </thead>
+    <table className="tt mem-table" aria-label={t.memory.title}>
       <tbody ref={rows} onKeyDown={onKey}>
-        {items.map((m) => {
-          const s = evidenceSummary(m)
-          return (
-            <tr key={m.id} data-id={m.id} className={`pr${m.id === selected ? ' sel' : ''}`} tabIndex={m.id === selected ? 0 : -1} aria-selected={m.id === selected} onClick={() => onPick(m)}>
-              <td>
-                <div className="title">
-                  <InlineText text={m.text} />
-                </div>
-                <div className="branch">
-                  {t.memory.kinds[m.kind]}
-                  {m.source === 'user' ? ` · ${t.memory.youSaid}` : m.kind === 'preference' ? ` · ${t.memory.fromDecisions}` : ''}
-                  {m.rejected ? ` · ${t.memory.rejected}` : ''}
-                </div>
-              </td>
-              <td className="applies">
-                <div>{scopeText(m, data)}</div>
-                {m.globs?.map((g) => (
-                  <div key={g} className="mono quiet">
-                    {g}
-                  </div>
-                ))}
-                {m.jiraProject && <div className="quiet">Jira {m.jiraProject}</div>}
-              </td>
-              <td className="quiet">
-                {status === 'active' ? (
-                  usedText(m)
-                ) : (
-                  <>
-                    <div>{evidenceText(m)}</div>
-                    {!!s.prs.length && <div>{s.prs.slice(0, 4).map((n) => `#${n}`).join(' ')}{s.prs.length > 4 ? ' …' : ''}</div>}
-                  </>
-                )}
-              </td>
-              {status === 'proposed' && (
-                <td className="r">
-                  <button
-                    type="button"
-                    className="btn small"
-                    disabled={update.isPending}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      update.mutate({ id: m.id, patch: { action: 'accept' } })
-                    }}
-                  >
-                    {t.memory.accept}
-                  </button>
-                </td>
-              )}
+        {groups.map((g) => (
+          <Fragment key={g.key}>
+            <tr className="group">
+              <td colSpan={3}><b>{g.label}</b> · {g.items.length}</td>
             </tr>
-          )
-        })}
+            {g.items.map((m) => (
+              <tr key={m.id} data-id={m.id} className={`pr${m.id === selected ? ' sel' : ''}`} tabIndex={m.id === selected ? 0 : -1} aria-selected={m.id === selected} onClick={() => onPick(m)}>
+                <td>
+                  <div className="title">
+                    <InlineText text={m.text} />
+                  </div>
+                </td>
+                <td className="quiet meta">{t.memory.kinds[m.kind]}{m.rejected ? ` · ${t.memory.rejected}` : ''}</td>
+                <td className={`r meta${status === 'active' && !m.uses ? ' warn' : ' quiet'}`}>
+                  {status === 'active' ? (m.uses ? t.memory.usesShort(m.uses) : t.memory.notUsed) : evidenceText(m)}
+                </td>
+              </tr>
+            ))}
+          </Fragment>
+        ))}
       </tbody>
     </table>
+  )
+}
+
+// ---------- review queue ----------
+
+/** To review: one proposal at a time, the strongest quote, and the decision. */
+function ReviewQueue({ m, items, data, onPick }: { m: Memory; items: Memory[]; data: MemoryList; onPick: (m: Memory) => void }) {
+  const update = useUpdate()
+  const [editing, setEditing] = useState(false)
+  const [all, setAll] = useState(false)
+  const i = items.findIndex((x) => x.id === m.id)
+  const rest = [...items.slice(i + 1), ...items.slice(0, i)]
+  const next = rest[0]
+  const act = (patch: MemoryPatch) => update.mutate({ id: m.id, patch }, { onSuccess: () => next && onPick(next) })
+  const s = evidenceSummary(m)
+  const why = [
+    sourceLine(m),
+    s.comments ? t.memory.comments(s.comments) : '',
+    s.reviewers > 1 ? t.memory.reviewers(s.reviewers) : '',
+    s.decisions ? t.memory.decisions(s.decisions) : ''
+  ].filter(Boolean).join(' · ')
+  const shown = all ? m.evidence : m.evidence.slice(0, 1)
+
+  const keys = useRef<(key: string) => boolean>(() => false)
+  useEffect(() => {
+    keys.current = (key) => {
+      if (editing || update.isPending) return false
+      if (key === 'a') act({ action: 'accept' })
+      else if (key === 'r') act({ action: 'reject' })
+      else if (key === 'e') setEditing(true)
+      else if ((key === 'ArrowRight' || key === 's') && next) onPick(next)
+      else return false
+      return true
+    }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const key = inboxKey(e)
+      if (key && keys.current(key)) e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  return (
+    <div className="mem-queue">
+      <section className="mq-item" aria-label={m.text}>
+        <div className="fmeta">
+          <span>{t.memory.ofN(i + 1, items.length)}</span>
+          <span className="quiet">· {t.memory.kinds[m.kind]} · {scopeText(m, data)}</span>
+          {m.globs?.map((g) => <span key={g} className="mono quiet"> · {g}</span>)}
+          {m.jiraProject && <span className="quiet"> · Jira {m.jiraProject}</span>}
+        </div>
+        {editing ? (
+          <EditForm m={m} data={data} onDone={(patch) => {
+            setEditing(false)
+            if (patch) update.mutate({ id: m.id, patch })
+          }} />
+        ) : (
+          <h2><InlineText text={m.text} /></h2>
+        )}
+        <p className="why">{why}</p>
+        {shown.map((e, n) => <EvidenceItem key={`${e.prKey ?? ''}-${n}`} e={e} repoId={m.repoId} />)}
+        {m.evidence.length > 1 && (
+          <button type="button" className="linkish quiet-link" onClick={() => setAll(!all)}>
+            {all ? t.memory.fewer : t.memory.more(m.evidence.length - 1)}
+          </button>
+        )}
+        <div className="row">
+          <button type="button" className="btn primary" disabled={update.isPending} title={t.memory.acceptHint} onClick={() => act({ action: 'accept' })}>
+            {t.memory.accept}
+          </button>
+          <button type="button" className="btn" onClick={() => setEditing(!editing)}>{t.memory.edit}</button>
+          <button type="button" className="btn ghost danger" disabled={update.isPending} onClick={() => act({ action: 'reject' })}>{t.memory.reject}</button>
+          {next && <button type="button" className="btn ghost" onClick={() => onPick(next)}>{t.memory.skip}</button>}
+          <span className="fu-keys inline" aria-hidden="true"><span><kbd>A</kbd><kbd>E</kbd><kbd>R</kbd><kbd>→</kbd></span></span>
+        </div>
+        {update.error && <p className="help err">{errorText(update.error)}</p>}
+      </section>
+      {!!rest.length && (
+        <table className="tt mem-table mq-next" aria-label={t.memory.upNext}>
+          <tbody>
+            <tr className="group"><td colSpan={2}><b>{t.memory.upNext}</b></td></tr>
+            {rest.map((x) => (
+              <tr key={x.id} className="pr" onClick={() => onPick(x)}>
+                <td className="title quiet-title"><InlineText text={x.text} /></td>
+                <td className="r quiet meta">{t.memory.kinds[x.kind]} · {scopeText(x, data)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   )
 }
 
@@ -313,8 +390,6 @@ function Detail({ m, data }: { m: Memory; data: MemoryList }) {
             ))}
             {m.jiraProject && <span> · Jira {m.jiraProject}</span>}
           </dd>
-          <dt>{t.memory.usedIn}</dt>
-          <dd>{m.status === 'active' ? t.memory.usedInText : m.status === 'proposed' ? t.memory.usedAfterAccept : t.memory.notUsedArchived}</dd>
           {m.status === 'active' && (
             <>
               <dt>{t.memory.used}</dt>
@@ -379,15 +454,12 @@ function Detail({ m, data }: { m: Memory; data: MemoryList }) {
               </>
             )}
           </div>
-          <p className="help">
-            {m.status === 'proposed' ? t.memory.acceptHint : m.rejected ? t.memory.rejectedHint : m.status === 'archived' ? t.memory.archivedHint : t.memory.activeHint}
-          </p>
+          {m.status === 'archived' && <p className="help">{m.rejected ? t.memory.rejectedHint : t.memory.archivedHint}</p>}
           {update.error && <p className="help err">{errorText(update.error)}</p>}
         </div>
 
-        <section className="share">
+        <section className="share" title={t.memory.shareText}>
           <h4>{t.memory.shareTitle}</h4>
-          <p>{t.memory.shareText}</p>
           <div className="row">
             {m.status === 'active' && (
               <button type="button" className="btn" disabled={toRule.isPending} onClick={() => toRule.mutate()}>

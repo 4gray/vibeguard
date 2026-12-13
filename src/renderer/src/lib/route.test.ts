@@ -18,3 +18,20 @@ describe('account settings routes', () => {
     expect(parseRoute('#/account/unknown')).toEqual({ screen: 'account' })
   })
 })
+
+describe('inbox routes', () => {
+  it.each([
+    ['#/inbox/now', { screen: 'inbox', status: 'now' }],
+    ['#/inbox/someday/f1', { screen: 'inbox', status: 'someday', id: 'f1' }],
+    ['#/inbox/done', { screen: 'inbox', status: 'done' }],
+    ['#/inbox/new/f2', { screen: 'inbox', status: 'new', id: 'f2' }]
+  ] satisfies [string, Route][])('round-trips %s', (hash, route) => {
+    expect(parseRoute(hash)).toEqual(route)
+    expect(href(route)).toBe(hash)
+  })
+
+  it('opens Now for an unknown or missing tab', () => {
+    expect(parseRoute('#/inbox')).toEqual({ screen: 'inbox', status: 'now' })
+    expect(parseRoute('#/inbox/whatever')).toEqual({ screen: 'inbox', status: 'now' })
+  })
+})

@@ -121,6 +121,8 @@ export interface PrListResult {
   fetchedAt: string
   usage: Usage
   source: 'demo' | 'cloud'
+  /** closed PRs in this view that GitHub counted but the list did not load (only the latest page is read) */
+  older?: number
   notice?: 'not-configured' | 'no-repos'
   errors: string[]
 }
@@ -138,6 +140,21 @@ export interface LocalWorktree {
   branch: string | null
   head: string | null
   changed: number | null
+}
+
+/** PR worktrees VibeGuard made for one clone, and what they take on disk */
+export interface WorktreeUsage {
+  /** where they live, e.g. ~/.vibeguard/wt */
+  dir: string
+  count: number
+  bytes: number
+}
+
+export interface WorktreeCleanup {
+  removed: number
+  freedBytes: number
+  /** left in place: used in the last hour or with local edits */
+  kept: number
 }
 
 export interface PrDetail {
@@ -183,6 +200,8 @@ export interface FollowUpList {
   repos: { id: string; slug: string }[]
   /** PRs of these items that are still open: "Do now" works only on them */
   openPrs: string[]
+  /** titles of the PRs these items came from, for the Inbox group rows */
+  prTitles: Record<string, string>
 }
 
 export interface NewFollowUp {
@@ -391,6 +410,9 @@ export interface VibeApi {
   openInCursor(key: string): Promise<{ path: string }>
   listWorktrees(repoId: string): Promise<LocalWorktree[]>
   openWorktree(repoId: string, path: string, app: 'cursor' | 'finder'): Promise<void>
+  worktreeUsage(repoId: string): Promise<WorktreeUsage>
+  /** removes this clone's PR worktrees except those in use or with local edits */
+  cleanWorktrees(repoId: string): Promise<WorktreeCleanup>
 
   // follow-ups (the Inbox)
   listRequirementImports(repoId: string): Promise<RequirementImport[]>
@@ -540,6 +562,8 @@ export const API_METHODS = [
   'openInCursor',
   'listWorktrees',
   'openWorktree',
+  'worktreeUsage',
+  'cleanWorktrees',
   'setLanguage',
   'setAppearance',
   'getUsageHistory',

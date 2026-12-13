@@ -51,7 +51,7 @@ export function RequirementsScreen({ id, repoId }: { id?: string; repoId?: strin
         <div className="head">
           <h1>{r.title}</h1>
           <span className="fill" />
-          <button type="button" className="btn ghost" onClick={() => go({ screen: 'inbox', status: 'new' })}>{r.inbox}</button>
+          <button type="button" className="btn ghost" onClick={() => go({ screen: 'inbox', status: 'now' })}>{r.inbox}</button>
         </div>
         {!id && (
           <form className="req-compose" onSubmit={(event) => { event.preventDefault(); save.mutate(true) }}>

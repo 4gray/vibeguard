@@ -1,7 +1,7 @@
 import { isGitHubRepo } from '@shared/domain/repoIdentity'
 import { GitHubFolder, GitHubImport } from './GitHub'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { CriticalPath, EvalTrigger, JiraCreateSettings, RepoSettings, RuleLayer, Severity } from '@shared/types'
 import { SEVERITIES } from '@shared/types'
 import { toHarnessYaml } from '@shared/domain/harness'
@@ -433,6 +433,8 @@ function RepoForm({ initial, showHealth }: { initial: RepoSettings; showHealth: 
             </div>
           </div>
         </div>
+
+        {initial.localPath && <WorktreesSection repoId={initial.id} />}
       </div>
       <aside className="aside">
         <h2>{t.settings.harnessTitle}</h2>
@@ -451,6 +453,34 @@ function RepoForm({ initial, showHealth }: { initial: RepoSettings; showHealth: 
         </div>
       </aside>
     </div>
+  )
+}
+
+/** What the PR worktrees of this clone take on disk, and a way to clear them now. */
+function WorktreesSection({ repoId }: { repoId: string }) {
+  const qc = useQueryClient()
+  const usage = useQuery({ queryKey: ['worktree-usage', repoId], queryFn: () => api.worktreeUsage(repoId) })
+  const clean = useMutation({
+    mutationFn: () => api.cleanWorktrees(repoId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['worktree-usage', repoId] })
+      void qc.invalidateQueries({ queryKey: ['worktrees', repoId] })
+    }
+  })
+  const u = usage.data
+  return (
+    <section className="sect">
+      <h2>{t.settings.worktrees}</h2>
+      {usage.isLoading && <SkeletonLine width="260px" />}
+      {u && <p>{u.count ? t.settings.worktreesUsage(u.count, t.settings.size(u.bytes), homeShort(u.dir)) : t.settings.worktreesNone}</p>}
+      <p className="help">{t.settings.worktreesHelp}</p>
+      <div className="row-actions">
+        <button type="button" className="btn" disabled={!u?.count || clean.isPending} onClick={() => clean.mutate()}>{t.settings.worktreesClean}</button>
+        <span className={clean.error ? 'bad' : 'quiet'} role="status">
+          {clean.error ? errorText(clean.error) : clean.data ? t.settings.worktreesCleaned(clean.data.removed, t.settings.size(clean.data.freedBytes), clean.data.kept) : ''}
+        </span>
+      </div>
+    </section>
   )
 }
 

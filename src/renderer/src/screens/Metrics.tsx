@@ -56,8 +56,9 @@ export function MetricsScreen({ repoId }: { repoId: string }) {
             </div>
             <span className="fill" />
             {q.isPlaceholderData ? <LoadingStatus label={loading} /> : <span>{t.metrics.compared(weeks)}</span>}
-            <button type="button" className="btn ghost" disabled={refresh.isPending || q.isFetching} onClick={() => refresh.mutate()}>
-              <Icon name="refresh" />
+            <button type="button" className="btn ghost" disabled={refresh.isPending || q.isFetching} onClick={() => refresh.mutate()}
+              aria-busy={refresh.isPending || q.isFetching}>
+              <Icon name="refresh" className={refresh.isPending || q.isFetching ? 'spin' : undefined} />
               {t.metrics.refresh}
             </button>
           </div>

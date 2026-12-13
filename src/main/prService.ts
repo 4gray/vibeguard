@@ -100,6 +100,10 @@ export interface WorkspaceProvider {
   applyToCheckout(localPath: string, patch: string, files: string[]): Promise<void>
   commitInCheckout(localPath: string, files: string[], message: string): Promise<string>
   pushCheckout(localPath: string): Promise<void>
+  /** the PR diff from the clone's git objects, without checking anything out */
+  diffInClone?(pr: PullRequest, localPath: string): Promise<string | null>
+  /** removes the scratch copy of a PR */
+  dropSandbox?(pr: PullRequest, localPath: string): Promise<void>
 }
 
 export interface AssessResult {
@@ -118,6 +122,10 @@ interface Listing {
   at: number
   prs: Map<string, PullRequest[]> // `${role}:${state}` → PRs across repos
   errors: string[]
+  /** repos whose PRs could not be listed */
+  failed: Set<string>
+  /** closed PRs counted but not fetched, by `${scope}:${state}:${repoId}` (GitHub reads only the latest page) */
+  hidden: Map<string, number>
 }
 
 export type SpendLedger = Partial<Record<SpendKind, { runs: number; tokens: number; usd: number }>>
@@ -149,6 +157,10 @@ export class PrService {
   private listGeneration = 0
   private loading: Promise<Listing> | null = null
   private snapshots = new Map<string, PrSnapshot>()
+  /** the previous listing's snapshots: a GitHub row whose PR did not change re-reads only its checks */
+  private stale = new Map<string, PrSnapshot>()
+  /** snapshots that reused comments from an earlier listing; the PR page reads those in full */
+  private readonly reused = new WeakSet<PrSnapshot>()
   private plans = new Map<string, { title?: string; planPath?: string }>()
   private autoQueue: string[] = []
   private autoRunning = false
@@ -174,6 +186,7 @@ export class PrService {
     this.loading = null
     this.listGeneration++
     this.snapshots = new Map()
+    this.stale = new Map()
   }
 
   private provider(repoId: string): PullRequestProvider {
@@ -197,6 +210,8 @@ export class PrService {
     const generation = this.listGeneration
     const prs = new Map<string, PullRequest[]>()
     const errors: string[] = []
+    const failed = new Set<string>()
+    const hidden = new Map<string, number>()
     const add = (key: string, list: PullRequest[]) => {
       const current = prs.get(key) ?? []
       current.push(...list)
@@ -205,14 +220,21 @@ export class PrService {
     const jobs: Promise<void>[] = []
     for (const repo of this.d.repos()) {
       if (isGitHubRepo(repo.id) && this.d.github) {
-        jobs.push(this.d.github.listing(repoRef(repo)).then(({ open, closed, me }) => {
+        jobs.push(this.d.github.listing(repoRef(repo)).then(({ open, closed, mine, totals, me }) => {
           for (const state of STATES) {
             const list = state === 'OPEN' ? open : closed.filter((p) => p.state === state)
+            const own = state === 'OPEN' || !mine ? list.filter((p) => p.author.id === me.id) : mine.filter((p) => p.state === state)
             add(`${repo.id}:${state}`, list)
-            add(`author:${state}`, list.filter((p) => p.author.id === me.id))
+            add(`author:${state}`, own)
+            if (state === 'OPEN' || !totals) continue
+            hidden.set(`${repo.id}:${state}:${repo.id}`, Math.max(0, totals[state] - list.length))
+            if (totals.mine) hidden.set(`author:${state}:${repo.id}`, Math.max(0, totals.mine[state] - own.length))
           }
           add('reviewer:OPEN', open.filter((p) => p.reviewers.some((r) => r.user.id === me.id)))
-        }).catch((e: unknown) => void errors.push(`${repo.workspace}/${repo.slug}: ${message(e)}`)))
+        }).catch((e: unknown) => {
+          failed.add(repo.id)
+          errors.push(`${repo.workspace}/${repo.slug}: ${message(e)}`)
+        }))
         continue
       }
       for (const role of ['author', 'reviewer'] as PrRole[]) {
@@ -221,27 +243,44 @@ export class PrService {
           jobs.push(
             this.d.bitbucket.listMyPullRequests(repoRef(repo), state, role)
               .then((list) => add(`${role}:${state}`, list))
-              .catch((e: unknown) => void errors.push(`${repo.id}: ${message(e)}`))
+              .catch((e: unknown) => {
+                failed.add(repo.id)
+                errors.push(`${repo.id}: ${message(e)}`)
+              })
           )
         }
       }
     }
     await Promise.all(jobs)
     if (generation !== this.listGeneration) return this.load()
+    this.stale = this.snapshots
     this.snapshots = new Map()
-    this.listing = { at: this.now(), prs, errors: [...new Set(errors)] }
+    this.listing = { at: this.now(), prs, errors: [...new Set(errors)], failed, hidden }
     return this.listing
   }
 
-  private async snapshot(listed: PullRequest): Promise<PrSnapshot> {
+  /**
+   * Everything a row needs about one PR. light: a GitHub PR whose head and update time did not
+   * change since the last listing keeps its files, comments and reviews and re-reads only CI and
+   * mergeability, which change without touching the PR (3 requests instead of 9, mostly free 304s).
+   */
+  private async snapshot(listed: PullRequest, light = false): Promise<PrSnapshot> {
     const cacheKey = `${listed.key}@${listed.headCommit}@${listed.updatedOn}`
     const snapshots = this.snapshots
     const hit = snapshots.get(cacheKey)
-    if (hit) return hit
+    if (hit && (light || !this.reused.has(hit))) return hit
     const repoId = prRepoId(listed)
     const provider = this.provider(repoId)
     const repo = repoRef(this.settingsFor(repoId))
     const github = isGitHubRepo(repoId)
+    const previous = light && github ? this.stale.get(cacheKey) : undefined
+    if (previous && provider.getHeadChecks) {
+      const [pipeline, mergeChecks] = await Promise.all([provider.getHeadChecks(repo, previous.pr), provider.getMergeChecks(repo, previous.pr)])
+      const snap: PrSnapshot = { ...previous, pipeline, mergeChecks }
+      this.reused.add(snap)
+      snapshots.set(cacheKey, snap)
+      return snap
+    }
     const pr = github ? await provider.getPullRequest(repo, listed.id) : listed
     const diffTask = provider.getDiffStat(repo, pr.id)
     const commentsTask = provider.listComments(repo, pr.id)
@@ -309,7 +348,7 @@ export class PrService {
         const snap = detail?.pr.key === pr.key
           ? detail
           : pr.state === 'OPEN'
-            ? await this.snapshot(pr)
+            ? await this.snapshot(pr, true)
             : {
                 pr,
                 diff: { files: [], linesAdded: 0, linesRemoved: 0 },
@@ -366,6 +405,13 @@ export class PrService {
     const predicate = (row: PrRow): boolean => this.filterRow(row, args.filter)
 
     const counts = { OPEN: 0, MERGED: 0, DECLINED: 0 } as Record<PrState, number>
+    // Closed PRs GitHub counted but the listing did not read, for the scope and filter shown.
+    const hiddenFor = (state: PrState): number => {
+      if (args.filter.kind !== 'repo' && args.filter.kind !== 'mine') return 0
+      let n = 0
+      for (const r of repos) if (args.filter.kind === 'mine' || r.id === args.filter.repoId) n += listing.hidden.get(`${scope}:${state}:${r.id}`) ?? 0
+      return n
+    }
     for (const state of STATES) {
       const prs = listing.prs.get(`${scope}:${state}`) ?? []
       if (state === 'OPEN' && scope === 'author') counts[state] = mineRows.filter(predicate).length
@@ -375,7 +421,7 @@ export class PrService {
           if (args.filter.kind === 'repo') return prRepoId(p) === args.filter.repoId
           if (args.filter.kind === 'epic') return this.epicOf(p.key)?.key === args.filter.key
           return true
-        }).length
+        }).length + hiddenFor(state)
       }
     }
 
@@ -383,6 +429,7 @@ export class PrService {
     const { rows, stacks } = scope === 'author' && args.state === 'OPEN' ? mine : await this.rowsFor(selected)
     const visible = rows.filter(predicate).filter((r) => matchesQuery(r, args.query ?? ''))
     const groups = this.group(visible, stacks, args.sort)
+    const older = args.query ? 0 : hiddenFor(args.state)
 
     const epics = new Map<string, { key: string; title: string; count: number }>()
     for (const r of mineRows) {
@@ -411,6 +458,7 @@ export class PrService {
       fetchedAt: new Date(listing.at).toISOString(),
       usage,
       source,
+      ...(older ? { older } : {}),
       ...(bitbucketMissing ? { notice: 'not-configured' as const } : {}),
       errors: listing.errors.filter((e) => (!bitbucketMissing || !e.includes('bitbucket-not-configured')) &&
         (!githubFilter || !e.includes('bitbucket-not-configured')))
@@ -457,6 +505,20 @@ export class PrService {
     return [...new Map(open.filter((pr) => prRepoId(pr) === repoId).map((pr) => [pr.key, pr])).values()]
   }
 
+  /**
+   * Open PRs by repo, fresh, for the worktree cleanup. A repo whose listing failed is left
+   * out, so a network error never reads as "every PR closed".
+   */
+  async openPrsForCleanup(): Promise<Map<string, PullRequest[]>> {
+    const listing = await this.load(true)
+    const out = new Map<string, PullRequest[]>()
+    for (const repo of this.d.repos()) {
+      if (listing.failed.has(repo.id)) continue
+      out.set(repo.id, await this.openPullRequests(repo.id))
+    }
+    return out
+  }
+
   async currentPrState(key: string): Promise<PrState> {
     const { repoId, id } = parseKey(key)
     return (await this.provider(repoId).getPullRequest(repoRef(this.settingsFor(repoId)), id)).state
@@ -490,7 +552,8 @@ export class PrService {
       : [pr]
     const candidates = [...siblings.filter((p) => p.key !== pr.key), pr]
     const stackKeys = github ? this.d.git.detectStacks(candidates).find((stack) => stack.prKeys.includes(key))?.prKeys : undefined
-    const scope = stackKeys ? candidates.filter((p) => stackKeys.includes(p.key)) : candidates
+    // A GitHub repo lists everyone's open PRs; snapshot only this PR's stack, not the whole repository.
+    const scope = stackKeys ? candidates.filter((p) => stackKeys.includes(p.key)) : github ? [pr] : candidates
     const { rows, stacks } = await this.rowsFor(scope, snap)
     const row = rows.find((r) => r.key === key) as PrRow
     const stack = stacks.find((s) => s.prKeys.includes(key))
@@ -967,8 +1030,8 @@ export class PrService {
     if (provider.getDiff) return { files: parseUnifiedDiff(await provider.getDiff(repoRef(settings), pr.id)), source: 'github' }
     const ws = this.d.workspaces
     if (ws && settings.localPath && (await ws.isGitRepo(settings.localPath))) {
-      const w = await ws.ensure(pr, settings.localPath)
-      const patch = await ws.diff(pr, w)
+      // straight from the clone's objects: viewing a PR's files never creates a worktree
+      const patch = ws.diffInClone ? await ws.diffInClone(pr, settings.localPath) : await ws.diff(pr, await ws.ensure(pr, settings.localPath))
       return { files: patch ? parseUnifiedDiff(patch) : [], source: 'git' }
     }
     const recorded = DEMO_PR_DIFFS[`${pr.repo}#${pr.id}`]
@@ -1132,7 +1195,9 @@ export class PrService {
     const on = new Date(this.now()).toISOString()
     if (!target.git || !target.path) {
       this.d.followUps?.changeApplied(id)
-      return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: null, path: target.path, demo: true } })
+      const saved = this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: null, path: target.path, demo: true } })
+      await this.dropSandbox(key)
+      return saved
     }
     if (!target.onPrBranch) throw new AgentError('apply-wrong-branch', target.branch ?? '')
     const include =
@@ -1141,7 +1206,17 @@ export class PrService {
         : c.files.filter((f) => picked.includes(f.path)).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
     await (this.d.workspaces as WorkspaceProvider).applyToCheckout(target.path, c.patch, include)
     this.d.followUps?.changeApplied(id)
-    return this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+    const saved = this.saveChange({ ...c, state: 'applied', applied: { files: picked, on, branch: target.branch, path: target.path } })
+    await this.dropSandbox(key)
+    return saved
+  }
+
+  /** A closed change needs no scratch copy: its patch is kept. Not while another change is being made. */
+  private async dropSandbox(key: string): Promise<void> {
+    const ws = this.d.workspaces
+    if (!ws?.dropSandbox || this.d.changesInProgress.has(key)) return
+    const pr = await this.findPr(key).catch(() => null)
+    if (pr) await ws.dropSandbox(pr, this.settingsFor(prRepoId(pr)).localPath).catch(() => undefined)
   }
 
   /** What "Commit" suggests: a subject, the agent's summary, the notes or follow-up it answers, and the PR. */
@@ -1213,10 +1288,11 @@ export class PrService {
   // ---------- follow-ups ----------
 
   /** My open and merged PR keys: "Do now" needs an open PR, "Later, until merged" a merged one. */
-  async prStates(): Promise<{ open: Set<string>; merged: Set<string> }> {
+  async prStates(): Promise<{ open: Set<string>; merged: Set<string>; titles: Map<string, string> }> {
     const listing = await this.load()
     const keys = (k: string) => new Set((listing.prs.get(k) ?? []).map((p) => p.key))
-    return { open: keys('author:OPEN'), merged: keys('author:MERGED') }
+    const titles = new Map([...(listing.prs.get('author:OPEN') ?? []), ...(listing.prs.get('author:MERGED') ?? [])].map((p) => [p.key, p.title]))
+    return { open: keys('author:OPEN'), merged: keys('author:MERGED'), titles }
   }
 
   async prRef(key: string): Promise<{ key: string; id: number; state: PrState }> {
@@ -1537,7 +1613,9 @@ export class PrService {
   async discardChange(key: string, id: string): Promise<ChangeProposal> {
     const c = await this.getChange(key, id)
     if (c.state !== 'ready') return c
-    return this.saveChange({ ...c, state: 'discarded' })
+    const saved = this.saveChange({ ...c, state: 'discarded' })
+    await this.dropSandbox(key)
+    return saved
   }
 }
 

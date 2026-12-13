@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { AccountState, GitHubDeviceCode, RepoSettings } from '@shared/types'
 import { githubRepoId } from '@shared/domain/repoIdentity'
-import { SelectField } from '../components/ui'
+import { Icon, SelectField } from '../components/ui'
 import { LoadingStatus } from '../components/Skeleton'
 import { t } from '../i18n'
 import { api, errorText, keys, useRepos } from '../lib/api'
@@ -133,7 +133,9 @@ export function GitHubImport({ account }: { account: AccountState }) {
         {installations.data && !list.length && <p className="help">{g.noInstallations}</p>}
         <div className="row-actions">
           <button type="button" className="btn" disabled={manage.isPending} onClick={() => manage.mutate(undefined)}>{g.install}</button>
-          <button type="button" className="btn ghost" disabled={installations.isFetching} onClick={() => void installations.refetch()}>{g.refreshAccess}</button>
+          <button type="button" className="btn ghost" disabled={installations.isFetching} aria-busy={installations.isFetching} onClick={() => void installations.refetch()}>
+            <Icon name="refresh" className={installations.isFetching ? 'spin' : undefined} />{g.refreshAccess}
+          </button>
           {installations.isFetching && <LoadingStatus />}
         </div>
       </section>

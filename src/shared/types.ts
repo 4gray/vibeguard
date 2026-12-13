@@ -518,6 +518,11 @@ export type AgentErrorCode =
   | 'comment-not-found'
   | 'apply-wrong-branch'
   | 'apply-conflict'
+  | 'commit-not-applied'
+  | 'commit-wrong-branch'
+  | 'commit-gitbutler'
+  | 'commit-failed'
+  | 'push-failed'
   | 'description-empty'
   | 'assess-cancelled'
 
@@ -679,9 +684,24 @@ export interface ChangeProposal {
   patch: string
   state: 'ready' | 'applied' | 'discarded' | 'superseded'
   applied?: { files: string[]; on: string; branch: string | null; path: string | null; demo?: boolean }
+  /** the commit "Commit" made of the applied files in the user's checkout, and whether it was pushed */
+  commit?: ChangeCommit
+  /** the review notes a "Fix" asked for, one line each, for the commit message */
+  fixes?: string[]
   tokens: number
   costUsd: number
   costReported?: boolean
+}
+
+export interface ChangeCommit {
+  sha: string
+  message: string
+  on: string
+  branch: string
+  pushed: boolean
+  /** why the push failed; the commit stays and "Push" can try again */
+  pushError?: string
+  demo?: boolean
 }
 
 /** Where "Apply" writes: the repo's local clone, as it is now. */

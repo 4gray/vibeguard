@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ApplyTarget, ChangeFile, ChangeProposal } from '@shared/types'
 import { countByPath, DiffFileView, notesByPath, notesFrom, type Selection } from '../components/DiffView'
 import { FileTree } from '../components/FileTree'
@@ -187,6 +187,7 @@ export function ChangeScreen({ prKey, id }: { prKey: string; id: string }) {
             <div className="chscroll">
               <Header c={c} prTitle={pr.pr.title} prId={pr.pr.id} />
               <ApplyBand c={c} selected={[...selected]} head={pr.pr.headCommit} branch={pr.pr.sourceBranch} />
+              {c.state === 'applied' && c.applied && <CommitPanel c={c} prBranch={pr.pr.sourceBranch} />}
               <div className="diffs">
                 {c.files.map((f) => {
                   const skipped = c.state === 'applied' && !c.applied?.files.includes(f.path)
@@ -335,6 +336,90 @@ function ApplyBand({ c, selected, head, branch }: { c: ChangeProposal; selected:
             </button>
           </>
         )}
+      </div>
+    </div>
+  )
+}
+
+// ---------- commit after apply ----------
+
+/** After Apply: commit only the applied files, as the user, with a message that links what the change answers; then push. */
+function CommitPanel({ c, prBranch }: { c: ChangeProposal; prBranch: string }) {
+  const qc = useQueryClient()
+  const applied = c.applied as NonNullable<ChangeProposal['applied']>
+  const draft = useQuery({ queryKey: ['commit-draft', c.prKey, c.id], queryFn: () => api.commitDraft(c.prKey, c.id), enabled: !c.commit, staleTime: Infinity })
+  const [message, setMessage] = useState<string | null>(null)
+  const [push, setPush] = useState(true)
+  const text = message ?? draft.data ?? ''
+  const saved = (next: ChangeProposal) => {
+    qc.setQueryData(['change', c.prKey, c.id], next)
+    void qc.invalidateQueries({ queryKey: ['pr', c.prKey] })
+    void qc.invalidateQueries({ queryKey: ['apply-target', c.prKey] })
+  }
+  const commit = useMutation({ mutationFn: () => api.commitChange(c.prKey, c.id, text, push), onSuccess: saved })
+  const again = useMutation({ mutationFn: () => api.pushChange(c.prKey, c.id), onSuccess: saved })
+  const branch = c.commit?.branch ?? applied.branch ?? prBranch
+  const gitbutler = branch.startsWith('gitbutler/')
+
+  if (c.commit) {
+    const k = c.commit
+    return (
+      <div className="commitpanel done">
+        <p>
+          <span className="okc state">
+            <Icon name="check" />
+            {k.demo ? t.commit.doneDemo(branch) : t.commit.done(sha7(k.sha), branch)}
+          </span>
+          {k.pushed && <span className="quiet"> · {t.commit.pushed}</span>}
+          {!k.pushed && !k.pushError && <span className="quiet"> · {t.commit.notPushed}</span>}
+        </p>
+        {k.pushError && (
+          <>
+            <p className="bad">{t.commit.pushFailed}</p>
+            <pre className="gitout selectable">{k.pushError}</pre>
+          </>
+        )}
+        {again.error && <p className="bad">{errorText(again.error)}</p>}
+        {!k.pushed && (
+          <div className="acts">
+            <button type="button" className="btn" disabled={again.isPending} onClick={() => again.mutate()}>
+              {again.isPending ? t.commit.pushing : t.commit.push(branch)}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+  if (gitbutler) {
+    return (
+      <div className="commitpanel">
+        <p className="quiet">{t.commit.gitbutler}</p>
+      </div>
+    )
+  }
+  return (
+    <div className="commitpanel">
+      <h3>{t.commit.title}</h3>
+      <p className="quiet hint">{applied.demo ? t.commit.demo : t.commit.only(applied.files.length, branch)}</p>
+      <div className="compose">
+        <textarea
+          className="mono"
+          value={text}
+          onChange={(e) => setMessage(e.target.value)}
+          aria-label={t.commit.message}
+          spellCheck={false}
+          disabled={commit.isPending || draft.isLoading}
+        />
+      </div>
+      {commit.error && <pre className="gitout bad selectable">{errorText(commit.error)}</pre>}
+      <div className="acts">
+        <label className="check">
+          <input type="checkbox" checked={push} onChange={(e) => setPush(e.target.checked)} />
+          {t.commit.alsoPush(branch)}
+        </label>
+        <button type="button" className="btn primary" disabled={!text.trim() || commit.isPending} onClick={() => commit.mutate()}>
+          {commit.isPending ? t.commit.committing : push ? t.commit.commitPush : t.commit.commit}
+        </button>
       </div>
     </div>
   )

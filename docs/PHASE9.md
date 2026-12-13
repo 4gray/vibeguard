@@ -57,3 +57,34 @@ The PR's notes are no longer plain text. Each one has a **Fix** link that starts
 ### Live check on the work Mac
 1. Open one of your PRs with a Bugbot note and click **Fix** on it. The change screen opens with a diff for that note.
 2. On a PR with a colleague's comment, click **Fix** under the comment. The agent's summary mentions the comment.
+
+## Commit (and push) after Apply
+Apply used to stop at uncommitted edits. Now the change screen offers **Commit** right under the applied change.
+
+![Commit after Apply](screenshots/commit-after-apply.png)
+
+- **What is committed:** only the files Apply wrote (and the old path of a rename). Other edits in the checkout stay uncommitted.
+- **As whom:** as me. The commit runs plain `git` in my clone, with my name, hooks and signing. The scratch copies keep their own VibeGuard identity. If a pre-commit hook fails, nothing is committed and the screen shows the hook's last lines.
+- **The message:** a suggestion I can edit.
+  - Subject: the ticket key from the branch or title, then "Fix Bugbot note: …" for a Fix, or the first sentence of the agent's summary otherwise. Up to 72 characters.
+  - Body: the summary, one line per note it fixes (with file and line), the follow-up it came from, and the PR link.
+  - The message is in English, like the rest of the history.
+- **Push:** on by default. Pushes the branch, setting `origin` as upstream if it has none. Git runs with `GIT_TERMINAL_PROMPT=0`, so a missing credential fails instead of hanging. A failed push keeps the commit, shows what git said, and offers **Push** again.
+- **Guards:**
+  - The change must be applied, and it is committed only once.
+  - The checkout must still be on the branch the change was applied to.
+  - In a GitButler workspace, the screen says to commit in GitButler.
+- **Demo mode:** nothing is committed or pushed. The change is only marked.
+- **Not yet:** replying "fixed" in the Bitbucket thread and resolving it. That needs write access (phase 10) and belongs to the autopilot.
+
+### Code
+- `src/shared/domain/commitMessage.ts`: the suggested message. `fixLine` in `fix.ts` makes the note lines, and `ChangeProposal.fixes` keeps them, through revisions too.
+- `WorktreeManager.commitInCheckout` and `pushCheckout` in `src/main/worktree.ts`.
+- `PrService.commitDraft`, `commitChange` and `pushChange`. `ChangeProposal.commit` records the sha, the message and whether the push worked.
+- `CommitPanel` in `screens/Change.tsx`.
+
+### Live check on the work Mac
+1. Fix a Bugbot note on one of your PRs and apply it with the clone on the PR branch.
+2. Check the suggested message and commit with **Push** on. The commit appears in Bitbucket under your name, and the pipeline starts.
+3. With a pre-commit hook in the repo, check that it ran.
+

@@ -1120,6 +1120,16 @@ table.sc-table { width: 100%; max-width: 1040px; border-collapse: collapse; marg
   .req-main .req-review { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* commit after apply */
+.commitpanel { margin: 14px 28px 0; max-width: 760px; }
+.commitpanel h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+.commitpanel .hint { margin: 0 0 8px; font-size: 12px; }
+.commitpanel .compose { margin-top: 0; }
+.commitpanel .compose textarea { height: 150px; resize: vertical; font-size: 12px; line-height: 1.5; }
+.commitpanel .acts { display: flex; justify-content: flex-end; align-items: center; gap: 16px; margin-top: 10px; }
+.commitpanel.done p { margin: 0; }
+.commitpanel.done p + p { margin-top: 6px; }
+.commitpanel .gitout { margin: 8px 0 0; padding: 8px 10px; background: var(--fail-wash); color: var(--fail-ink); border-radius: 5px; font-size: 12px; white-space: pre-wrap; }
 /* Memory: to review, one proposal at a time */
 .mem-queue { max-width: 820px; padding: 26px 28px 40px; display: flex; flex-direction: column; gap: 28px; }
 .mem-queue .mq-item { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
